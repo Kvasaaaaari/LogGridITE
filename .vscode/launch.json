@@ -1,0 +1,36 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Julia: debug current file",
+      "type": "julia",
+      "request": "launch",
+      "program": "${file}"
+    },
+    {
+      "name": "Julia: DMRG benchmark (N=8)",
+      "type": "julia",
+      "request": "launch",
+      "program": "${workspaceFolder}/test/heisenberg_dmrg.jl",
+      "args": ["8"]
+    },
+    {
+      "name": "Python: debug current file",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "C++: debug heisenberg_dmrg (N=8)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/test/heisenberg_dmrg",
+      "args": ["8"],
+      "cwd": "${workspaceFolder}/test",
+      "MIMode": "lldb",
+      "preLaunchTask": "C++: build benchmark"
+    }
+  ]
+}

@@ -159,6 +159,79 @@ analysis/plotting code, not ITensor itself. Two similarly named PyPI packages ar
 unrelated to the ITensor organization: `itensors` (0.1.3, abandoned third-party
 port) and `itensorpy` (general relativity, a different project).
 
+## Editor setup (VS Code)
+
+`.vscode/` is committed, so opening this folder in VS Code gives a working setup
+for all three languages (verified against VS Code 1.140.0).
+
+| File | What it configures |
+|---|---|
+| `settings.json` | Julia executable + active environment, the uv `.venv` interpreter, C++ IntelliSense for the ITensor headers |
+| `tasks.json` | Run/build tasks for all three languages |
+| `launch.json` | Debug configurations: Julia, Python, C++ (lldb) |
+| `extensions.json` | Recommended extensions |
+
+**Required extension.** `julialang.language-julia` is the one this machine does
+**not** have yet (the Python, Jupyter and C/C++ extensions are already installed).
+Install it from the Extensions view (search `julia`), or:
+
+```bash
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --install-extension julialang.language-julia
+```
+
+**How each language finds its environment**
+
+- **Julia** — the extension activates the environment of the workspace folder
+  automatically because `Project.toml` sits at the root; `julia.environmentPath`
+  pins it to `${workspaceFolder}` explicitly. `julia.executablePath` points at the
+  juliaup shim. The **Julia env** button in the status bar shows which environment
+  is active. Restart VS Code after changing either setting.
+- **Python** — `python.defaultInterpreterPath` points at `.venv/bin/python` and
+  `python.terminal.activateEnvironment` activates it in new terminals. This
+  matters here: `~/.zshrc` puts `/opt/anaconda3/bin` first on `PATH`, so a bare
+  `python` in a terminal is Anaconda's — whose `h5py` is broken.
+- **C++** — cpptools is given `includePath` for
+  `/Users/kvasaari/Documents/Julia/ITensor_libs/ITensor` (that absolute path is
+  machine-specific), plus `-std=c++17 -fPIC -Wno-gcc-compat -DNDEBUG` to match
+  `test/Makefile`.
+
+**Tasks** (`Terminal → Run Task`; `Cmd+Shift+B` runs the default build):
+
+| Task | Command |
+|---|---|
+| Julia: run DMRG benchmark (N=8) | `julia --project=. test/heisenberg_dmrg.jl 8` |
+| Julia: instantiate environment | `julia --project=. -e 'using Pkg; Pkg.instantiate()'` |
+| Julia: package status | `julia --project=. -e 'using Pkg; Pkg.status()'` |
+| C++: build benchmark | `make` in `test/` |
+| C++: run benchmark (N=8) | `./heisenberg_dmrg 8` (depends on the build) |
+| C++: clean | `make clean` in `test/` |
+| Python: uv sync | `uv sync` |
+| Python: smoke test | `uv run python -c "import numpy, scipy, h5py, matplotlib; ..."` |
+| Python: ruff check | `uv run ruff check .` |
+| Python: pytest | `uv run pytest` — exits 5 ("no tests ran") until tests are added |
+
+**Notebooks.** Python notebooks work already (the Jupyter extension picks up
+`.venv`). Julia notebooks need `IJulia`, which is **not** installed:
+
+```bash
+julia -e 'using Pkg; Pkg.add("IJulia")'      # into the default env, not this project
+```
+
+Install it into the default Julia environment so it does not become a dependency
+of this project. Because the kernel then starts in that default environment, the
+first cell of an ITensor notebook should activate this project before loading the
+packages:
+
+```julia
+using Pkg; Pkg.activate("/Users/kvasaari/Documents/Julia/ITensor_proj")
+using ITensors, ITensorMPS
+```
+
+**`code` on the command line** is not installed. Add it with `Cmd+Shift+P` →
+`Shell Command: Install 'code' command in PATH`, after which `code .` opens this
+folder directly.
+
 ## DMRG benchmark (`test/`)
 
 `test/` holds a verified Heisenberg-model DMRG benchmark for **N = 8** sites, in

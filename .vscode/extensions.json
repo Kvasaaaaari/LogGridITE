@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "julialang.language-julia",
+    "ms-python.python",
+    "ms-python.debugpy",
+    "ms-toolsai.jupyter",
+    "ms-vscode.cpptools"
+  ]
+}

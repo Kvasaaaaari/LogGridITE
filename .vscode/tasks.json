@@ -1,0 +1,78 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Julia: instantiate environment",
+      "type": "shell",
+      "command": "julia --project=. -e 'using Pkg; Pkg.instantiate()'",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Julia: package status",
+      "type": "shell",
+      "command": "julia --project=. -e 'using Pkg; Pkg.status()'",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Julia: run DMRG benchmark (N=8)",
+      "type": "shell",
+      "command": "julia --project=. test/heisenberg_dmrg.jl 8",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "C++: build benchmark",
+      "type": "shell",
+      "command": "make",
+      "options": { "cwd": "${workspaceFolder}/test" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "C++: run benchmark (N=8)",
+      "type": "shell",
+      "command": "./heisenberg_dmrg 8",
+      "options": { "cwd": "${workspaceFolder}/test" },
+      "dependsOn": "C++: build benchmark",
+      "problemMatcher": []
+    },
+    {
+      "label": "C++: clean",
+      "type": "shell",
+      "command": "make clean",
+      "options": { "cwd": "${workspaceFolder}/test" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Python: uv sync",
+      "type": "shell",
+      "command": "uv sync",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Python: smoke test",
+      "type": "shell",
+      "command": "uv run python -c \"import numpy, scipy, h5py, matplotlib; print('python ok')\"",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Python: ruff check",
+      "type": "shell",
+      "command": "uv run ruff check .",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Python: pytest",
+      "type": "shell",
+      "command": "uv run pytest",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}
