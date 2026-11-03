@@ -6,21 +6,47 @@ area, so that `ls` here shows only work of your own.
 
 | Purpose | Path |
 |---|---|
-| Working folder (your files) | `/Users/kvasaari/Documents/Julia/ITensor_proj` |
-| Upstream library sources | `/Users/kvasaari/Documents/Julia/ITensor_libs` |
+| Working folder (your files) | `/Users/kvasaari/Documents/code_projects/imaginary_time_evo` |
+| Upstream library sources | `/Users/kvasaari/Documents/code_projects/ITensor_libs` |
 
-**Status: set up and verified.** C++ library builds and runs; the Julia
-environment installs from the Julia General registry and passes the DMRG
-benchmark; the Python side is managed by uv.
+**Status: set up; benchmark scripts verified manually (no CI).** C++ library
+builds and runs; the Julia environment installs from the Julia General registry
+and passes the DMRG benchmark; the Python side is managed by uv.
 
-> **Note on the old path.** This project was originally opened as
-> `~/Documents/Python/ITensor_proj`. That folder was renamed to `~/Documents/Julia/`,
-> so the canonical path is now `~/Documents/Julia/ITensor_proj`. The old
-> `~/Documents/Python/` directory **no longer exists**, so anything still holding
-> the old path fails. To restore a compatibility symlink:
-> `mkdir -p ~/Documents/Python && ln -s ~/Documents/Julia/ITensor_proj ~/Documents/Python/ITensor_proj`
+**Project instructions** (development rules, including "check ITensors /
+ITensorMPS / stdlib for an existing function before implementing one") are in
+[AGENTS.md](AGENTS.md).
 
-## Library sources (`~/Documents/Julia/ITensor_libs`)
+> **Note on older paths.** This project has been moved twice:
+> `~/Documents/Python/ITensor_proj` → `~/Documents/Julia/ITensor_proj` →
+> `~/Documents/code_projects/imaginary_time_evo` (with the library area moving
+> alongside as `~/Documents/code_projects/ITensor_libs`). Any tool still holding an
+> older path fails, and neither `~/Documents/Python/` nor `~/Documents/Julia/` exists
+> any more. To leave a compatibility symlink for the previous name:
+> `ln -s ~/Documents/code_projects/imaginary_time_evo ~/Documents/Julia/ITensor_proj`
+> (after `mkdir -p ~/Documents/Julia`). See
+> [Moving or renaming this project](#moving-or-renaming-this-project) if you move it again.
+
+## Documentation map
+
+| Document | Role |
+|---|---|
+| [PROJECT.md](PROJECT.md) | plan, baseline, milestones and open decisions |
+| [000_Index_MOC.md](000_Index_MOC.md) | index of every note |
+| [AGENTS.md](AGENTS.md) | coding and layout rules |
+| [docs/trapezoid.md](docs/trapezoid.md) | implicit trapezoid step (Eq. 4) |
+| [docs/spectral.md](docs/spectral.md) | spectral Gauss–Legendre step |
+| [docs/heun.md](docs/heun.md) | explicit Heun comparison arm |
+| [docs/benchmarks.md](docs/benchmarks.md) | Fig. 1 pilot: parameters, results, caveats |
+| [test/README.md](test/README.md) | benchmark scripts, commands, environment split |
+| [hpc/README.md](hpc/README.md) | LMU `kng` cluster runbook |
+| [ref/README.md](ref/README.md) | reference code and investigations |
+
+The algorithm sections in this README are short summaries.  The canonical
+formulas, defaults, verification tables and caveats live in `docs/`; do not
+add a second copy of a result table here.
+
+## Library sources (`~/Documents/code_projects/ITensor_libs`)
 
 Only the C++ library and the ITensorTDVP package keep a local checkout. The Julia
 packages this folder uses (`ITensors`, `ITensorMPS`, `ITensorNetworks`) are
@@ -54,21 +80,22 @@ The packages **cannot all share one environment** — their compat constraints
 conflict, so two environments exist.
 
 **1. This folder's environment** (`--project=.`) — `ITensors`, `ITensorMPS`,
-`ITensorNetworks`, installed from the Julia General registry, which is the
+`ITensorNetworks`, plus `KrylovKit` (used only for the exact sparse reference
+of the Fig. 1 comparison), installed from the Julia General registry, which is the
 [official install method](https://docs.itensor.org/ITensors/stable/getting_started/Installing.html)
 (`pkg> add ITensors`). Run it from this folder:
 
 ```bash
-cd /Users/kvasaari/Documents/Julia/ITensor_proj
-julia --project=. -e 'using ITensors, ITensorMPS, ITensorNetworks'
+cd /Users/kvasaari/Documents/code_projects/imaginary_time_evo
+julia --project=. -e 'using ITensors, ITensorMPS, ITensorNetworks, KrylovKit'
 
 julia --project=. -e 'using Pkg; Pkg.instantiate()'   # rebuild env from Project.toml
 julia --project=. -e 'using Pkg; Pkg.update()'        # upgrade to newer releases
 ```
 
-Verified: `ITensors 0.9.32` + `ITensorMPS 0.4.2` + `ITensorNetworks 0.22.0`, all
-loaded from `~/.julia/packages/`, with the DMRG benchmark below passing to machine
-precision on this environment.
+Verified: `ITensors 0.9.32` + `ITensorMPS 0.4.2` + `ITensorNetworks 0.22.0`
++ `KrylovKit 0.10.4`, all loaded from `~/.julia/packages/`, with the DMRG
+benchmark below passing to machine precision on this environment.
 
 `Project.toml` records **only package UUIDs — no absolute paths** — so the
 environment is portable: on another machine `julia --project=. -e 'using Pkg;
@@ -79,7 +106,7 @@ paths, which broke whenever `ITensor_libs` moved.
 **2. ITensorTDVP environment** — lives with its own package in the library area:
 
 ```bash
-julia --project=/Users/kvasaari/Documents/Julia/ITensor_libs/ITensorTDVP.jl -e 'using ITensorTDVP'
+julia --project=/Users/kvasaari/Documents/code_projects/ITensor_libs/ITensorTDVP.jl -e 'using ITensorTDVP'
 ```
 
 Verified: `ITensorTDVP 0.4.10` with `ITensors 0.6.23`. It needs its own environment
@@ -105,7 +132,7 @@ use CMake. `options.mk` is configured for this machine
 (`clang++ -std=c++17 -fPIC -Wno-gcc-compat`, `PLATFORM=macos`, Accelerate framework).
 
 ```bash
-cd /Users/kvasaari/Documents/Julia/ITensor_libs/ITensor && make -j 1
+cd /Users/kvasaari/Documents/code_projects/ITensor_libs/ITensor && make -j 1
 ```
 
 Already built: `lib/libitensor.a` (10.8 MB) and `lib/libitensor-g.a` (debug), plus a
@@ -116,7 +143,7 @@ require a rebuild.
 To build your own program (put the source **here**, in the working folder):
 
 ```bash
-LIB=/Users/kvasaari/Documents/Julia/ITensor_libs/ITensor
+LIB=/Users/kvasaari/Documents/code_projects/ITensor_libs/ITensor
 clang++ -std=c++17 -fPIC -Wno-gcc-compat -I"$LIB" -O2 -DNDEBUG \
   mycode.cc -o mycode -L"$LIB/lib" -litensor -framework Accelerate
 ```
@@ -171,14 +198,18 @@ for all three languages (verified against VS Code 1.140.0).
 | `launch.json` | Debug configurations: Julia, Python, C++ (lldb) |
 | `extensions.json` | Recommended extensions |
 
-**Required extension.** `julialang.language-julia` is the one this machine does
-**not** have yet (the Python, Jupyter and C/C++ extensions are already installed).
-Install it from the Extensions view (search `julia`), or:
+**Extensions.** All the recommended ones are installed: `julialang.language-julia`
+(1.249.2), `ms-python.python`, `ms-python.debugpy`, `ms-toolsai.jupyter` and
+`ms-vscode.cpptools`. On another machine `extensions.json` makes VS Code offer
+them automatically, or install the Julia one from a shell:
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
   --install-extension julialang.language-julia
 ```
+
+A freshly installed language extension only activates after
+`Developer: Reload Window`.
 
 **How each language finds its environment**
 
@@ -192,20 +223,20 @@ Install it from the Extensions view (search `julia`), or:
   matters here: `~/.zshrc` puts `/opt/anaconda3/bin` first on `PATH`, so a bare
   `python` in a terminal is Anaconda's — whose `h5py` is broken.
 - **C++** — cpptools is given `includePath` for
-  `/Users/kvasaari/Documents/Julia/ITensor_libs/ITensor` (that absolute path is
+  `/Users/kvasaari/Documents/code_projects/ITensor_libs/ITensor` (that absolute path is
   machine-specific), plus `-std=c++17 -fPIC -Wno-gcc-compat -DNDEBUG` to match
-  `test/Makefile`.
+  `test/cpp_dmrg/Makefile`.
 
 **Tasks** (`Terminal → Run Task`; `Cmd+Shift+B` runs the default build):
 
 | Task | Command |
 |---|---|
-| Julia: run DMRG benchmark (N=8) | `julia --project=. test/heisenberg_dmrg.jl 8` |
+| Julia: run DMRG benchmark (N=8) | `julia --project=. test/mps_bench/dmrg_heisenberg.jl 8` |
 | Julia: instantiate environment | `julia --project=. -e 'using Pkg; Pkg.instantiate()'` |
 | Julia: package status | `julia --project=. -e 'using Pkg; Pkg.status()'` |
-| C++: build benchmark | `make` in `test/` |
+| C++: build benchmark | `make` in `test/cpp_dmrg/` |
 | C++: run benchmark (N=8) | `./heisenberg_dmrg 8` (depends on the build) |
-| C++: clean | `make clean` in `test/` |
+| C++: clean | `make clean` in `test/cpp_dmrg/` |
 | Python: uv sync | `uv sync` |
 | Python: smoke test | `uv run python -c "import numpy, scipy, h5py, matplotlib; ..."` |
 | Python: ruff check | `uv run ruff check .` |
@@ -224,7 +255,7 @@ first cell of an ITensor notebook should activate this project before loading th
 packages:
 
 ```julia
-using Pkg; Pkg.activate("/Users/kvasaari/Documents/Julia/ITensor_proj")
+using Pkg; Pkg.activate("/Users/kvasaari/Documents/code_projects/imaginary_time_evo")
 using ITensors, ITensorMPS
 ```
 
@@ -232,17 +263,218 @@ using ITensors, ITensorMPS
 `Shell Command: Install 'code' command in PATH`, after which `code .` opens this
 folder directly.
 
+## Moving or renaming this project
+
+Current layout:
+
+```
+/Users/kvasaari/Documents/code_projects/
+├── ITensor_libs/           C++ library (ITensor) + ITensorTDVP environment
+└── imaginary_time_evo/     this working folder — Julia project, uv venv, tests
+```
+
+**The Julia and Python dependency setups need no edits to move**: the Julia
+environment is registry-based and stores no absolute paths, and uv resolves `.venv`
+relative to the project. What does need attention:
+
+| # | What breaks | Fix |
+|---|---|---|
+| 1 | `.venv/bin/*` launcher scripts (`jupyter`, `pytest`, ... — 41 files) embed the absolute venv path in their shebang | `uv sync --reinstall` (or `rm -rf .venv && uv sync`) |
+| 2 | `ITensor/this_dir.mk` — a generated file recording the library's absolute path | rewrite that one line (below). **Do not** run `make` in the library just for this: its `configure` step rewrites `itensor/config.h` and triggers a full library rebuild, which the already-built `libitensor.a` does not need |
+| 3 | Absolute paths quoted earlier in this README | update them — see the list below |
+| 4 | VS Code "recent folders" entries | harmless; just reopen the folder |
+
+`test/cpp_dmrg/Makefile` and `.vscode/settings.json` derive the library location from the
+project's own location (`../../ITensor_libs/ITensor`), so they survive a rename.
+`test/cpp_dmrg/Makefile` still honours an explicit override: `make LIBRARY_DIR=/path/to/ITensor`.
+
+### Procedure (for the next move)
+
+```bash
+# 0. quit VS Code and any running Julia / Python jobs, and cd out of the tree
+mv /Users/kvasaari/Documents/code_projects /Users/kvasaari/Documents/<NewParent>
+mv /Users/kvasaari/Documents/<NewParent>/imaginary_time_evo \
+   /Users/kvasaari/Documents/<NewParent>/<NewName>
+
+cd /Users/kvasaari/Documents/<NewParent>/<NewName>
+uv sync --reinstall
+echo "THIS_DIR=$(cd ../ITensor_libs/ITensor && pwd)" > ../ITensor_libs/ITensor/this_dir.mk
+
+grep -rn "Documents/code_projects" . --exclude-dir=.venv --exclude-dir=.git
+
+julia --project=. test/mps_bench/dmrg_heisenberg.jl 8   # expect -3.374932598688
+cd test/cpp_dmrg && make && ./heisenberg_dmrg 8          # expect -3.374932598688
+```
+
+This is exactly the sequence applied for the `Julia` → `code_projects` and
+`ITensor_proj` → `imaginary_time_evo` rename.
+
+`~/Documents` is **not** iCloud-synced, so `mv` inside it is an instant local rename,
+not a re-upload.
+
+### The three names
+
+| Layer | Current value | What a rename touches |
+|---|---|---|
+| parent folder | `code_projects` | `mv`, plus the absolute paths listed below |
+| project folder | `imaginary_time_evo` | `mv`, plus the same paths |
+| project name string | `itensor-proj` in `pyproject.toml`; the README title | cosmetic, no functional effect |
+
+A possible future project name is **`Telum`**. Nothing in the Julia or Python
+dependency setup encodes the folder name, so renaming again is cheap — only the
+absolute paths in this README need updating: the table at the top, the Julia/C++/uv
+command examples, the notebook `Pkg.activate` example, the C++ compile snippet, and
+the `Quick status check` block at the end.
+
 ## DMRG benchmark (`test/`)
 
 `test/` holds a verified Heisenberg-model DMRG benchmark for **N = 8** sites, in
-both Julia and C++ — see [test/README.md](test/README.md). Since 2^8 = 256, the
+both Julia and C++ — see [test/README.md](test/README.md):
+`mps_bench/` (Julia MPS benchmarks), `fig/` (Fig. 1 comparison),
+`cpp_dmrg/` (C++). Since 2^8 = 256, the
 exact ground-state energy is obtained by dense diagonalization, and both
 implementations reproduce it (`-3.374932598688`) to machine precision.
 
 ```bash
-julia --project=. test/heisenberg_dmrg.jl 8     # Julia / ITensorMPS
-cd test && make && ./heisenberg_dmrg 8          # C++ / ITensor
+julia --project=. test/mps_bench/dmrg_heisenberg.jl 8   # Julia / ITensorMPS
+cd test/cpp_dmrg && make && ./heisenberg_dmrg 8          # C++ / ITensor
 ```
+
+## Implicit trapezoid step (`src/`)
+
+`src/trapezoid.jl` implements Eq. (4) of Zima et al., arXiv:2606.02930
+(implicit trapezoid imaginary-time step on an MPS), following the paper's
+Appendix B and the ITensor/ITensorMPS interface:
+
+```julia
+include("src/trapezoid.jl")
+using .Trapezoid
+
+res = trapezoid_step(H, ψ, Δτ;
+                     shift = E0,          # shift H -> H - E0 (ground state at 0)
+                     maxdim = 200, cutoff = 1e-10,
+                     nsweeps = 1, krylovdim = 10)
+ψ = res.state
+```
+
+The step forms `b = (I - Δτ/2 H_s)|ψ>` with the density-matrix MPO-MPS
+product, then solves `(I + Δτ/2 H_s)|x> = |b>` with ITensorMPS's exported
+`linsolve`, where `H_s = H - shift*I`, the library's two-site DMRG-style
+solver: `b` is projected into the same basis as
+`x`, each local problem is solved with KrylovKit's GMRES (one Krylov subspace
+of size 10), and the solution is truncated by discarded weight.  The linear
+solver is not reimplemented here.  A `shift` keyword implements the paper's
+`H -> H - E_k`, and `normalize_state = true` gives the normalization used in
+the Anderson/METTS runs.  Both dense and QN-conserving site indices are
+supported.
+
+The verification/benchmark on a small Heisenberg chain (dense-ED reference,
+single-step residual, QN consistency, full evolution and convergence in the
+number of steps per panel) is
+
+```bash
+julia --project=. test/mps_bench/trapezoid_heisenberg.jl 10 4 10
+```
+
+See [docs/trapezoid.md](docs/trapezoid.md) for a detailed explanation of the
+algorithm, the formulas and the function reference.  The
+numerical-linear-algebra background — QR, Householder reflectors,
+conditioning, and the iterative solvers — now lives in the separate
+[numerical-linalg review](../numerical_linalg_review/README.md); see its
+[PROJECT.md](../numerical_linalg_review/PROJECT.md).  The original
+hand-written two-site DMRG-GMRES linear solver (removed from the production
+path in favour of `ITensorMPS.linsolve`) is kept as reference code in
+[ref](ref/README.md), together with its formulas and a comparison to the
+library solver; the same folder has the investigation of ITensor's
+QN/symmetry protection in
+[ref/itensor_symmetry.md](ref/itensor_symmetry.md).  The
+verification/benchmark checks and reference output are in
+[test/mps_bench/README.md](test/mps_bench/README.md#implicit-trapezoid-step-trapezoid_heisenbergjl).
+
+## Spectral (Gauss–Legendre) step (`src/spectral.jl`)
+
+`src/spectral.jl` implements the higher-order spectral variant described in
+the Method section of Zima et al.: per panel, the state is expanded in
+Legendre polynomials, the integral equation is enforced at the
+Gauss–Legendre nodes, and a single linear system is solved for the Legendre
+coefficients.  The coefficient vector is an MPS on `L+1` sites (the extra
+stage site has dimension `p`), the operator is an MPO of bond dimension
+`D+1`, and the solve again delegates to `ITensorMPS.linsolve`:
+
+```julia
+include("src/spectral.jl")
+using .Spectral
+
+res = spectral_step(H, ψ, h; p = 4, shift = E0,
+                    maxdim = 200, cutoff = 1e-10,
+                    nsweeps = 10, krylovdim = 30)
+ψ = res.state
+```
+
+`p = 1` reduces exactly to the implicit midpoint/trapezoid step.  The stage
+formulation is dense-only (the extra stage index is a dense `Index(p)`); the
+trapezoid step remains the QN-conserving path.
+
+The verification/benchmark (dense-ED reference, dense coefficient solve,
+`p=1,2,4,6` convergence, tight-truncation comparison) is
+
+```bash
+julia --project=. test/mps_bench/spectral_heisenberg.jl 10 10 4
+```
+
+See [docs/spectral.md](docs/spectral.md) for the derivation and
+[test/mps_bench/README.md](test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl)
+for the results.
+
+## Explicit Heun comparison (`src/heun.jl`)
+
+`src/heun.jl` implements the explicit predictor–corrector step used as the
+comparison arm in the paper's Fig. 2:
+
+```julia
+include("src/heun.jl")
+using .Heun
+
+res = heun_step(H, ψ, Δτ; shift = E0, maxdim = 200, cutoff = 1e-10)
+ψ = res.state
+```
+
+Heun needs two MPO applications per step and no linear solve.  It is second
+order but only conditionally stable, `Δτ*λ_max <= 2`, and not A-stable; the
+log-grid experiment fails once every step is above that threshold.  See
+[docs/heun.md](docs/heun.md) for the derivation, the stability polynomial and
+the caveats, and
+[test/mps_bench/README.md](test/mps_bench/README.md#explicit-heun-step-heun_heisenbergjl)
+for the recorded numbers.
+
+## Fig. 1 comparison (`test/fig/compare_heisenberg.jl`)
+
+A small-system **structural pilot** of Fig. 1 (default `N = 16`), not the
+paper's parameter set: CPU time versus τ,
+bond dimension inset, and overlap error versus the exact evolved state,
+comparing TDVP (uniform `Δτ=0.1`), trapezoid `n=4`, and spectral `p=4,5` (plus
+a tight-truncation spectral curve).
+
+```bash
+julia --project=. test/fig/compare_heisenberg.jl 16 20 8
+```
+
+The TDVP curve is produced by the separate `ITensorTDVP` environment
+(`ITensorTDVP 0.4.10` pins `ITensors 0.6.23`), spawned as a subprocess by the
+driver.  `P=8` panels are used so that the first trapezoid step is small
+enough at early τ.  The exact reference is `KrylovKit.exponentiate` on the
+sparse `2^N` Hamiltonian.  A tight-truncation spectral curve
+(`cutoff=1e-14`) is included to expose the high-order accuracy.  Outputs:
+
+```
+test/fig/data/compare_N16.png
+test/fig/data/compare_N16.pdf
+test/fig/data/*.csv
+```
+
+See [test/fig/README.md](test/fig/README.md) for the runner and
+[docs/benchmarks.md](docs/benchmarks.md) for the parameters, the five final
+numbers and the caveats.
 
 ## Known system gotcha
 
@@ -256,15 +488,15 @@ future installers work unaided.
 ## Quick status check
 
 ```bash
-LIBS=/Users/kvasaari/Documents/Julia/ITensor_libs
+LIBS=/Users/kvasaari/Documents/code_projects/ITensor_libs
 for r in ITensor ITensorTDVP.jl; do
   printf '%-20s %s dirty=%s\n' "$r" \
     "$(git -C "$LIBS/$r" rev-parse --short HEAD)" \
     "$(git -C "$LIBS/$r" status --porcelain | wc -l | tr -d ' ')"
 done
 
-cd /Users/kvasaari/Documents/Julia/ITensor_proj
+cd /Users/kvasaari/Documents/code_projects/imaginary_time_evo
 julia --project=. -e 'using Pkg; Pkg.status()'                    # Julia (registry)
-julia --project=. test/heisenberg_dmrg.jl 8                       # DMRG benchmark
+julia --project=. test/mps_bench/dmrg_heisenberg.jl 8             # DMRG benchmark
 uv run python -c "import numpy, scipy, h5py, matplotlib; print('python ok')"
 ```

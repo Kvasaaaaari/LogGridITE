@@ -8,7 +8,7 @@
 # by dense diagonalization, so every DMRG result below is checked for accuracy
 # rather than merely timed.
 #
-# Usage:  julia --project=. test/heisenberg_dmrg.jl [N]
+# Usage:  julia --project=. test/mps_bench/dmrg_heisenberg.jl [N]
 
 using ITensors, ITensorMPS
 using LinearAlgebra

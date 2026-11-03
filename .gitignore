@@ -19,3 +19,10 @@ wheels/
 test/heisenberg_dmrg
 test/*.o
 test/*-g
+
+# SLURM job logs
+logs/
+*.sbatch.out
+
+# Editor state (Obsidian vault config)
+.obsidian/

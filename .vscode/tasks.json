@@ -18,7 +18,7 @@
     {
       "label": "Julia: run DMRG benchmark (N=8)",
       "type": "shell",
-      "command": "julia --project=. test/heisenberg_dmrg.jl 8",
+      "command": "julia --project=. test/mps_bench/dmrg_heisenberg.jl 8",
       "options": { "cwd": "${workspaceFolder}" },
       "group": { "kind": "test", "isDefault": true },
       "problemMatcher": []
@@ -27,7 +27,7 @@
       "label": "C++: build benchmark",
       "type": "shell",
       "command": "make",
-      "options": { "cwd": "${workspaceFolder}/test" },
+      "options": { "cwd": "${workspaceFolder}/test/cpp_dmrg" },
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": ["$gcc"]
     },
@@ -35,7 +35,7 @@
       "label": "C++: run benchmark (N=8)",
       "type": "shell",
       "command": "./heisenberg_dmrg 8",
-      "options": { "cwd": "${workspaceFolder}/test" },
+      "options": { "cwd": "${workspaceFolder}/test/cpp_dmrg" },
       "dependsOn": "C++: build benchmark",
       "problemMatcher": []
     },
@@ -43,7 +43,7 @@
       "label": "C++: clean",
       "type": "shell",
       "command": "make clean",
-      "options": { "cwd": "${workspaceFolder}/test" },
+      "options": { "cwd": "${workspaceFolder}/test/cpp_dmrg" },
       "problemMatcher": []
     },
     {

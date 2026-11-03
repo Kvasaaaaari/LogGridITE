@@ -1,97 +1,86 @@
-# Heisenberg DMRG benchmark (N = 8)
+# Tests and benchmarks
 
-Spin-1/2 Heisenberg antiferromagnet on an open chain of **N = 8** sites:
+Everything in this folder is a verification/benchmark script (there is no
+`Pkg.test` suite yet): each result is compared against a dense or exact
+reference, never merely timed.
+
+## Layout
 
 ```
-H = sum_{j=1}^{N-1} [ 0.5 S+_j S-_{j+1} + 0.5 S-_j S+_{j+1} + Sz_j Sz_{j+1} ]
+test/
+├── mps_bench/     Julia MPS benchmarks (DMRG, trapezoid, Heun, spectral)
+├── fig/           Fig. 1-style comparison + plot
+└── cpp_dmrg/      C++ / ITensor DMRG benchmark
 ```
 
-N = 8 is small enough that the *exact* ground-state energy can be obtained by
-dense diagonalization (2^8 = 256 dimensional Hilbert space), so every DMRG run
-below is checked for **accuracy**, not merely timed. That is the main point of
-this benchmark: it verifies the toolchain produces physically correct results.
+| Folder | Contents | Documentation |
+|---|---|---|
+| [`mps_bench/`](mps_bench/README.md) | `heisenberg_common.jl` (shared helpers), `dmrg_heisenberg.jl`, `trapezoid_heisenberg.jl`, `heun_heisenberg.jl`, `spectral_heisenberg.jl` | [mps_bench/README.md](mps_bench/README.md) |
+| [`fig/`](fig/README.md) | `compare_heisenberg.jl` (driver), `compare_tdvp.jl` (ITensorTDVP baseline), `compare_exact.jl` (exact reference), `plot_compare.py`, `data/` | [fig/README.md](fig/README.md) |
+| [`cpp_dmrg/`](cpp_dmrg/README.md) | `heisenberg_dmrg.cc`, `Makefile`, compiled `heisenberg_dmrg` | [cpp_dmrg/README.md](cpp_dmrg/README.md) |
 
-## Files
+## Quick start
 
-| File | What |
-|---|---|
-| `heisenberg_dmrg.jl` | Julia / ITensorMPS version + exact diagonalization reference |
-| `heisenberg_dmrg.cc` | C++ / ITensor version (QN-conserving) |
-| `Makefile` | Builds the C++ version against the library in `ITensor_libs` |
-
-## How to run
+All Julia commands run from the **project root** (`julia --project=.`), so
+`include(joinpath(@__DIR__, ...))` resolves the moved scripts without changes.
+The Python plot script expects the uv environment (`numpy`, `matplotlib`):
+`uv run python test/fig/plot_compare.py`.
 
 ```bash
-# Julia (from the working folder)
-julia --project=. test/heisenberg_dmrg.jl 8
+# DMRG ground state vs dense ED (N = 8)
+julia --project=. test/mps_bench/dmrg_heisenberg.jl 8
 
-# C++
-cd test && make && ./heisenberg_dmrg 8
+# implicit trapezoid step on a small Heisenberg chain
+julia --project=. test/mps_bench/trapezoid_heisenberg.jl 10 4 10
+
+# explicit Heun step (predictor-corrector, no linear solve)
+julia --project=. test/mps_bench/heun_heisenberg.jl 10 10 4 4
+
+# spectral (Gauss-Legendre) step
+julia --project=. test/mps_bench/spectral_heisenberg.jl 10 10 4
+
+# Fig. 1-style comparison (N = 16) and plot
+julia --project=. test/fig/compare_heisenberg.jl 16 20 8
 ```
 
-Both take N as an optional argument (default 8). Note the Julia version is only
-exact-diagonalizable for small N — beyond ~14 sites the dense matrix becomes
-prohibitive and the reference should be dropped.
-
-## Exact reference
-
-```
-E_exact = -3.374932598688      (dense diag, 256 x 256, 0.01 s)
+```bash
+# C++ DMRG benchmark
+cd test/cpp_dmrg && make && ./heisenberg_dmrg 8
 ```
 
-## Results
+## Script reference
 
-### Julia / ITensorMPS 0.4.2 (dense indices, 1 thread)
+| Script | Arguments | What it checks |
+|---|---|---|
+| `mps_bench/dmrg_heisenberg.jl` | `[N=8]` | DMRG energy vs dense diagonalization |
+| `mps_bench/trapezoid_heisenberg.jl` | `[N=10] [n=4] [tau_max=10] [P=4]` | one step vs dense, QN consistency, full evolution vs ED, convergence in `n` |
+| `mps_bench/heun_heisenberg.jl` | `[N=10] [tau_max=10] [P=4] [n=4]` | one step vs dense polynomial, second-order convergence, failure above `2/λ_max` on the log grid |
+| `mps_bench/spectral_heisenberg.jl` | `[N=10] [tau_max=10] [P=4]` | `p=1` vs trapezoid, dense coefficient solve, `p=2,4,6` convergence |
+| `fig/compare_heisenberg.jl` | `[N=16] [tau_max=20] [P=4] [outdir]` | TDVP vs trapezoid vs spectral: CPU time, χ, overlap error; writes the plot.  The recorded Fig. 1 runs pass `P=8` explicitly |
+| `fig/compare_tdvp.jl` | `N tau_max dtau maxdim cutoff out.csv` | TDVP baseline (run in the ITensorTDVP environment; spawned by the driver) |
 
-| case | E_DMRG | \|E − E_exact\| | time [s] | maxdim |
-|---|---|---|---|---|
-| maxdim=10 | -3.374931231715 | 1.367e-06 | 0.018 | 10 |
-| maxdim=20 | -3.374932598688 | 8.882e-16 | 0.026 | 16 |
-| maxdim=50 | -3.374932598688 | 8.882e-16 | 0.015 | 16 |
-| maxdim=100 | -3.374932598688 | 8.882e-16 | 0.014 | 16 |
-| converged | -3.374932598688 | 1.776e-15 | 0.012 | 16 |
+## Sources under test
 
-### C++ / ITensor v3 (QN-conserving, clang++ -O2, Accelerate)
+| Source | Tested by |
+|---|---|
+| `src/trapezoid.jl` | `mps_bench/trapezoid_heisenberg.jl`, `fig/compare_heisenberg.jl` |
+| `src/heun.jl` | `mps_bench/heun_heisenberg.jl` |
+| `src/spectral.jl` | `mps_bench/spectral_heisenberg.jl`, `fig/compare_heisenberg.jl` |
 
-| case | E_DMRG | \|E − E_exact\| | time [s] | maxdim |
-|---|---|---|---|---|
-| maxdim=10 | -3.374929833360 | 2.765e-06 | 0.021 | 8 |
-| maxdim=20 | -3.374932598688 | < 5e-13 | 0.023 | 16 |
-| maxdim=50 | -3.374932598688 | < 5e-13 | 0.023 | 16 |
-| maxdim=100 | -3.374932598688 | < 5e-13 | 0.023 | 16 |
-| converged | -3.374932598688 | < 5e-13 | 0.027 | 16 |
+Formula-level documentation for those sources is in
+[`docs/trapezoid.md`](../docs/trapezoid.md),
+[`docs/spectral.md`](../docs/spectral.md) and
+[`docs/heun.md`](../docs/heun.md).  The Fig. 1 pilot's parameters, results and
+caveats are in [`docs/benchmarks.md`](../docs/benchmarks.md).
 
-## Observations
+## Environment notes
 
-1. **Both implementations reproduce the exact energy to machine precision.**
-   This is the key result: the C++ library and the Julia package agree with each
-   other and with dense diagonalization, independently confirming the setup.
-
-2. **DMRG becomes exact at maxdim ≥ 16** — and 16 = 2^4 is precisely the largest
-   bond dimension an 8-site chain can require (the middle cut has 4 sites on each
-   side). Beyond that the variational ansatz is already exact, so extra sweeps and
-   larger `maxdim` change nothing. This is why rows 2–5 are identical.
-
-3. **The `maxdim=10` row differs between the two** (1.4e-06 vs 2.8e-06). This is
-   expected and not a discrepancy: the C++ version conserves quantum numbers
-   (block-sparse tensors) while the Julia version uses dense indices, so at a
-   deliberately truncating `maxdim` the two explore different variational
-   manifolds. With QN conservation the C++ run reaches only `maxdim=8`, so it is
-   cutting more aggressively and lands slightly higher. To make the comparison
-   strictly apples-to-apples, use `siteinds("S=1/2", N; conserve_qns=true)` in the
-   Julia script.
-
-4. **Timings are comparable but not meaningful at this size.** Both sit at
-   ~0.01–0.03 s, which is dominated by fixed overhead, not by tensor arithmetic —
-   an 8-site problem is far too small to benchmark performance. Treat the time
-   columns as a sanity check that nothing pathological is happening, not as a
-   Julia-vs-C++ performance verdict. A real speed comparison needs N ≳ 50 with
-   large bond dimensions.
-
-5. **Julia's first call pays JIT compilation** (~10–13 s). The script therefore
-   runs an un-timed warmup whose schedule matches the first timed case; without
-   it, the first row reads ~12 s and is pure compilation. C++ has no such cost.
-
-6. Julia printed `8.882e-16` (1 ulp) rather than exactly 0 because the DMRG
-   energy is computed as an expectation value over the optimized MPS, whereas
-   `E_exact` comes from dense diagonalization — the two differ at round-off level.
+- **ITensorTDVP** pins `ITensors 0.6.23`, which cannot coexist with the
+  project's `ITensors 0.9.32`.  The TDVP baseline therefore runs in a
+  subprocess with a separate project (default
+  `~/Documents/code_projects/ITensor_libs/ITensorTDVP.jl`, override with
+  `ITENSORTDVP_PROJECT`).
+- The exact reference of the Fig. 1 comparison uses `KrylovKit`, which is a
+  direct dependency of the project for that purpose.
+- Timings measure the algorithm only; the first call in each script is an
+  untimed JIT warmup.

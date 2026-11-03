@@ -1,6 +1,5 @@
 {
   "julia.executablePath": "/Users/kvasaari/.juliaup/bin/julia",
-  "julia.environmentPath": "${workspaceFolder}",
   "julia.NumThreads": "auto",
 
   "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
@@ -11,7 +10,7 @@
   "C_Cpp.default.intelliSenseMode": "macos-clang-arm64",
   "C_Cpp.default.includePath": [
     "${workspaceFolder}/test",
-    "/Users/kvasaari/Documents/Julia/ITensor_libs/ITensor"
+    "${workspaceFolder}/../ITensor_libs/ITensor"
   ],
   "C_Cpp.default.compilerArgs": ["-fPIC", "-Wno-gcc-compat", "-O2", "-DNDEBUG"],
 
