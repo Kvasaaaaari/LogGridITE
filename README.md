@@ -9,9 +9,9 @@ area, so that `ls` here shows only work of your own.
 | Working folder (your files) | `/Users/kvasaari/Documents/code_projects/imaginary_time_evo` |
 | Upstream library sources | `/Users/kvasaari/Documents/code_projects/ITensor_libs` |
 
-**Status: set up; benchmark scripts verified manually (no CI).** C++ library
-builds and runs; the Julia environment installs from the Julia General registry
-and passes the DMRG benchmark; the Python side is managed by uv.
+**Status: set up; Julia benchmark scripts verified manually (no CI).** The Julia
+environment installs from the Julia General registry and passes the DMRG
+benchmark; the Python side is managed by uv.
 
 **Project instructions** (development rules, including "check ITensors /
 ITensorMPS / stdlib for an existing function before implementing one") are in
@@ -48,17 +48,16 @@ add a second copy of a result table here.
 
 ## Library sources (`~/Documents/code_projects/ITensor_libs`)
 
-Only the C++ library and the ITensorTDVP package keep a local checkout. The Julia
-packages this folder uses (`ITensors`, `ITensorMPS`, `ITensorNetworks`) are
-installed from the Julia General registry — see
+Only the ITensorTDVP package keeps a local checkout. The Julia packages this
+folder uses (`ITensors`, `ITensorMPS`, `ITensorNetworks`) are installed from the
+Julia General registry — see
 [Julia environments](#julia-environments-verified) below.
 
 | Directory | Upstream | Version / branch | HEAD | Upstream activity |
 |---|---|---|---|---|
-| `ITensor/` | `ITensor/ITensor` | branch `v3` (C++) | `ea88f512` | last commit 2023-08-28 |
 | `ITensorTDVP.jl/` | `ITensor/ITensorTDVP.jl` | `0.4.10` (`main`) | `c1bba27` | last commit 2024-11-18 |
 
-Both are full independent git checkouts with their own `origin` remote, clean
+It is a full independent git checkout with its own `origin` remote, clean
 (no local modifications).
 
 ### Note: `NDTensors` is not installed separately
@@ -125,33 +124,6 @@ the `ITensors 0.9.32` used by the others. It is registry-based too, and its
 Julia itself was installed with juliaup (1.13.2, in `~/.juliaup/bin`, on `PATH` via
 `~/.zshrc`, `~/.profile`, `~/.bash_profile`).
 
-## C++ library (built and verified)
-
-The C++ library builds with its own Makefile (`ITensor/INSTALL.md`); it does **not**
-use CMake. `options.mk` is configured for this machine
-(`clang++ -std=c++17 -fPIC -Wno-gcc-compat`, `PLATFORM=macos`, Accelerate framework).
-
-```bash
-cd /Users/kvasaari/Documents/code_projects/ITensor_libs/ITensor && make -j 1
-```
-
-Already built: `lib/libitensor.a` (10.8 MB) and `lib/libitensor-g.a` (debug), plus a
-working `sample/dmrg` binary. A standalone test program compiled against the library
-and ran correctly. The Makefile build is relocatable — moving the directory does not
-require a rebuild.
-
-To build your own program (put the source **here**, in the working folder):
-
-```bash
-LIB=/Users/kvasaari/Documents/code_projects/ITensor_libs/ITensor
-clang++ -std=c++17 -fPIC -Wno-gcc-compat -I"$LIB" -O2 -DNDEBUG \
-  mycode.cc -o mycode -L"$LIB/lib" -litensor -framework Accelerate
-```
-
-Optional HDF5: an HDF5 install is available from Anaconda. Uncomment
-`HDF5_PREFIX=/opt/anaconda3` in `ITensor_libs/ITensor/options.mk` and rebuild to
-write HDF5 files, which the Python `h5py` below can read.
-
 ## Python side (uv)
 
 ```bash
@@ -189,19 +161,19 @@ port) and `itensorpy` (general relativity, a different project).
 ## Editor setup (VS Code)
 
 `.vscode/` is committed, so opening this folder in VS Code gives a working setup
-for all three languages (verified against VS Code 1.140.0).
+for Julia and Python (verified against VS Code 1.140.0).
 
 | File | What it configures |
 |---|---|
-| `settings.json` | Julia executable + active environment, the uv `.venv` interpreter, C++ IntelliSense for the ITensor headers |
-| `tasks.json` | Run/build tasks for all three languages |
-| `launch.json` | Debug configurations: Julia, Python, C++ (lldb) |
+| `settings.json` | Julia executable + active environment, and the uv `.venv` interpreter |
+| `tasks.json` | Run tasks for Julia and Python |
+| `launch.json` | Debug configurations: Julia and Python |
 | `extensions.json` | Recommended extensions |
 
 **Extensions.** All the recommended ones are installed: `julialang.language-julia`
-(1.249.2), `ms-python.python`, `ms-python.debugpy`, `ms-toolsai.jupyter` and
-`ms-vscode.cpptools`. On another machine `extensions.json` makes VS Code offer
-them automatically, or install the Julia one from a shell:
+(1.249.2), `ms-python.python`, `ms-python.debugpy` and `ms-toolsai.jupyter`.
+On another machine `extensions.json` makes VS Code offer them automatically, or
+install the Julia one from a shell:
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
@@ -222,21 +194,14 @@ A freshly installed language extension only activates after
   `python.terminal.activateEnvironment` activates it in new terminals. This
   matters here: `~/.zshrc` puts `/opt/anaconda3/bin` first on `PATH`, so a bare
   `python` in a terminal is Anaconda's — whose `h5py` is broken.
-- **C++** — cpptools is given `includePath` for
-  `/Users/kvasaari/Documents/code_projects/ITensor_libs/ITensor` (that absolute path is
-  machine-specific), plus `-std=c++17 -fPIC -Wno-gcc-compat -DNDEBUG` to match
-  `test/cpp_dmrg/Makefile`.
 
-**Tasks** (`Terminal → Run Task`; `Cmd+Shift+B` runs the default build):
+**Tasks** (via `Terminal → Run Task`):
 
 | Task | Command |
 |---|---|
 | Julia: run DMRG benchmark (N=8) | `julia --project=. test/mps_bench/dmrg_heisenberg.jl 8` |
 | Julia: instantiate environment | `julia --project=. -e 'using Pkg; Pkg.instantiate()'` |
 | Julia: package status | `julia --project=. -e 'using Pkg; Pkg.status()'` |
-| C++: build benchmark | `make` in `test/cpp_dmrg/` |
-| C++: run benchmark (N=8) | `./heisenberg_dmrg 8` (depends on the build) |
-| C++: clean | `make clean` in `test/cpp_dmrg/` |
 | Python: uv sync | `uv sync` |
 | Python: smoke test | `uv run python -c "import numpy, scipy, h5py, matplotlib; ..."` |
 | Python: ruff check | `uv run ruff check .` |
@@ -269,7 +234,7 @@ Current layout:
 
 ```
 /Users/kvasaari/Documents/code_projects/
-├── ITensor_libs/           C++ library (ITensor) + ITensorTDVP environment
+├── ITensor_libs/           ITensorTDVP environment
 └── imaginary_time_evo/     this working folder — Julia project, uv venv, tests
 ```
 
@@ -280,13 +245,8 @@ relative to the project. What does need attention:
 | # | What breaks | Fix |
 |---|---|---|
 | 1 | `.venv/bin/*` launcher scripts (`jupyter`, `pytest`, ... — 41 files) embed the absolute venv path in their shebang | `uv sync --reinstall` (or `rm -rf .venv && uv sync`) |
-| 2 | `ITensor/this_dir.mk` — a generated file recording the library's absolute path | rewrite that one line (below). **Do not** run `make` in the library just for this: its `configure` step rewrites `itensor/config.h` and triggers a full library rebuild, which the already-built `libitensor.a` does not need |
-| 3 | Absolute paths quoted earlier in this README | update them — see the list below |
-| 4 | VS Code "recent folders" entries | harmless; just reopen the folder |
-
-`test/cpp_dmrg/Makefile` and `.vscode/settings.json` derive the library location from the
-project's own location (`../../ITensor_libs/ITensor`), so they survive a rename.
-`test/cpp_dmrg/Makefile` still honours an explicit override: `make LIBRARY_DIR=/path/to/ITensor`.
+| 2 | Absolute paths quoted earlier in this README | update them — see the list below |
+| 3 | VS Code "recent folders" entries | harmless; just reopen the folder |
 
 ### Procedure (for the next move)
 
@@ -298,12 +258,10 @@ mv /Users/kvasaari/Documents/<NewParent>/imaginary_time_evo \
 
 cd /Users/kvasaari/Documents/<NewParent>/<NewName>
 uv sync --reinstall
-echo "THIS_DIR=$(cd ../ITensor_libs/ITensor && pwd)" > ../ITensor_libs/ITensor/this_dir.mk
 
 grep -rn "Documents/code_projects" . --exclude-dir=.venv --exclude-dir=.git
 
 julia --project=. test/mps_bench/dmrg_heisenberg.jl 8   # expect -3.374932598688
-cd test/cpp_dmrg && make && ./heisenberg_dmrg 8          # expect -3.374932598688
 ```
 
 This is exactly the sequence applied for the `Julia` → `code_projects` and
@@ -322,22 +280,21 @@ not a re-upload.
 
 A possible future project name is **`Telum`**. Nothing in the Julia or Python
 dependency setup encodes the folder name, so renaming again is cheap — only the
-absolute paths in this README need updating: the table at the top, the Julia/C++/uv
-command examples, the notebook `Pkg.activate` example, the C++ compile snippet, and
-the `Quick status check` block at the end.
+absolute paths in this README need updating: the table at the top, the Julia/uv
+command examples, the notebook `Pkg.activate` example, and the `Quick status check`
+block at the end.
 
 ## DMRG benchmark (`test/`)
 
-`test/` holds a verified Heisenberg-model DMRG benchmark for **N = 8** sites, in
-both Julia and C++ — see [test/README.md](test/README.md):
-`mps_bench/` (Julia MPS benchmarks), `fig/` (Fig. 1 comparison),
-`cpp_dmrg/` (C++). Since 2^8 = 256, the
-exact ground-state energy is obtained by dense diagonalization, and both
-implementations reproduce it (`-3.374932598688`) to machine precision.
+`test/` holds a verified Heisenberg-model DMRG benchmark for **N = 8** sites in
+Julia — see [test/README.md](test/README.md):
+`mps_bench/` (Julia MPS benchmarks) and `fig/` (Fig. 1 comparison).
+Since 2^8 = 256, the exact ground-state energy is obtained by dense
+diagonalization, and the Julia implementation reproduces it
+(`-3.374932598688`) to machine precision.
 
 ```bash
 julia --project=. test/mps_bench/dmrg_heisenberg.jl 8   # Julia / ITensorMPS
-cd test/cpp_dmrg && make && ./heisenberg_dmrg 8          # C++ / ITensor
 ```
 
 ## Implicit trapezoid step (`src/`)
@@ -489,7 +446,7 @@ future installers work unaided.
 
 ```bash
 LIBS=/Users/kvasaari/Documents/code_projects/ITensor_libs
-for r in ITensor ITensorTDVP.jl; do
+for r in ITensorTDVP.jl; do
   printf '%-20s %s dirty=%s\n' "$r" \
     "$(git -C "$LIBS/$r" rev-parse --short HEAD)" \
     "$(git -C "$LIBS/$r" status --porcelain | wc -l | tr -d ' ')"

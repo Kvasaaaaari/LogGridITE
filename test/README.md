@@ -9,15 +9,13 @@ reference, never merely timed.
 ```
 test/
 ├── mps_bench/     Julia MPS benchmarks (DMRG, trapezoid, Heun, spectral)
-├── fig/           Fig. 1-style comparison + plot
-└── cpp_dmrg/      C++ / ITensor DMRG benchmark
+└── fig/           Fig. 1-style comparison + plot
 ```
 
 | Folder | Contents | Documentation |
 |---|---|---|
 | [`mps_bench/`](mps_bench/README.md) | `heisenberg_common.jl` (shared helpers), `dmrg_heisenberg.jl`, `trapezoid_heisenberg.jl`, `heun_heisenberg.jl`, `spectral_heisenberg.jl` | [mps_bench/README.md](mps_bench/README.md) |
 | [`fig/`](fig/README.md) | `compare_heisenberg.jl` (driver), `compare_tdvp.jl` (ITensorTDVP baseline), `compare_exact.jl` (exact reference), `plot_compare.py`, `data/` | [fig/README.md](fig/README.md) |
-| [`cpp_dmrg/`](cpp_dmrg/README.md) | `heisenberg_dmrg.cc`, `Makefile`, compiled `heisenberg_dmrg` | [cpp_dmrg/README.md](cpp_dmrg/README.md) |
 
 ## Quick start
 
@@ -41,11 +39,6 @@ julia --project=. test/mps_bench/spectral_heisenberg.jl 10 10 4
 
 # Fig. 1-style comparison (N = 16) and plot
 julia --project=. test/fig/compare_heisenberg.jl 16 20 8
-```
-
-```bash
-# C++ DMRG benchmark
-cd test/cpp_dmrg && make && ./heisenberg_dmrg 8
 ```
 
 ## Script reference

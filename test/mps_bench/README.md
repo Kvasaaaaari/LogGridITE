@@ -14,8 +14,6 @@ reference, never only timed.
 | `heun_heisenberg.jl` | explicit Heun (predictor-corrector) step: one step vs dense polynomial, second-order convergence, instability on the log grid |
 | `spectral_heisenberg.jl` | spectral (Gauss–Legendre) step: p=1 vs trapezoid, dense coefficient solve, p=2,4,6 convergence |
 
-The C++ / ITensor DMRG counterpart lives in [`../cpp_dmrg/`](../cpp_dmrg/README.md).
-
 ---
 
 ## DMRG ground state (N = 8)
@@ -31,9 +29,6 @@ dense diagonalization (2^8 = 256 dimensional Hilbert space), so every DMRG run
 below is checked for **accuracy**, not merely timed. That is the main point of
 this benchmark: it verifies the toolchain produces physically correct results.
 
-The C++ / ITensor counterpart (`test/cpp_dmrg/`) is described in
-[`../cpp_dmrg/README.md`](../cpp_dmrg/README.md).
-
 ### How to run
 
 ```bash
@@ -42,8 +37,7 @@ julia --project=. test/mps_bench/dmrg_heisenberg.jl 8
 
 N is optional (default 8).  The Julia version is only exact-diagonalizable for
 small N — beyond ~14 sites the dense matrix becomes prohibitive and the
-reference should be dropped.  The C++ counterpart is built and run from
-[`../cpp_dmrg/`](../cpp_dmrg/README.md).
+reference should be dropped.
 
 ### Exact reference
 
@@ -60,9 +54,6 @@ E_exact = -3.374932598688      (dense diag, 256 x 256, 0.01 s)
 | maxdim=50 | -3.374932598688 | 8.882e-16 | 0.015 | 16 |
 | maxdim=100 | -3.374932598688 | 8.882e-16 | 0.014 | 16 |
 | converged | -3.374932598688 | 1.776e-15 | 0.012 | 16 |
-
-The C++ / ITensor table (QN-conserving, clang++ -O2) is in
-[`../cpp_dmrg/README.md`](../cpp_dmrg/README.md).
 
 ---
 

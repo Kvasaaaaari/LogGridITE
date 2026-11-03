@@ -24,29 +24,6 @@
       "problemMatcher": []
     },
     {
-      "label": "C++: build benchmark",
-      "type": "shell",
-      "command": "make",
-      "options": { "cwd": "${workspaceFolder}/test/cpp_dmrg" },
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": ["$gcc"]
-    },
-    {
-      "label": "C++: run benchmark (N=8)",
-      "type": "shell",
-      "command": "./heisenberg_dmrg 8",
-      "options": { "cwd": "${workspaceFolder}/test/cpp_dmrg" },
-      "dependsOn": "C++: build benchmark",
-      "problemMatcher": []
-    },
-    {
-      "label": "C++: clean",
-      "type": "shell",
-      "command": "make clean",
-      "options": { "cwd": "${workspaceFolder}/test/cpp_dmrg" },
-      "problemMatcher": []
-    },
-    {
       "label": "Python: uv sync",
       "type": "shell",
       "command": "uv sync",

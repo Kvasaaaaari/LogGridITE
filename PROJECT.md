@@ -75,7 +75,7 @@ production path for new physics.
 | Heun, explicit predictor–corrector | Comparison arm for Fig. 2; one-step and log-grid checks at `N = 10`; not A-stable; results print-only | [src/heun.jl](src/heun.jl), [docs/heun.md](docs/heun.md) |
 | Spectral Gauss–Legendre step | Prototype/production for dense MPS; `p = 1` matches trapezoid; `p = 2,4,6` verified on `N = 10`; stage MPO is dense-only | [src/spectral.jl](src/spectral.jl), [docs/spectral.md](docs/spectral.md) |
 | Fig. 1 pilot | `N = 16`, `τmax = 20`, TDVP vs trapezoid vs spectral; one workstation run; not the paper's parameter set | [docs/benchmarks.md](docs/benchmarks.md), [test/fig/README.md](test/fig/README.md) |
-| DMRG and C++ cross-checks | Verified against dense diagonalization | [test/README.md](test/README.md) |
+| DMRG checks | Verified against dense diagonalization | [test/README.md](test/README.md) |
 | HPC paper-scale reproduction | Not started; runbook and pilot scripts exist | [hpc/README.md](hpc/README.md) |
 | Telum.jl port | Not started; capability audit required | — |
 | TDVP finite-step study | Not started | — |
@@ -338,7 +338,6 @@ wall time. A number without an error bar or a reference is not a result.
 | `docs/` | formula-level notes; one note per method |
 | `test/mps_bench/` | correctness and convergence benchmarks |
 | `test/fig/` | paper-figure drivers, raw data and plots |
-| `test/cpp_dmrg/` | independent C++ cross-check |
 | `hpc/` | SLURM scripts and the cluster runbook |
 | `env/` | module and instantiate scripts for the cluster |
 | `ref/` | reference/experimental code and investigations; never a second production path |

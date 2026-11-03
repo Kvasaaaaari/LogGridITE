@@ -1,6 +1,7 @@
 # Global Knowledge Map (MOC)
 
-> **Vault scope.** 15 project Markdown documents (this MOC excluded).  The
+> **Vault scope.** 14 active project Markdown documents (this MOC excluded).
+> `test/cpp_dmrg/README.md` is a retired stub and is not indexed.  The
 > `.pytest_cache/`, `.obsidian/`, `.venv/` and `test/fig/data/` entries are
 > generated or tool-owned and are not notes.
 >
@@ -57,8 +58,6 @@
   commands and artifact list.
 - **Fig. 1 runner** — [`test/fig/README.md`](test/fig/README.md): the driver,
   the TDVP subprocess, and the CSV/PNG/PDF artifacts.
-- **Independent C++ cross-check** — [`test/cpp_dmrg/README.md`](test/cpp_dmrg/README.md):
-  the same DMRG energy from the C++ ITensor library.
 
 ### Execution
 
@@ -114,7 +113,6 @@
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |
 | [`test/fig/README.md`](test/fig/README.md) | Fig. 1 runner and artifacts | current | README, MOC, test, benchmarks |
-| [`test/cpp_dmrg/README.md`](test/cpp_dmrg/README.md) | C++ DMRG cross-check | maintained | MOC, test |
 | [`hpc/README.md`](hpc/README.md) | cluster runbook | draft (2026-11-02) | README, MOC, PROJECT |
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
 | [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
