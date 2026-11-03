@@ -10,8 +10,7 @@ part of the production path.  Production code lives in
 | [`itensor_symmetry.md`](itensor_symmetry.md) | investigation of QN / symmetry protection in ITensors and ITensorMPS (Index arrows, flux, block-sparse tensors, MPS, MPO, factorizations, fermions) |
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
 | `test_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
-| [`docs/custom_linsolver.md`](docs/custom_linsolver.md) | formulas and algorithm of the custom solver |
-| [`docs/custom_linsolver_to_delegated.md`](docs/custom_linsolver_to_delegated.md) | step-by-step comparison: custom solver versus ITensorMPS `linsolve` |
+| [`docs/custom_linsolver.md`](docs/custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
 
 ## Symmetry notes
 
@@ -32,9 +31,9 @@ the rules that matter for this project:
 
 The hand-written solver was removed from the production path to avoid
 duplicating the library (see
-[`docs/custom_linsolver_to_delegated.md`](docs/custom_linsolver_to_delegated.md));
-it is kept here because it exposes the local GMRES residual, the discarded
-weight and the matvec count, which `linsolve` does not return.
+[`docs/custom_linsolver.md`](docs/custom_linsolver.md) §11); it is kept here
+because it exposes the local GMRES residual, the discarded weight and the
+matvec count, which `linsolve` does not return.
 
 Run the verification from this folder:
 

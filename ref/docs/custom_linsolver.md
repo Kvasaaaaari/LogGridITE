@@ -308,6 +308,38 @@ ITensorMPS.linsolve(H, b, copy(b), a0, a1; nsweeps, maxdim, cutoff,
 
 The library function does the same three things with its own machinery
 (`ProjMPO`, `ReducedLinearProblem`, `ReducedConstantTerm`, KrylovKit GMRES,
-`replacebond!`).  See
-[`custom_linsolver_to_delegated.md`](custom_linsolver_to_delegated.md) for a
-formula-level side-by-side.
+`replacebond!`).
+
+## 11. Delegation history and formula-level comparison
+
+Before the 2026-10-20 review, `src/trapezoid.jl` contained `gmres_solve`,
+`linsolve_mps!`, `_sweep_forward!`, `_sweep_backward!` and two environment
+helpers — a copy of the library solver.  After the review it contains only
+`trapezoid_rhs` (A1), the `ITensorMPS.linsolve` call (A2) and optional
+normalization (A3).  The removed code is preserved in
+[`../custom_linsolver.jl`](../custom_linsolver.jl).
+
+The two implementations solve the same problem,
+$(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$, and differ only in where each
+step lives:
+
+| step | custom | library |
+|---|---|---|
+| ambient state | `x[j] * x[j+1]`, mixed canonical | `state[b] * state[b+1]` from `position!(ProjMPO, …)` |
+| projected operator | explicit `L`, `R` environments; `a0*Θ + a1*mapprime(…)` | `ProjMPO` + `contract(ProjMPO, Θ)`, then the updater |
+| projected RHS | `Lb`, `Rb` with `dag(prime(b[j], "Link"))` | `ReducedConstantTerm.makeL!/makeR!` |
+| local solve | own `gmres_solve` (MGS + reorthogonalization) | `KrylovKit.linsolve` with `GMRES()` |
+| Krylov size / tolerance | `krylovdim=10`, `maxiter=1`, `tol=1e-12` | same values forwarded |
+| split / truncation | `svd(Θ, …; maxdim, cutoff)` | `replacebond!(…; maxdim, cutoff)` |
+| sweep | explicit forward/backward passes | `sub_sweep_update` with orderings |
+| return value | state + diagnostics (`maxlocalres`, `nmatvec`, …) | state only |
+
+Both use the same relative discarded-weight criterion and the same `nsweeps`
+semantics.  The numerical equivalence is in §9: the solvers agree at
+round-off, and the difference to the dense solution is the MPS truncation,
+not the solver.
+
+Use the production path (`src/trapezoid.jl` → `ITensorMPS.linsolve`) for
+benchmarks.  Use this reference version when debugging the solver itself,
+because it exposes the local GMRES residual, the discarded weight per sweep
+and the matvec count, which `linsolve` does not return.

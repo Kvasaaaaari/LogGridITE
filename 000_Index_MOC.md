@@ -1,6 +1,6 @@
 # Global Knowledge Map (MOC)
 
-> **Vault scope.** 16 project Markdown documents (this MOC excluded).  The
+> **Vault scope.** 15 project Markdown documents (this MOC excluded).  The
 > `.pytest_cache/`, `.obsidian/`, `.venv/` and `test/fig/data/` entries are
 > generated or tool-owned and are not notes.
 >
@@ -64,16 +64,15 @@
 
 - **HPC runbook** — [`hpc/README.md`](hpc/README.md): LMU `kng` paths, module
   and environment setup, `pilot.sbatch` / `scan.sbatch`, validation gate, and
-  the missing checkpoint/seed/reference items.
+  the missing checkpointing, run manifest and seeding.
 
 ### Reference and history
 
 - **Reference index** — [`ref/README.md`](ref/README.md): what is reference
   code, what is investigation, and why none of it is a second production path.
 - **Hand-written solver** — [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md):
-  formulas and algorithm of the removed two-site DMRG-GMRES solver.
-- **Delegation evidence** — [`ref/docs/custom_linsolver_to_delegated.md`](ref/docs/custom_linsolver_to_delegated.md):
-  equivalence with `ITensorMPS.linsolve` and the production refactor.
+  formulas and algorithm of the removed two-site DMRG-GMRES solver, plus the
+  delegation history and the formula-level comparison with `ITensorMPS.linsolve`.
 - **QN / symmetry investigation** — [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md):
   arrow and flux rules behind the QN path and the dense-only spectral stage.
 
@@ -94,9 +93,9 @@
 - [`hpc/README.md`](hpc/README.md) <-> [`PROJECT.md`](PROJECT.md) §7 and
   [`test/fig/README.md`](test/fig/README.md): the runbook executes the plan and
   reproduces the pilot's artifacts.
-- [`ref/docs/custom_linsolver_to_delegated.md`](ref/docs/custom_linsolver_to_delegated.md)
-  <-> [`AGENTS.md`](AGENTS.md): the delegation note is the concrete enforcement
-  of the library-first rule.
+- [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md)
+  <-> [`AGENTS.md`](AGENTS.md): the delegation section is the concrete
+  enforcement of the library-first rule.
 - [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) <-> [`docs/trapezoid.md`](docs/trapezoid.md)
   and [`docs/spectral.md`](docs/spectral.md): the QN rules explain the
   density-matrix additions and the dense-only stage index.
@@ -111,15 +110,14 @@
 | [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; numbers pre-audit | README, MOC, spectral, heun, bench |
 | [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | prototype; dense-only | README, MOC, trapezoid, bench |
 | [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; numbers `REQUIRES RERUN` | README, MOC, trapezoid, test |
-| [`docs/benchmarks.md`](docs/benchmarks.md) | Fig. 1 pilot record | frozen 2026-11-02 | README, MOC, PROJECT, test/fig |
+| [`docs/benchmarks.md`](docs/benchmarks.md) | Fig. 1 pilot record | data frozen 2026-10-21 | README, MOC, PROJECT, test/fig |
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |
 | [`test/fig/README.md`](test/fig/README.md) | Fig. 1 runner and artifacts | current | README, MOC, test, benchmarks |
 | [`test/cpp_dmrg/README.md`](test/cpp_dmrg/README.md) | C++ DMRG cross-check | maintained | MOC, test |
 | [`hpc/README.md`](hpc/README.md) | cluster runbook | draft (2026-11-02) | README, MOC, PROJECT |
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
-| [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md) | removed solver, formulas | historical | ref, MOC |
-| [`ref/docs/custom_linsolver_to_delegated.md`](ref/docs/custom_linsolver_to_delegated.md) | equivalence and refactor | historical evidence | ref, MOC, AGENTS |
+| [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
 | [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation | reference | ref, MOC, docs |
 
 ## Known documentation gaps

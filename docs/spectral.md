@@ -366,33 +366,16 @@ arrow/flux rules behind this are documented in
 
 The results are in the final section of
 [`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl);
-that README owns the canonical small-system tables, and the summary below is a
-cross-check.
+that README owns the canonical small-system tables, and the interpretation
+below is a cross-check.
 
-For $N=10$, $\tau_{\max}=10$, $P=4$ panels:
+At the paper's `cutoff=1e-10` the truncation floor (order `1e-5` per panel)
+masks the high-order convergence: `p=4` and `p=6` are then comparable and only
+moderately better than trapezoid on the same grid.  With a tighter truncation
+the order-`2p` accuracy appears, and `p=6` becomes the better accuracy/cost
+point.  `p=2` is not competitive on these wide panels (`h` up to 5).
 
-| method | cutoff | overlap error | $\chi$ |
-|---|---|---|---|
-| trapezoid $n=4$ | $10^{-10}$ | $1.31\times10^{-3}$ | 20 |
-| spectral $p=4$ | $10^{-10}$ | $5.26\times10^{-4}$ | 22 |
-| spectral $p=6$ | $10^{-10}$ | $5.39\times10^{-4}$ | 22 |
-| spectral $p=4$ | $10^{-14}$ | $1.04\times10^{-5}$ | 36 |
-| spectral $p=6$ | $10^{-14}$ | $2.67\times10^{-6}$ | 36 |
-
-At the paper's `cutoff=1e-10` the truncation floor ($\sim10^{-5}$ per panel)
-masks the high-order convergence, and the spectral step is only about 2.5×
-more accurate than the trapezoid rule on the same panel grid.  With a tighter
-truncation the order-$2p$ accuracy appears: $p=6$ reaches
-$2.7\times10^{-6}$ at $\tau=10$, about 500× better than trapezoid $n=4$.
-The spectral method therefore pays off when the MPS truncation is set tight
-enough to expose its temporal accuracy; at loose truncation the panel solve
-and the compression dominate.
-
-$p=2$ is not competitive on these very wide panels ($h$ up to 5): its
-$8.2\times10^{-3}$ error is worse than trapezoid $n=4$.  $p=4$ and $p=6$ are
-the useful settings; at the tight truncation $p=6$ gives 4× smaller error
-than $p=4$ for about 35% more time, so it is the better accuracy/cost point
-there, while at the paper cutoff the two are comparable.
+The numbers behind these statements are in the canonical table linked above.
 
 ---
 

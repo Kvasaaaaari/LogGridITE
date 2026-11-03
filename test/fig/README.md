@@ -77,49 +77,33 @@ test/fig/data/compare_N16.png
 test/fig/data/compare_N16.pdf
 ```
 
-## Results (N = 16, τmax = 20, P = 8)
+## Results
 
-Summary; the canonical record with caveats is
-[`docs/benchmarks.md`](../../docs/benchmarks.md).
+The final numbers, the exact reference and the caveats are in
+[`docs/benchmarks.md`](../../docs/benchmarks.md); this README does not
+duplicate them.  What the pilot shows qualitatively:
 
-Final point (τ = 20), exact E0 = -6.911737145575:
-
-| method | final overlap err | final E | χ | CPU time [s] |
-|---|---|---|---|---|
-| TDVP Δτ=0.1 | 1.42e-04 | -6.911676855 | 21 | 37.3 |
-| Trapezoid n=4 | 1.05e-03 | -6.911684320 | 34 | 1.4 |
-| Spectral p=4, cutoff 1e-10 | 5.57e-04 | -6.911676247 | 34 | 26.5 |
-| Spectral p=5, cutoff 1e-10 | 5.60e-04 | -6.911676247 | 34 | 34.6 |
-| Spectral p=4, cutoff 1e-14 | **1.85e-05** | -6.911676956 | 63 | 75.4 |
+1. **At the paper's cutoff the truncation floor masks the spectral order.**
+   The spectral curve is the most accurate at early τ, but at late τ it
+   flattens and ends up between TDVP and trapezoid; `p=4` and `p=5` are
+   indistinguishable at this cutoff.
+2. **With a tight truncation the spectral curve wins at late τ** — the
+   expected high-order behavior, at roughly twice the CPU time.
+3. **Trapezoid `n=4` is by far the cheapest per unit τ**, but its
+   time-discretization error plateaus.
+4. **TDVP with `Δτ=0.1`** is the best of the fixed-cutoff methods at late τ,
+   but its error is flat from τ≈4 onward (time-discretization floor).
+5. **`p=6` is not usable at N=16** with the current stage solve: it stalls at
+   the rank-1 initial-guess fixed point, while `p=4` and `p=5` converge.
+   At `N <= 12`, `p=6` works.
 
 The full driver (including the one-time TDVP subprocess, the exact reference
 at every τ and the `mps_to_vector` measurement) runs in ~15–20 min on this
 machine, under the 30 min budget.  The `time` column in the CSVs is
-stepper-only and excludes those costs, so the column sum (~175 s) is not the
-driver wall time.
+stepper-only and excludes those costs, so the column sum is not the driver
+wall time.
 
 ![Fig. 1 comparison for N=16](data/compare_N16.png)
-
-### What the comparison shows
-
-1. **At the paper's cutoff `1e-10`, the truncation floor again masks the
-   spectral order.**  The spectral `p=4` curve is the most accurate at early
-   τ (down to `1e-7`–`1e-6`), but at late τ it flattens at
-   `5e-4`–`1e-3` — worse than TDVP (`1.4e-4`) and only ~2× better than
-   trapezoid.  `p=4` and `p=5` are essentially identical at this cutoff.
-2. **With a tight truncation (`1e-14`, `maxdim=400`) the spectral curve wins
-   at late τ**: `1.8e-5` at τ=20, ~8× better than TDVP, at ~2× the CPU time.
-   This is the expected high-order behavior; the spectral method pays off
-   once the MPS truncation is tight enough.
-3. **Trapezoid `n=4` is by far the cheapest per unit τ** (32 steps total,
-   1.4 s), but its time-discretization error stays at `1e-3`.
-4. **TDVP with `Δτ=0.1`** is the best of the fixed-cutoff methods at late τ
-   (`1.4e-4`), but its error is flat from τ≈4 onward (time-discretization
-   floor).
-5. **`p=6` is not usable at N=16** with the current stage solve: it stalls
-   at the rank-1 initial-guess fixed point (residual ~0.15), while `p=4` and
-   `p=5` converge.  This is documented in `src/spectral.jl`; at `N <= 12`,
-   `p=6` works.
 
 The plot script can be rerun separately:
 

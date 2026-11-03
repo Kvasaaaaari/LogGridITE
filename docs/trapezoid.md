@@ -742,45 +742,18 @@ the same linear system), **Test A2** (the same step with QN-conserving site
 indices), **Test B** (full evolution versus $e^{-\tau\hat H}|\psi_0\rangle$),
 and **Test C** (convergence with the number of steps per panel).
 
-### One step, `N = 10`, `Δτ = 0.1`, `cutoff = 1e-10`
+### What the checks show
 
-| quantity | value |
-|---|---|
-| $\lVert(a_0I+a_1H)x-b\rVert/\lVert b\rVert$ | $5.1\times10^{-7}$ |
-| overlap error vs. the dense solution of the same system | $4.8\times10^{-7}$ |
-| max bond dimension | 7 |
-| second sweep | $4.9\times10^{-7}$ / $4.6\times10^{-7}$ (no improvement) |
+- **One step.**  The linear residual and the state difference to the dense
+  solution are both at the level set by the discarded weight of the MPS
+  compression; a second sweep does not improve them.
+- **QN.**  `conserve_qns=true` reproduces the dense energy at round-off, and a
+  full `N=8` evolution agrees with the dense run.
+- **Evolution.**  The remaining error is the trapezoid time-discretization
+  error; it decreases quadratically with the number of steps per panel.
 
-The one-step error is set by the discarded weight of the MPS compression,
-not by the linear solve: one sweep already reaches the truncation floor.
-
-### QN consistency
-
-The same step with `conserve_qns=true` gives an energy that differs from the
-dense run by $8.9\times10^{-11}$ for `N=10` (and $5.2\times10^{-15}$ for
-`N=4`).  A full evolution to $\tau=10$ on `N=8` agrees with the dense run to
-$2\times10^{-10}$ in energy.
-
-### Evolution to `τ = 10` (P = 4 panels, n = 4 steps per panel)
-
-| quantity | value |
-|---|---|
-| final overlap error vs. $e^{-\tau\hat H}\lvert\psi_0\rangle$ | $1.31\times10^{-3}$ |
-| final energy | $-4.257288586165$ |
-| exact $E_0$ | $-4.258035207283$ |
-| max bond dimension | 20 |
-| max per-step linear residual $\lVert(a_0I+a_1H)x-b\rVert/\lVert b\rVert$ | $3.9\times10^{-5}$ |
-
-The per-step linear residual is at the level of the discarded weight
-($\epsilon_{\mathrm{disc}}=10^{-10}$ corresponds to a state error of order
-$10^{-5}$), not at the GMRES tolerance.  The remaining evolution error is the
-trapezoid time-discretization error, which converges as $n^{-2}$,
-
-| $n$ (steps/panel) | 1 | 2 | 4 | 8 |
-|---|---|---|---|---|
-| overlap error | $1.98\times10^{-1}$ | $5.48\times10^{-3}$ | $1.31\times10^{-3}$ | $3.23\times10^{-4}$ |
-
-consistent with the second-order trapezoid rule.
+The measured values, the per-check tolerances and the `n`-convergence table
+are in the canonical table linked above; they are not repeated here.
 
 ---
 
@@ -848,10 +821,9 @@ the linear solver, which is now delegated to `linsolve`.
 The original hand-written solver (custom `gmres_solve`, `linsolve_mps!` and
 the explicit forward/backward sweeps) is preserved as reference code in
 [`../ref/`](../ref/README.md),
-with its own formulas
-([`custom_linsolver.md`](../ref/docs/custom_linsolver.md))
-and a side-by-side comparison with the library solver
-([`custom_linsolver_to_delegated.md`](../ref/docs/custom_linsolver_to_delegated.md)).
+with its formulas, the equivalence evidence and a formula-level comparison
+with the library solver in
+[`custom_linsolver.md`](../ref/docs/custom_linsolver.md) §11.
 
 The QN/symmetry machinery behind the QN-conserving runs is documented
 separately in [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md): index
