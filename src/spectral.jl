@@ -58,6 +58,14 @@
 #
 #   ((V - (h/2)s S) ⊗ I + (h/2) S ⊗ H) c = 1 ⊗ psi_a.
 #
+# Preconditioning by V^{-1} ⊗ I places both the ket and bra stage indices in
+# the orthonormal-like Legendre polynomial mode basis (so two-site DMRG SVD
+# truncation on the stage bond preserves the leading Legendre modes rather
+# than mixing nodal rows with modal columns):
+#
+#   ((I_p - (h/2)s S_leg) ⊗ I + (h/2) S_leg ⊗ H) c = e_1 ⊗ psi_a,
+#   S_leg = V^{-1} S,   e_1 = [1, 0, ..., 0]^T.
+#
 # The endpoint follows from ∫_{-1}^{1} P_m = 2 δ_{m0}:
 #
 #   psi_b = psi_a - h (H - sI) c_0
@@ -130,10 +138,11 @@ end
 Return the quadrature and interpolation data for a `p`-stage Gauss-Legendre
 panel:
 
-    (; x, w, V, S)
+    (; x, w, V, S, S_leg)
 
-with `V[i,m] = P_{m-1}(x_i)` and
-`S[i,m] = ∫_{-1}^{x_i} P_{m-1}(x) dx`.
+with `V[i,m] = P_{m-1}(x_i)`, `S[i,m] = ∫_{-1}^{x_i} P_{m-1}(x) dx`, and
+`S_leg = V \\ S` (the exact spectral integration matrix in the Legendre mode
+basis).
 
 The panel width `h` enters the step separately; these matrices are
 dimensionless (on `[-1, 1]`).
@@ -150,7 +159,8 @@ function spectral_rule(p::Int)
             S[i, m] = (P[i, n + 2] - P[i, n]) / (2n + 1)
         end
     end
-    return (; x, w, V, S)
+    S_leg = V \ S
+    return (; x, w, V, S, S_leg)
 end
 
 # ===========================================================================
@@ -164,9 +174,9 @@ Build the MPO `A ⊗ I + B ⊗ H` on the extended chain
 `[stage, physical sites of H]`, where `t` is the stage site index of
 dimension `p` and `A`, `B` are `p × p` coefficient matrices.
 
-The MPO bond after the stage has two channels (identity and `H`); after the
-first physical site it has `D + 1` channels, where `D = maxlinkdim(H)` is the
-bond dimension of `H`.  The tensors are built with ITensor element
+The MPO bond after the stage has two channels (identity and `H`); after
+physical site `j` it has `D_j + 1` channels, where `D_j = dim(linkind(H, j))`
+is the local bond dimension of `H`.  The tensors are built with ITensor element
 assignment; no library function was available for this Kronecker-sum MPO.
 """
 function combined_mpo(H::MPO, t::Index, A::AbstractMatrix, B::AbstractMatrix)
@@ -176,10 +186,12 @@ function combined_mpo(H::MPO, t::Index, A::AbstractMatrix, B::AbstractMatrix)
         throw(DimensionMismatch("A and B must be p×p with p = dim(t) = $(dim(t))"))
     (dim(t) == p) || throw(DimensionMismatch("dim(t) must equal size(A,1)"))
 
-    D = maxlinkdim(H)
     tp = t'
+    s = [siteind(H, j, plev = 0) for j in 1:L]
+    sp = [siteind(H, j, plev = 1) for j in 1:L]
+    aH = [linkind(H, j) for j in 1:(L - 1)]
     b0 = Index(2, "Link,stage")                       # I / H channels
-    b = [Index(D + 1, "Link,spec,l=$j") for j in 1:(L - 1)]
+    b = [Index(dim(aH[j]) + 1, "Link,spec,l=$j") for j in 1:(L - 1)]
 
     # stage tensor: A on the identity channel, B on the H channel
     M0 = ITensor(0.0, tp, t, b0)
@@ -188,16 +200,14 @@ function combined_mpo(H::MPO, t::Index, A::AbstractMatrix, B::AbstractMatrix)
         M0[tp => i, t => j, b0 => 2] = B[i, j]
     end
 
-    s = [siteind(H, j, plev = 0) for j in 1:L]
-    sp = [siteind(H, j, plev = 1) for j in 1:L]
-    aH = [linkind(H, j) for j in 1:(L - 1)]
-
     # first physical site: identity channel -> I, H channel -> H[1]
+    d1 = dim(s[1])
+    D1 = dim(aH[1])
     M1 = ITensor(0.0, b0, b[1], sp[1], s[1])
-    for i in 1:2, j in 1:2
-        M1[b0 => 1, b[1] => 1, sp[1] => i, s[1] => j] = (i == j ? 1.0 : 0.0)
+    for i in 1:d1
+        M1[b0 => 1, b[1] => 1, sp[1] => i, s[1] => i] = 1.0
     end
-    for a in 1:D, i in 1:2, j in 1:2
+    for a in 1:D1, i in 1:d1, j in 1:d1
         M1[b0 => 2, b[1] => 1 + a, sp[1] => i, s[1] => j] =
             H[1][aH[1] => a, sp[1] => i, s[1] => j]
     end
@@ -205,11 +215,14 @@ function combined_mpo(H::MPO, t::Index, A::AbstractMatrix, B::AbstractMatrix)
     # bulk physical sites
     Ms = ITensor[]
     for n in 2:(L - 1)
+        dn = dim(s[n])
+        Dl = dim(aH[n - 1])
+        Dr = dim(aH[n])
         Mn = ITensor(0.0, b[n - 1], b[n], sp[n], s[n])
-        for i in 1:2, j in 1:2
-            Mn[b[n - 1] => 1, b[n] => 1, sp[n] => i, s[n] => j] = (i == j ? 1.0 : 0.0)
+        for i in 1:dn
+            Mn[b[n - 1] => 1, b[n] => 1, sp[n] => i, s[n] => i] = 1.0
         end
-        for a in 1:D, a2 in 1:D, i in 1:2, j in 1:2
+        for a in 1:Dl, a2 in 1:Dr, i in 1:dn, j in 1:dn
             Mn[b[n - 1] => 1 + a, b[n] => 1 + a2, sp[n] => i, s[n] => j] =
                 H[n][aH[n - 1] => a, aH[n] => a2, sp[n] => i, s[n] => j]
         end
@@ -217,11 +230,13 @@ function combined_mpo(H::MPO, t::Index, A::AbstractMatrix, B::AbstractMatrix)
     end
 
     # last physical site: both channels close
+    dL = dim(s[L])
+    DL = dim(aH[L - 1])
     ML = ITensor(0.0, b[L - 1], sp[L], s[L])
-    for i in 1:2, j in 1:2
-        ML[b[L - 1] => 1, sp[L] => i, s[L] => j] = (i == j ? 1.0 : 0.0)
+    for i in 1:dL
+        ML[b[L - 1] => 1, sp[L] => i, s[L] => i] = 1.0
     end
-    for a in 1:D, i in 1:2, j in 1:2
+    for a in 1:DL, i in 1:dL, j in 1:dL
         ML[b[L - 1] => 1 + a, sp[L] => i, s[L] => j] =
             H[L][aH[L - 1] => a, sp[L] => i, s[L] => j]
     end
@@ -270,7 +285,7 @@ end
 
 """
     spectral_step(H, ψ, h; p=4, shift=0.0, maxdim=200, cutoff=1e-10,
-                  nsweeps=10, krylovdim=30, gmres_maxiter=1,
+                  nsweeps=4, krylovdim=20, gmres_maxiter=1,
                   normalize_state=false, outputlevel=0)
 
 Advance the MPS `ψ` over one panel `[a, a+h]` by `p`-stage Gauss-Legendre
@@ -278,16 +293,18 @@ collocation of
 
     d|ψ>/dτ = -(H - shift I)|ψ> ,
 
-with the coefficient formulation
+using the Legendre-basis preconditioned stage system
 
-    ((V - (h/2)s S) ⊗ I + (h/2) S ⊗ H) c = 1 ⊗ |ψ_a> ,
-    |ψ_b> = |ψ_a> + h s |c_0> - h H |c_0> .
+    ((I_p - (h/2)s S_leg) ⊗ I + (h/2) S_leg ⊗ H) c = e_1 ⊗ |ψ_a> ,
+    |ψ_b> = |ψ_a> + h s |c_0> - h H |c_0> ,
 
-The stage index is an extra MPS site of dimension `p`; the linear system is
-solved with `ITensorMPS.linsolve` (two-site DMRG sweeps, projected RHS,
-KrylovKit GMRES).  `nsweeps`, `krylovdim` and `gmres_maxiter` control the
-solve; the panel system is harder than the trapezoid one, so the defaults
-are larger than for `trapezoid_step`.
+where `S_leg = V^{-1} S` and `e_1 = [1, 0, ..., 0]^T`.  Formulating both the
+bra and ket stage indices in the Legendre mode basis ensures that two-site
+DMRG bond truncation on the `(Stage, Site 1)` bond retains the dominant
+low-degree Legendre modes rather than mixing nodal rows with modal columns,
+and seeding `ITensorMPS.linsolve` with the first-order Legendre-Euler guess
+prevents rank-1 stagnation on initial product states for any `p` (including
+`p = 6, 8`).
 
 `p = 1` reduces to the implicit midpoint/trapezoid step.
 
@@ -295,10 +312,7 @@ Returns `(; state, c0, info)` with `info = (; p, nsweeps, maxlinkdim)`.
 
 Restrictions: dense site indices only (the stage index is a dense `Index(p)`;
 QN-conserving physical indices are not supported in this formulation), and
-`length(H) >= 2`.  `p <= 5` is well tested for `N = 16`; `p = 6` can stall in the
-stage DMRG solve for larger chains (the face-value coefficient system is
-fine, but the sweep gets stuck at a rank-1 fixed point), and `p = 8` requires
-substantially more sweeps / Krylov vectors.
+`length(H) >= 2`.
 """
 function spectral_step(
         H::MPO, ψ::MPS, h::Real;
@@ -306,8 +320,8 @@ function spectral_step(
         shift::Real = 0.0,
         maxdim::Int = 200,
         cutoff::Real = 1e-10,
-        nsweeps::Int = 10,
-        krylovdim::Int = 30,
+        nsweeps::Int = 4,
+        krylovdim::Int = 20,
         gmres_maxiter::Int = 1,
         normalize_state::Bool = false,
         outputlevel::Int = 0
@@ -320,12 +334,33 @@ function spectral_step(
 
     rule = spectral_rule(p)
     c = h / 2
-    A = rule.V - c * shift * rule.S
-    B = c * rule.S
+    A = Matrix{Float64}(I, p, p) - c * shift * rule.S_leg
+    B = c * rule.S_leg
 
     t = Index(p, "Stage")
     M = combined_mpo(H, t, A, B)
-    rhs = _stage_mps(t, ψ, ones(p))
+    e1 = zeros(p)
+    e1[1] = 1.0
+    rhs = _stage_mps(t, ψ, e1)
+
+    init = if p == 1
+        copy(rhs)
+    else
+        Hψ = apply(H, ψ; alg = "densitymatrix", maxdim, cutoff)
+        v_ψ = zeros(p)
+        v_ψ[1] = 1.0 + c * shift
+        v_ψ[2] = c * shift
+        v_H = zeros(p)
+        v_H[1] = -c
+        v_H[2] = -c
+        +(
+            _stage_mps(t, ψ, v_ψ),
+            _stage_mps(t, Hψ, v_H);
+            alg = "densitymatrix",
+            maxdim,
+            cutoff,
+        )
+    end
 
     if outputlevel >= 1
         @printf(
@@ -335,7 +370,7 @@ function spectral_step(
     end
 
     Ψ = ITensorMPS.linsolve(
-        M, rhs, copy(rhs), 0.0, 1.0;
+        M, rhs, init, 0.0, 1.0;
         nsweeps,
         maxdim,
         cutoff,

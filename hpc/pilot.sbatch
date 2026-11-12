@@ -28,8 +28,8 @@ N="${N:-16}"
 TAU_MAX="${TAU_MAX:-20}"
 P="${P:-8}"
 
-REPO="${REPO:-$WORK/zima/imaginary_time_evo}"
-RUNS="${RUNS:-$SCRATCH/runs}"
+REPO="${REPO:-$WORK/imaginary_time_evo}"
+RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
 OUT="$RUNS/pilot-N${N}"
 
 cd "$REPO"
@@ -41,10 +41,6 @@ source env/init_modules.sh
 export JULIA_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export OPENBLAS_NUM_THREADS=1
 export OMP_NUM_THREADS=1
-
-# The TDVP arm runs in a subprocess with its own (older, pinned) environment;
-# ITensorTDVP 0.4.10 pins ITensors 0.6.23, which cannot coexist with ours.
-export ITENSORTDVP_PROJECT="${ITENSORTDVP_PROJECT:-$WORK/zima/ITensorTDVP.jl}"
 
 mkdir -p logs "$OUT"
 

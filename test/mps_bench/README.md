@@ -8,11 +8,11 @@ reference, never only timed.
 
 | File | What |
 |---|---|
-| `heisenberg_common.jl` | shared model + reference helpers (`heisenberg_mpo`, `dense_heisenberg`, `mps_to_vector`, `mps_energy`, `panel_grid`, `overlap_error`) |
+| `heisenberg_common.jl` | shared model + reference helpers (`heisenberg_mpo`, `neel_mps`, `heisenberg_emax`, `dmrg_ground_state`, `dense_heisenberg`, `mps_to_vector`, `mps_energy`, `panel_grid`, `overlap_error`, `write_compare_csv`) |
 | `dmrg_heisenberg.jl` | DMRG benchmark (ground state) + exact diagonalization reference |
 | `trapezoid_heisenberg.jl` | implicit trapezoid step: single-step check vs dense, QN consistency, full evolution, n-convergence |
 | `heun_heisenberg.jl` | explicit Heun (predictor-corrector) step: one step vs dense polynomial, second-order convergence, instability on the log grid |
-| `spectral_heisenberg.jl` | spectral (Gauss–Legendre) step: p=1 vs trapezoid, dense coefficient solve, p=2,4,6 convergence |
+| `spectral_heisenberg.jl` | spectral (Gauss–Legendre) step: p=1 vs trapezoid, dense coefficient solve, p=2,4,6,8 convergence |
 
 ---
 
@@ -185,16 +185,18 @@ nodes, and solve a single linear system for the Legendre coefficients.  See
 ### Algorithm
 
 1. **Nodes and matrices** — Golub–Welsch Gauss–Legendre nodes/weights;
-   `V[i,m] = P_{m-1}(x_i)`, `S[i,m] = ∫_{-1}^{x_i} P_{m-1}`.
-2. **Stage system** — the coefficient vector is an MPS on `L+1` sites,
-   `|Ψ> = Σ_m |m> ⊗ |c_m>`, and
+   `V[i,m] = P_{m-1}(x_i)`, `S[i,m] = ∫_{-1}^{x_i} P_{m-1}`, and the
+   Legendre-basis integration matrix `S_leg = V \ S`.
+2. **Preconditioned stage system** — the coefficient vector is an MPS on `L+1`
+   sites, `|Ψ> = Σ_m |m> ⊗ |c_m>`, and the Legendre-basis system
 
    ```
-   ((V - (h/2) shift S) ⊗ I + (h/2) S ⊗ H) |Ψ> = 1 ⊗ |ψ_a>
+   ((I_p - (h/2) shift S_leg) ⊗ I + (h/2) S_leg ⊗ H) |Ψ> = e_1 ⊗ |ψ_a>
    ```
 
-   is solved with `ITensorMPS.linsolve`.  The stage MPO has bond dimension
-   `D + 1` (identity channel plus the `H` channel).
+   is solved with `ITensorMPS.linsolve` seeded with the rank-2 first-order
+   Legendre–Euler guess (`nsweeps = 4`, `krylovdim = 20`).  The stage MPO has
+   bond dimension `D_j + 1` (identity channel plus the `H` channel).
 3. **Endpoint** — `|ψ_b> = |ψ_a> + h shift |c_0> - h H |c_0>`, where `c_0` is
    the `m=0` coefficient extracted from the solved stage MPS.
 
@@ -207,9 +209,9 @@ nodes, and solve a single linear system for the Legendre coefficients.  See
 - **B** — one panel `p = 4` versus the dense coefficient-system solve:
   `1e-10`.
 - **C** — full evolution versus `e^{-τH}|ψ0>` for trapezoid `n = 4` and
-  spectral `p = 2, 4, 6`.
+  spectral `p = 2, 4, 6, 8`.
 - **D** — the same with `cutoff = 1e-14`, `maxdim = 400`, to expose the
-  high-order accuracy.
+  high-order accuracy across `p = 2, 4, 6, 8`.
 - **E** — a panel-by-panel table for `p = 4`.
 
 ### Run
@@ -261,9 +263,11 @@ Panel-by-panel, spectral `p = 4`, `cutoff = 1e-10`:
    the useful settings; at the tight truncation `p = 6` gives 4× smaller
    error than `p = 4` for about 35% more time, while at the paper cutoff the
    two are comparable.
-4. **The stage system is harder than the trapezoid system.**  `spectral_step`
-   defaults to `nsweeps = 10`, `krylovdim = 30`; `p = 8` needs substantially
-   more and is not recommended.  `p = 6` works up to `N = 12` but can stall in
-   the stage solve at `N = 16` (see `src/spectral.jl`).
+4. **Legendre-basis preconditioning eliminates the high-`p` stage stall.**
+   Formulating the stage system in the Legendre mode basis (`S_leg = V \ S`)
+   and seeding `linsolve` with the first-order Legendre–Euler state allows
+   `spectral_step` to converge in `nsweeps = 4`, `krylovdim = 20` across
+   `p = 2, 4, 6, 8` (including at `N = 16` in `test/fig/compare_heisenberg.jl`;
+   see `src/spectral.jl`).
 5. **Timings** include the MPS sums and the stage solve; the spectral step is
    more expensive per panel than a trapezoid step.

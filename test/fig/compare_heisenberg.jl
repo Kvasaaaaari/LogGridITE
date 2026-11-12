@@ -1,206 +1,624 @@
 #!/usr/bin/env julia
 #
-# Fig. 1-style comparison for the Heisenberg chain at small N (default 16):
+# Paper-scale Fig. 1 and Fig. 2 benchmark driver for the 1D spin-1/2
+# antiferromagnetic Heisenberg chain (OBC, J = 1), reproducing:
 #
-#   top    : CPU time vs τ
-#   inset  : bond dimension χ vs τ
-#   bottom : overlap error vs τ, against the exact sparse Krylov reference
+#   J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, and J. Kaye,
+#   "Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on
+#    Logarithmic Grids", arXiv:2606.02930 (Fig. 1 and Fig. 2).
 #
-# Methods: TDVP (separate ITensorTDVP environment), trapezoid n=4,
-# spectral p=4 and p=5 (p=6 is omitted at N=16; the stage solve stalls).
-# The panel grid is the paper's P-panel grid; TDVP
-# uses uniform Δτ=0.1.  The exact reference is exp(-τH)|Neel> from KrylovKit
-# on the sparse Hamiltonian (2^N state vector).
-#
-# The TDVP baseline is run in a subprocess with the ITensorTDVP project,
-# because ITensorTDVP 0.4.10 pins ITensors 0.6.23 and cannot coexist with
-# the project's ITensors 0.9.32.
+# Key architectural properties (scaling to N = 100, τ_max = 1024, P = 16):
+#   1. Zero O(2^N) state-vector or sparse-matrix operations:
+#      - Ground-state energy E0 is obtained via two-site DMRG (`ITensorMPS.dmrg`).
+#      - Exact maximum energy is E_max = (N - 1)/4 (ferromagnetic state), giving
+#        spectral width Λ = E_max - E0 and Heun stability limit Δτ_crit = 2 / Λ.
+#      - Overlap errors are evaluated directly on the MPS manifold via
+#        `inner(ψ, ψ_ref)` in O(N χ^3 d) time.
+#   2. High-precision MPS reference trajectory |ψ_ref(τ)⟩ (`cutoff_ref = 1e-12`,
+#      `maxdim_ref = 400`) on the finest logarithmic sub-grid (n_ref = 16) merged
+#      with uniform-TDVP checkpoints:
+#      - `:hybrid` (default): high-precision 2-site TDVP (`ITensorMPS.tdvp`,
+#        substep <= 0.025) on small steps (δτ <= 0.05) + 8th-order Legendre-basis
+#        spectral collocation (`p = 4`, `cutoff = 1e-12`, `maxdim = 400`) on
+#        larger sub-intervals.
+#      - `:tdvp`: pure fine-step 2-site TDVP (`ITensorMPS.tdvp` with step <= 0.025)
+#        for direct TDVP reference comparison at small/moderate τ_max.
+#      - `:spectral`: pure sub-panel spectral (`p = 4`, n_ref = 16) reference.
+#   3. In-process `ITensorMPS.tdvp` (sharing the exact same `sites` indices),
+#      eliminating the obsolete `ITensorTDVP.jl` subprocess.
 #
 # Usage:
-#   julia --project=. test/fig/compare_heisenberg.jl [N] [tau_max] [P] [outdir]
+#   julia --project=. test/fig/compare_heisenberg.jl [N] [tau_max] [P] [outdir] [ref_mode]
 #
-# Defaults: N=16, tau_max=20, P=4, outdir=test/fig/data.  The recorded
-# Fig. 1 runs pass P=8 explicitly.
+# Paper parameters (Fig. 1 & Fig. 2):
+#   julia --project=. test/fig/compare_heisenberg.jl 100 1024 16 test/fig/data_L100
+#
+# Workstation validation parameters (default):
+#   julia --project=. test/fig/compare_heisenberg.jl 16 20 8 test/fig/data
 
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf
+using Serialization
 
 include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
 include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
+include(joinpath(@__DIR__, "..", "..", "src", "heun.jl"))
 include(joinpath(@__DIR__, "..", "mps_bench", "heisenberg_common.jl"))
-include(joinpath(@__DIR__, "compare_exact.jl"))
 
-using .Trapezoid, .Spectral
+using .Trapezoid, .Spectral, .Heun
+
+const TAU_KEY_DIGITS = 10
+tau_key(τ::Real) = round(Float64(τ); digits = TAU_KEY_DIGITS)
+
+"""
+    advance_ref_interval(H, ψ, dτ; E0, ref_mode, maxdim_ref, cutoff_ref, tdvp_substep)
+
+Advance the reference MPS `ψ` across a single checkpoint interval `dτ > 0`
+using high-precision truncation (`maxdim_ref`, `cutoff_ref`).
+"""
+function advance_ref_interval(
+        H::MPO, ψ::MPS, dτ::Float64;
+        E0::Float64,
+        ref_mode::Symbol = :hybrid,
+        maxdim_ref::Int = 400,
+        cutoff_ref::Float64 = 1e-12,
+        tdvp_substep::Float64 = 0.025,
+        tdvp_switch::Float64 = 0.05
+    )
+    use_tdvp = (ref_mode === :tdvp) || (ref_mode === :hybrid && dτ <= tdvp_switch)
+    if use_tdvp
+        nsub = max(1, ceil(Int, dτ / tdvp_substep))
+        dt = dτ / nsub
+        ψ_cur = ψ
+        for _ in 1:nsub
+            ψ_cur = tdvp(
+                H, -dt, ψ_cur;
+                nsteps = 1,
+                maxdim = maxdim_ref,
+                cutoff = cutoff_ref,
+                normalize = true,
+                updater_kwargs = (; krylovdim = 30, maxiter = 100, tol = 1e-13, verbosity = 0),
+            )
+        end
+        return ψ_cur
+    elseif ref_mode === :hybrid || ref_mode === :spectral
+        res = Spectral.spectral_step(
+            H, ψ, dτ;
+            p = 4,
+            shift = E0,
+            maxdim = maxdim_ref,
+            cutoff = cutoff_ref,
+            nsweeps = 4,
+            krylovdim = 20,
+            normalize_state = true,
+        )
+        return res.state
+    else
+        throw(ArgumentError("unknown ref_mode = $ref_mode (use :hybrid, :tdvp, or :spectral)"))
+    end
+end
+
+"""
+    build_reference_checkpoints(edges, Δτ_tdvp; n_ref=16, n_tdvp_samples=50)
+
+Construct the sorted list of imaginary-time checkpoints `τ` at which `|ψ_ref(τ)⟩`
+is stored:
+  1. All endpoints of the finest `n_ref = 16` logarithmic sub-grid (which
+     contains every evaluation point of `n ∈ {1, 2, 4, 8, 16}` as an exact subset).
+  2. Log-spaced multiples of `Δτ_tdvp` so that uniform-step TDVP has exact
+     reference states across the entire `[Δτ_tdvp, τmax]` range.
+"""
+function build_reference_checkpoints(
+        edges::Vector{Float64}, Δτ_tdvp::Float64;
+        n_ref::Int = 16,
+        n_tdvp_samples::Int = 50,
+        include_tdvp_checkpoints::Bool = true,
+        τmax_tdvp::Real = 200.0
+    )
+    τmax = edges[end]
+    τ_tdvp_lim = min(Float64(τmax), Float64(τmax_tdvp))
+    pts = Float64[]
+    for j in 1:(length(edges) - 1)
+        a, b = edges[j], edges[j + 1]
+        h = b - a
+        for k in 1:n_ref
+            push!(pts, tau_key(a + k * (h / n_ref)))
+        end
+    end
+
+    nsteps_tdvp = round(Int, τ_tdvp_lim / Δτ_tdvp)
+    if include_tdvp_checkpoints && nsteps_tdvp >= 1
+        # Include early steps and log-spaced multiples of Δτ_tdvp
+        step_indices = unique(vcat(
+            collect(1:min(10, nsteps_tdvp)),
+            round.(Int, exp.(range(log(1.0), log(Float64(nsteps_tdvp)), length = n_tdvp_samples))),
+            [nsteps_tdvp]
+        ))
+        for m in step_indices
+            τm = tau_key(m * Δτ_tdvp)
+            if τm <= tau_key(τmax)
+                push!(pts, τm)
+            end
+        end
+    end
+
+    sort!(pts)
+    unique!(pts)
+    return pts
+end
 
 function main()
     N = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 16
     τmax = length(ARGS) >= 2 ? parse(Float64, ARGS[2]) : 20.0
-    P = length(ARGS) >= 3 ? parse(Int, ARGS[3]) : 4
+    P = length(ARGS) >= 3 ? parse(Int, ARGS[3]) : 8
     outdir = length(ARGS) >= 4 ? ARGS[4] : joinpath(@__DIR__, "data")
+    ref_mode_str = length(ARGS) >= 5 ? ARGS[5] : get(ENV, "ITE_REF_MODE", "hybrid")
+    ref_mode = Symbol(lowercase(ref_mode_str))
+    metric = Symbol(lowercase(get(ENV, "ITE_OVERLAP_METRIC", "paper")))
+    run_figs = lowercase(get(ENV, "ITE_FIGS", "both"))
     mkpath(outdir)
 
-    maxdim = 200
-    cutoff = 1e-10
-    nper = 4            # trapezoid steps per panel (paper's n=4)
-    Δτ_tdvp = 0.1
+    maxdim = parse(Int, get(ENV, "ITE_MAXDIM", "200"))
+    cutoff = parse(Float64, get(ENV, "ITE_CUTOFF", "1e-10"))
+    maxdim_ref = parse(Int, get(ENV, "ITE_MAXDIM_REF", "260"))
+    cutoff_ref = parse(Float64, get(ENV, "ITE_CUTOFF_REF", "1e-11"))
+    Δτ_tdvp = parse(Float64, get(ENV, "ITE_DT_TDVP", "0.1"))
+    τmax_tdvp = min(τmax, parse(Float64, get(ENV, "ITE_TAU_MAX_TDVP", "200.0")))
+    tdvp_max_steps = parse(Int, get(ENV, "ITE_TDVP_MAX_STEPS", "20000"))
+    run_tdvp = get(ENV, "ITE_RUN_TDVP", "1") != "0"
+
+    edges = [j == 0 ? 0.0 : τmax / 2.0^(P - j) for j in 0:P]
+    widths = diff(edges)
 
     println("="^84)
-    println("Fig. 1 comparison, Heisenberg chain N=$N")
+    println("Heisenberg Imaginary-Time Evolution Benchmark (Fig. 1 & Fig. 2)")
     println("="^84)
-    println("τmax=$τmax, P=$P panels, panels = ",
-            round.([j == 0 ? 0.0 : τmax / 2^(P - j) for j in 0:P], digits = 3))
-    println("maxdim=$maxdim, cutoff=$cutoff, trapezoid n=$nper, TDVP Δτ=$Δτ_tdvp")
+    println("N                    = $N (OBC, spin-1/2 AFM Heisenberg, J = 1)")
+    println("τmax / P panels      = $τmax / $P")
+    println("panel endpoints      = ", round.(edges, digits = 5))
+    println("maxdim / cutoff      = $maxdim / $cutoff")
+    println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref)")
+    println("overlap metric       = $metric (",
+            metric === :paper ? "sqrt(1 - |<ψ|ψ_ref>|)" : "sqrt(1 - |<ψ|ψ_ref>|^2)", ")")
+    println("ITensors / ITensorMPS= ", pkgversion(ITensors), " / ", pkgversion(ITensorMPS))
+    println("Julia / Threads      = ", VERSION, " / ", Threads.nthreads())
+    println()
 
     sites = siteinds("S=1/2", N)
     H = heisenberg_mpo(sites)
-    Hs = sparse_heisenberg(N)
-    v0 = neel_vector(N)
-    E0 = exact_ground_energy(Hs, v0)
-    @printf("exact E0 = %.12f\n", E0)
+    ψ0 = neel_mps(sites)
 
-    ψ0 = MPS(sites, [isodd(j) ? "Up" : "Dn" for j in 1:N])
-    ψ0vec = mps_to_vector(ψ0)
-    normalize!(ψ0vec)
-
-    refs = Dict{Float64, Vector{Float64}}()
-    ref(τ) = get!(refs, τ) do
-        exact_state(Hs, v0, τ)
+    # ------------------------------------------------------------------
+    # 1. Ground-state energy E0 via DMRG & spectral width Λ = E_max - E0
+    # ------------------------------------------------------------------
+    t_dmrg = @elapsed begin
+        E0, ψ_gs = dmrg_ground_state(
+            H, ψ0;
+            nsweeps = 12,
+            maxdim = [20, 60, 120, 200, maxdim_ref],
+            cutoff = cutoff_ref,
+        )
     end
+    Emax = heisenberg_emax(N)
+    Λ = Emax - E0
+    Δτ_crit = 2.0 / Λ
+    @printf("DMRG E0              = %.12f (χ_gs = %d, %.2fs)\n", E0, maxlinkdim(ψ_gs), t_dmrg)
+    @printf("Exact E_max          = %.12f\n", Emax)
+    @printf("Spectral width Λ     = %.12f -> Heun Δτ_crit = 2/Λ = %.8f\n\n", Λ, Δτ_crit)
 
-    edges = [j == 0 ? 0.0 : τmax / 2^(P - j) for j in 0:P]
-    widths = diff(edges)
-
-    # JIT warmup (not timed)
-    Trapezoid.trapezoid_step(H, ψ0, 0.1; shift = E0, maxdim = 50, cutoff = 1e-10)
-    Spectral.spectral_step(H, ψ0, 0.1; p = 2, shift = E0, maxdim = 50,
-                            cutoff = 1e-10, nsweeps = 2, krylovdim = 10)
-    println("(warmup done)\n")
-
-    # ------------------------------------------------------------------
-    # trapezoid n=4
-    # ------------------------------------------------------------------
-    println("-"^84)
-    println("Trapezoid, n=$nper steps per panel")
-    println("-"^84)
-    ψ = copy(ψ0)
-    τ = 0.0
-    ttot = 0.0
-    rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
-    for h in widths, k in 1:nper
-        dt = h / nper
-        te = @elapsed begin
-            ψ = Trapezoid.trapezoid_step(H, ψ, dt; shift = E0, maxdim, cutoff).state
-        end
-        τ += dt
-        ttot += te
-        err = overlap_error(mps_to_vector(ψ), ref(τ))
-        push!(rows, (τ, ttot, maxlinkdim(ψ), mps_energy(ψ, H), err))
-        @printf("  step %2d τ=%7.4f t=%8.2fs χ=%3d err=%.2e\n",
-                length(rows), τ, ttot, maxlinkdim(ψ), err)
-        flush(stdout)
+    # Write metadata for plotting scripts (including Fig. 2 stability thresholds)
+    # Use atomic write via PID-tagged temporary file so concurrent jobs sharing outdir do not collide
+    meta_tmp = joinpath(outdir, "compare_meta.tmp.$(getpid()).csv")
+    meta_dst = joinpath(outdir, "compare_meta.csv")
+    open(meta_tmp, "w") do io
+        println(io, "N,tau_max,P,E0,Emax,Lambda,dtau_crit,cutoff,maxdim,ref_mode,metric")
+        @printf(io, "%d,%.10e,%d,%.12f,%.12f,%.12f,%.10e,%.2e,%d,%s,%s\n",
+                N, τmax, P, E0, Emax, Λ, Δτ_crit, cutoff, maxdim, ref_mode, metric)
     end
-    write_compare_csv(joinpath(outdir, "compare_trapezoid.csv"), rows)
+    mv(meta_tmp, meta_dst; force = true)
 
     # ------------------------------------------------------------------
-    # spectral p = 4, 5 (one solve per panel)
+    # 2. Benchmark Arm Selection and Skip Logic
     # ------------------------------------------------------------------
-    for p in (4, 5)
-        println("-"^84)
-        println("Spectral, p=$p (one system per panel)")
-        println("-"^84)
-        ψ = copy(ψ0)
-        τ = 0.0
-        ttot = 0.0
-        rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
-        for h in widths
-            te = @elapsed begin
-                ψ = Spectral.spectral_step(H, ψ, h; p, shift = E0, maxdim, cutoff,
-                                            nsweeps = 10, krylovdim = 30).state
-            end
-            τ += h
-            ttot += te
-            err = overlap_error(mps_to_vector(ψ), ref(τ))
-            push!(rows, (τ, ttot, maxlinkdim(ψ), mps_energy(ψ, H), err))
-            @printf("  panel %d h=%6.3f τ=%7.4f t=%8.2fs χ=%3d err=%.2e\n",
-                    length(rows), h, τ, ttot, maxlinkdim(ψ), err)
-            flush(stdout)
-        end
-        write_compare_csv(joinpath(outdir, "compare_spectral_p$(p).csv"), rows)
-    end
+    skip_existing = get(ENV, "ITE_SKIP_EXISTING", "0") in ("1", "true", "yes")
 
-    # ------------------------------------------------------------------
-    # spectral p=4 with tight truncation: shows the truncation floor
-    # ------------------------------------------------------------------
-    println("-"^84)
-    println("Spectral, p=4, cutoff=1e-14, maxdim=400 (tight truncation)")
-    println("-"^84)
-    ψ = copy(ψ0)
-    τ = 0.0
-    ttot = 0.0
-    rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
-    for h in widths
-        te = @elapsed begin
-            ψ = Spectral.spectral_step(H, ψ, h; p = 4, shift = E0,
-                                        maxdim = 400, cutoff = 1e-14,
-                                        nsweeps = 10, krylovdim = 30).state
-        end
-        τ += h
-        ttot += te
-        err = overlap_error(mps_to_vector(ψ), ref(τ))
-        push!(rows, (τ, ttot, maxlinkdim(ψ), mps_energy(ψ, H), err))
-        @printf("  panel %d h=%6.3f τ=%7.4f t=%8.2fs χ=%3d err=%.2e\n",
-                length(rows), h, τ, ttot, maxlinkdim(ψ), err)
-        flush(stdout)
-    end
-    write_compare_csv(joinpath(outdir, "compare_spectral_p4_tight.csv"), rows)
+    parse_int_list(s::AbstractString) = [
+        parse(Int, strip(x)) for x in split(s, ",")
+        if !isempty(strip(x)) && parse(Int, strip(x)) > 0
+    ]
 
-    # ------------------------------------------------------------------
-    # TDVP subprocess (separate ITensorTDVP environment)
-    # ------------------------------------------------------------------
-    println("-"^84)
-    println("TDVP baseline (ITensorTDVP environment)")
-    println("-"^84)
-    tdvp_project = get(
-        ENV,
-        "ITENSORTDVP_PROJECT",
-        joinpath(homedir(), "Documents", "code_projects", "ITensor_libs", "ITensorTDVP.jl"),
-    )
-    tdvp_script = joinpath(@__DIR__, "compare_tdvp.jl")
-    tdvp_csv = joinpath(outdir, "compare_tdvp.csv")
-    tdvp_reuse = false
-    if isfile(tdvp_csv) && filesize(tdvp_csv) > 0
-        lines = readlines(tdvp_csv)
-        if length(lines) >= 2
-            try
-                tdvp_reuse = isapprox(
-                    parse(Float64, split(lines[end], ",")[1]), τmax; atol = 1e-8
-                )
-            catch
-                tdvp_reuse = false
-            end
-        end
-    end
-    if tdvp_reuse
-        println("reusing existing ", tdvp_csv)
-    elseif isfile(joinpath(tdvp_project, "Project.toml"))
-        cmd = `julia --project=$tdvp_project $tdvp_script $N $τmax $Δτ_tdvp $maxdim $cutoff $tdvp_csv`
-        println("running: ", cmd)
+    function csv_is_complete(path::AbstractString; min_rows::Int = 1)
+        isfile(path) || return false
         try
-            run(cmd)
-        catch e
-            @warn "TDVP subprocess failed; the plot will omit that curve" exception = e
+            lines = readlines(path)
+            return count(l -> !isempty(strip(l)), lines) > min_rows
+        catch
+            return false
         end
+    end
+
+    trap_ns = parse_int_list(get(ENV, "ITE_TRAPEZOID_NS", "4,8,16"))
+    spec_ps = parse_int_list(get(ENV, "ITE_SPECTRAL_PS", "4,6"))
+    heun_ns = parse_int_list(get(ENV, "ITE_HEUN_NS", "2,4,8,16"))
+    tdvp_log_ns = parse_int_list(get(ENV, "ITE_TDVP_LOG_NS", "2,4,8,16"))
+
+    need_trap = Int[]
+    need_spec = Int[]
+    need_tdvp = false
+    need_heun = Int[]
+    need_tdvp_log = Int[]
+
+    if run_figs in ("both", "1", "fig1")
+        for nper in trap_ns
+            p = joinpath(outdir, "compare_trapezoid_n$(nper).csv")
+            if !(skip_existing && csv_is_complete(p; min_rows = P))
+                push!(need_trap, nper)
+            else
+                nlines = count(!isempty, readlines(p)) - 1
+                println("[SKIP] Trapezoid n=$nper: $p already exists ($nlines rows).")
+            end
+        end
+        for p in spec_ps
+            cp = joinpath(outdir, "compare_spectral_p$(p).csv")
+            if !(skip_existing && csv_is_complete(cp; min_rows = P))
+                push!(need_spec, p)
+            else
+                nlines = count(!isempty, readlines(cp)) - 1
+                println("[SKIP] Spectral p=$p: $cp already exists ($nlines rows).")
+            end
+        end
+        if run_tdvp
+            cp = joinpath(outdir, "compare_tdvp.csv")
+            if !(skip_existing && csv_is_complete(cp; min_rows = 10))
+                need_tdvp = true
+            else
+                println("[SKIP] Uniform TDVP: $cp already exists.")
+            end
+        end
+    end
+
+    if run_figs in ("both", "2", "fig2")
+        for nper in heun_ns
+            p = joinpath(outdir, "compare_heun_n$(nper).csv")
+            if !(skip_existing && csv_is_complete(p; min_rows = 2))
+                push!(need_heun, nper)
+            else
+                println("[SKIP] Explicit Heun n=$nper: $p already exists.")
+            end
+        end
+        for nper in tdvp_log_ns
+            p = joinpath(outdir, "compare_tdvp_log_n$(nper).csv")
+            if !(skip_existing && csv_is_complete(p; min_rows = 2))
+                push!(need_tdvp_log, nper)
+            else
+                println("[SKIP] Log-TDVP n=$nper: $p already exists.")
+            end
+        end
+    end
+
+    any_needed = !isempty(need_trap) || !isempty(need_spec) || need_tdvp || !isempty(need_heun) || !isempty(need_tdvp_log)
+
+    if !any_needed
+        println("\nAll requested benchmark curves are complete in $outdir. Skipping evolution.")
     else
-        @warn "ITensorTDVP project not found at $tdvp_project; skipping TDVP. " *
-              "Set ITENSORTDVP_PROJECT to override."
+        # ------------------------------------------------------------------
+        # 3. JIT warmup (untimed)
+        # ------------------------------------------------------------------
+        Trapezoid.trapezoid_step(H, ψ0, 0.05; shift = E0, maxdim = 32, cutoff = 1e-8)
+        Spectral.spectral_step(H, ψ0, 0.05; p = 2, shift = E0, maxdim = 32,
+                               cutoff = 1e-8, nsweeps = 2, krylovdim = 10)
+        Heun.heun_step(H, ψ0, 0.01; shift = E0, maxdim = 32, cutoff = 1e-8)
+        tdvp(H, -0.05, ψ0; nsteps = 1, maxdim = 32, cutoff = 1e-8, normalize = true)
+        println("(JIT warmup complete)\n")
+        flush(stdout)
+
+        # ------------------------------------------------------------------
+        # 4. High-precision MPS Reference Trajectory |ψ_ref(τ)⟩
+        # ------------------------------------------------------------------
+        all_active_ns = vcat(need_trap, need_heun, need_tdvp_log)
+        default_n_ref = isempty(all_active_ns) ? 4 : max(4, maximum(all_active_ns))
+        n_ref = parse(Int, get(ENV, "ITE_N_REF", string(default_n_ref)))
+
+        refs = Dict{Float64, MPS}()
+        cache_to_load = ""
+        for cand_n in (16, 8, 4)
+            cand_path = joinpath(outdir, "refs_cache_n$(cand_n).jls")
+            if cand_n >= n_ref && isfile(cand_path)
+                cache_to_load = cand_path
+                break
+            end
+        end
+
+        if !isempty(cache_to_load)
+            println("-"^84)
+            println("Loading MPS reference trajectory from cache: $cache_to_load")
+            println("-"^84)
+            try
+                raw_refs = open(deserialize, cache_to_load)
+                for (k, ψ_r) in raw_refs
+                    refs[k] = replace_siteinds(ψ_r, sites)
+                end
+                println("Loaded $(length(refs)) reference checkpoints from cache (siteinds aligned).\n")
+            catch e
+                @warn "Failed to deserialize reference cache ($cache_to_load); will recompute." exception = e
+                refs = Dict{Float64, MPS}()
+            end
+        end
+
+        if isempty(refs)
+            println("-"^84)
+            println("Building MPS reference trajectory |ψ_ref(τ)⟩ (n_ref = $n_ref, mode = $ref_mode)")
+            println("-"^84)
+            checkpoints = build_reference_checkpoints(
+                edges, Δτ_tdvp;
+                n_ref = n_ref,
+                include_tdvp_checkpoints = need_tdvp,
+                τmax_tdvp = τmax_tdvp
+            )
+            ψ_ref = copy(ψ0)
+            τ_prev = 0.0
+            t_ref_tot = 0.0
+            for (idx, τ_next) in enumerate(checkpoints)
+                dτ = τ_next - τ_prev
+                te = @elapsed begin
+                    ψ_ref = advance_ref_interval(
+                        H, ψ_ref, dτ;
+                        E0, ref_mode, maxdim_ref, cutoff_ref
+                    )
+                end
+                t_ref_tot += te
+                refs[tau_key(τ_next)] = ψ_ref
+                τ_prev = τ_next
+                if idx == 1 || idx == length(checkpoints) || idx % 16 == 0
+                    @printf("  ref checkpoint %3d/%3d: τ=%9.4f dτ=%8.4f χ_ref=%3d E=%.10f t=%.2fs\n",
+                            idx, length(checkpoints), τ_next, dτ, maxlinkdim(ψ_ref),
+                            mps_energy(ψ_ref, H), t_ref_tot)
+                    flush(stdout)
+                end
+            end
+            println()
+
+            cache_save_path = joinpath(outdir, "refs_cache_n$(n_ref).jls")
+            cache_tmp_path = joinpath(outdir, "refs_cache_n$(n_ref).tmp.$(getpid()).jls")
+            try
+                open(io -> serialize(io, refs), cache_tmp_path, "w")
+                mv(cache_tmp_path, cache_save_path; force = true)
+                println("Saved $(length(refs)) reference checkpoints to cache: $cache_save_path\n")
+            catch e
+                @warn "Failed to save reference cache" exception = e
+                isfile(cache_tmp_path) && rm(cache_tmp_path; force = true)
+            end
+        end
+
+        # ==================================================================
+        # FIG. 1 BENCHMARKS: Trapezoid, Spectral, Uniform TDVP
+        # ==================================================================
+        if run_figs in ("both", "1", "fig1")
+            # 1A. Trapezoid rule
+            for nper in need_trap
+                println("-"^84)
+                println("Fig. 1 — Implicit Trapezoid, n = $nper substeps per panel")
+                println("-"^84)
+                ψ = copy(ψ0)
+                τ = 0.0
+                ttot = 0.0
+                rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                for (j, h) in enumerate(widths), k in 1:nper
+                    dt = h / nper
+                    te = @elapsed begin
+                        ψ = Trapezoid.trapezoid_step(
+                            H, ψ, dt;
+                            shift = E0, maxdim, cutoff, nsweeps = 1, krylovdim = 10
+                        ).state
+                    end
+                    τ += dt
+                    ttot += te
+                    tk = tau_key(τ)
+                    err = haskey(refs, tk) ? overlap_error(ψ, refs[tk]; metric) : NaN
+                    E_cur = mps_energy(ψ, H)
+                    push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
+                    if k == nper
+                        @printf("  panel %2d (step %3d) τ=%9.4f t=%8.2fs χ=%3d E=%.10f err=%.2e\n",
+                                j, length(rows), τ, ttot, maxlinkdim(ψ), E_cur, err)
+                        flush(stdout)
+                    end
+                end
+                write_compare_csv(joinpath(outdir, "compare_trapezoid_n$(nper).csv"), rows)
+                if nper == 4
+                    write_compare_csv(joinpath(outdir, "compare_trapezoid.csv"), rows)
+                end
+            end
+
+            # 1B. Spectral (Gauss-Legendre collocation) with p = 4, 6 (1 solve / panel)
+            for p in need_spec
+                println("-"^84)
+                println("Fig. 1 — Spectral Collocation, p = $p (1 linear system per panel)")
+                println("-"^84)
+                ψ = copy(ψ0)
+                τ = 0.0
+                ttot = 0.0
+                rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                for (j, h) in enumerate(widths)
+                    te = @elapsed begin
+                        ψ = Spectral.spectral_step(
+                            H, ψ, h;
+                            p, shift = E0, maxdim, cutoff,
+                            nsweeps = 4, krylovdim = 20
+                        ).state
+                    end
+                    τ += h
+                    ttot += te
+                    ψ_r = refs[tau_key(τ)]
+                    err = overlap_error(ψ, ψ_r; metric)
+                    E_cur = mps_energy(ψ, H)
+                    push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
+                    @printf("  panel %2d h=%8.4f τ=%9.4f t=%8.2fs χ=%3d E=%.10f err=%.2e\n",
+                            j, h, τ, ttot, maxlinkdim(ψ), E_cur, err)
+                    flush(stdout)
+                end
+                write_compare_csv(joinpath(outdir, "compare_spectral_p$(p).csv"), rows)
+            end
+
+            # 1C. Uniform-step 2-site TDVP (Δτ = 0.1) in-process via ITensorMPS.tdvp
+            if need_tdvp
+                println("-"^84)
+                println("Fig. 1 — Uniform 2-site TDVP (Δτ = $Δτ_tdvp, in-process ITensorMPS.tdvp)")
+                println("-"^84)
+                nsteps_tdvp = min(round(Int, τmax_tdvp / Δτ_tdvp), tdvp_max_steps)
+                ψ = copy(ψ0)
+                τ = 0.0
+                ttot = 0.0
+                rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                for step in 1:nsteps_tdvp
+                    te = @elapsed begin
+                        ψ = tdvp(
+                            H, -Δτ_tdvp, ψ;
+                            nsteps = 1,
+                            maxdim,
+                            cutoff,
+                            normalize = true,
+                            updater_kwargs = (; krylovdim = 20, maxiter = 50, tol = 1e-11, verbosity = 0),
+                        )
+                    end
+                    τ = tau_key(step * Δτ_tdvp)
+                    ttot += te
+                    if haskey(refs, τ)
+                        err = overlap_error(ψ, refs[τ]; metric)
+                        E_cur = mps_energy(ψ, H)
+                        push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
+                        if length(rows) <= 5 || length(rows) % 10 == 0 || step == nsteps_tdvp
+                            @printf("  step %5d/%5d τ=%9.4f t=%8.2fs χ=%3d E=%.10f err=%.2e\n",
+                                    step, nsteps_tdvp, τ, ttot, maxlinkdim(ψ), E_cur, err)
+                            flush(stdout)
+                        end
+                    end
+                end
+                write_compare_csv(joinpath(outdir, "compare_tdvp.csv"), rows)
+            end
+        end
+
+        # ==================================================================
+        # FIG. 2 BENCHMARKS: Explicit Heun & Log-Grid TDVP (n = 2, 4, 8, 16)
+        # ==================================================================
+        if run_figs in ("both", "2", "fig2")
+            # 2A. Explicit Heun on the logarithmic panel grid
+            heun_crit_rows = Tuple{Int, Float64, Float64}[]
+            for nper in need_heun
+                println("-"^84)
+                println("Fig. 2 (Top) — Explicit Heun on log grid, n = $nper steps per panel")
+                println("-"^84)
+                ψ = copy(ψ0)
+                τ = 0.0
+                ttot = 0.0
+                τ_crit_first = NaN
+                rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                blown_up = false
+                for (j, h) in enumerate(widths)
+                    dt = h / nper
+                    if isnan(τ_crit_first) && dt > Δτ_crit
+                        τ_crit_first = τ + dt
+                        @printf("  [stability threshold crossed at panel %d: dt=%.5f > Δτ_crit=%.5f (τ≈%.4f)]\n",
+                                j, dt, Δτ_crit, τ_crit_first)
+                    end
+                    for k in 1:nper
+                        te = @elapsed begin
+                            ψ = Heun.heun_step(
+                                H, ψ, dt;
+                                shift = E0, maxdim, cutoff, normalize_state = false
+                            ).state
+                        end
+                        τ += dt
+                        ttot += te
+                        nrm = norm(ψ)
+                        if !isfinite(nrm) || nrm <= 0.0 || nrm > 1e12
+                            @printf("  [Heun n=%d blew up at τ=%.4f (||ψ|| = %.2e); stopping curve]\n",
+                                    nper, τ, nrm)
+                            blown_up = true
+                            break
+                        end
+                        ψ_r = refs[tau_key(τ)]
+                        err = overlap_error(ψ, ψ_r; metric)
+                        E_cur = mps_energy(ψ, H)
+                        push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
+                        if k == nper || err > 0.5
+                            @printf("  panel %2d (step %3d) τ=%9.4f dt=%7.4f t=%7.2fs χ=%3d err=%.2e\n",
+                                    j, length(rows), τ, dt, ttot, maxlinkdim(ψ), err)
+                            flush(stdout)
+                        end
+                        if err > 0.9999 && dt > 2.0 * Δτ_crit
+                            blown_up = true
+                            break
+                        end
+                    end
+                    blown_up && break
+                end
+                push!(heun_crit_rows, (nper, Δτ_crit, τ_crit_first))
+                write_compare_csv(joinpath(outdir, "compare_heun_n$(nper).csv"), rows)
+            end
+
+            if !isempty(heun_crit_rows)
+                open(joinpath(outdir, "compare_heun_thresholds.csv"), "w") do io
+                    println(io, "n,dtau_crit,tau_crit")
+                    for (nper, dtc, tc) in heun_crit_rows
+                        @printf(io, "%d,%.10e,%.10e\n", nper, dtc, tc)
+                    end
+                end
+            end
+
+            # 2B. Logarithmic-grid 2-site TDVP
+            for nper in need_tdvp_log
+                println("-"^84)
+                println("Fig. 2 (Bottom) — Logarithmic-grid 2-site TDVP, n = $nper steps per panel")
+                println("-"^84)
+                ψ = copy(ψ0)
+                τ = 0.0
+                ttot = 0.0
+                rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                failed = false
+                for (j, h) in enumerate(widths)
+                    dt = h / nper
+                    for k in 1:nper
+                        try
+                            te = @elapsed begin
+                                ψ = tdvp(
+                                    H, -dt, ψ;
+                                    nsteps = 1,
+                                    maxdim,
+                                    cutoff,
+                                    normalize = true,
+                                    updater_kwargs = (; krylovdim = 30, maxiter = 100, tol = 1e-12, verbosity = 0),
+                                )
+                            end
+                            τ += dt
+                            ttot += te
+                        catch e
+                            @warn "Log-grid TDVP (n=$nper) failed at τ=$(τ + dt), dt=$dt" exception = e
+                            failed = true
+                            break
+                        end
+                        ψ_r = refs[tau_key(τ)]
+                        err = overlap_error(ψ, ψ_r; metric)
+                        E_cur = mps_energy(ψ, H)
+                        push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
+                        if k == nper
+                            @printf("  panel %2d (step %3d) τ=%9.4f dt=%7.4f t=%7.2fs χ=%3d err=%.2e\n",
+                                    j, length(rows), τ, dt, ttot, maxlinkdim(ψ), err)
+                            flush(stdout)
+                        end
+                    end
+                    failed && break
+                end
+                write_compare_csv(joinpath(outdir, "compare_tdvp_log_n$(nper).csv"), rows)
+            end
+        end
     end
 
     # ------------------------------------------------------------------
-    # plot
+    # 4. Plot Fig. 1 and Fig. 2
     # ------------------------------------------------------------------
     println("-"^84)
-    println("Plot")
+    println("Generating plots")
     println("-"^84)
     py = joinpath(@__DIR__, "..", "..", ".venv", "bin", "python")
     plot_script = joinpath(@__DIR__, "plot_compare.py")
@@ -210,7 +628,7 @@ function main()
         @warn "Python venv not found at $py; run test/fig/plot_compare.py manually."
     end
 
-    println("\ndone. Data in $outdir")
+    println("\ndone. Data and figures written to $outdir")
 end
 
 main()

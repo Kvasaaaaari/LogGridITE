@@ -21,7 +21,7 @@
 # internals of the sweep or of the GMRES.
 #
 # The two solvers agree to round-off on the trapezoid linear systems used in
-# `test_linsolver.jl` (see docs/custom_linsolver.md, Sec. 8).
+# `test_custom_linsolver.jl` (see custom_linsolver.md, Sec. 8).
 # ---------------------------------------------------------------------------
 #
 # What is implemented

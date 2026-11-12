@@ -37,7 +37,7 @@ ITensorMPS / stdlib for an existing function before implementing one") are in
 | [docs/trapezoid.md](docs/trapezoid.md) | implicit trapezoid step (Eq. 4) |
 | [docs/spectral.md](docs/spectral.md) | spectral Gauss–Legendre step |
 | [docs/heun.md](docs/heun.md) | explicit Heun comparison arm |
-| [docs/benchmarks.md](docs/benchmarks.md) | Fig. 1 pilot: parameters, results, caveats |
+| [docs/benchmarks.md](docs/benchmarks.md) | benchmark index ($L = 16$ pilot & $L = 100$ paper scale) |
 | [test/README.md](test/README.md) | benchmark scripts, commands, environment split |
 | [hpc/README.md](hpc/README.md) | LMU `kng` cluster runbook |
 | [ref/README.md](ref/README.md) | reference code and investigations |
@@ -364,16 +364,19 @@ using .Spectral
 
 res = spectral_step(H, ψ, h; p = 4, shift = E0,
                     maxdim = 200, cutoff = 1e-10,
-                    nsweeps = 10, krylovdim = 30)
+                    nsweeps = 4, krylovdim = 20)
 ψ = res.state
 ```
 
 `p = 1` reduces exactly to the implicit midpoint/trapezoid step.  The stage
-formulation is dense-only (the extra stage index is a dense `Index(p)`); the
-trapezoid step remains the QN-conserving path.
+system is preconditioned into the Legendre mode basis (`S_leg = V \ S`) and
+seeded with the first-order Legendre–Euler state, so `p = 2, 4, 6, 8` all
+converge smoothly without rank-1 stagnation.  The stage formulation is
+dense-only (the extra stage index is a dense `Index(p)`); the trapezoid step
+remains the QN-conserving path.
 
 The verification/benchmark (dense-ED reference, dense coefficient solve,
-`p=1,2,4,6` convergence, tight-truncation comparison) is
+`p=1,2,4,6,8` convergence, tight-truncation comparison) is
 
 ```bash
 julia --project=. test/mps_bench/spectral_heisenberg.jl 10 10 4
@@ -397,41 +400,43 @@ res = heun_step(H, ψ, Δτ; shift = E0, maxdim = 200, cutoff = 1e-10)
 ```
 
 Heun needs two MPO applications per step and no linear solve.  It is second
-order but only conditionally stable, `Δτ*λ_max <= 2`, and not A-stable; the
-log-grid experiment fails once every step is above that threshold.  See
+order but only conditionally stable, `Δτ*λ_max <= 2`, and not A-stable; on a
+logarithmic grid it diverges once the substep crosses `2/λ_max`.  See
 [docs/heun.md](docs/heun.md) for the derivation, the stability polynomial and
 the caveats, and
 [test/mps_bench/README.md](test/mps_bench/README.md#explicit-heun-step-heun_heisenbergjl)
 for the recorded numbers.
 
-## Fig. 1 comparison (`test/fig/compare_heisenberg.jl`)
+## Fig. 1 & Fig. 2 comparison (`test/fig/compare_heisenberg.jl`)
 
-A small-system **structural pilot** of Fig. 1 (default `N = 16`), not the
-paper's parameter set: CPU time versus τ,
-bond dimension inset, and overlap error versus the exact evolved state,
-comparing TDVP (uniform `Δτ=0.1`), trapezoid `n=4`, and spectral `p=4,5` (plus
-a tight-truncation spectral curve).
+Reproduces the structure and curves of **Fig. 1** (Implicit Trapezoid
+`n = 4, 8, 16`, Spectral `p = 4, 6`, and Uniform 2-site TDVP `Δτ = 0.1`) and
+**Fig. 2** (Explicit Heun `n = 2, 4, 8, 16` with stability threshold crossings
+`Δτ = 2/Λ`, and Log-Grid 2-site TDVP `n = 2, 4, 8, 16`), scaling from
+workstation checks (`N = 16, τ_max = 20, P = 8`) to full paper scale
+(`N = 100, τ_max = 1024, P = 16`) without any `O(2^N)` state vectors:
 
 ```bash
-julia --project=. test/fig/compare_heisenberg.jl 16 20 8
+julia --project=. test/fig/compare_heisenberg.jl 16 20 8 test/fig/data
 ```
 
-The TDVP curve is produced by the separate `ITensorTDVP` environment
-(`ITensorTDVP 0.4.10` pins `ITensors 0.6.23`), spawned as a subprocess by the
-driver.  `P=8` panels are used so that the first trapezoid step is small
-enough at early τ.  The exact reference is `KrylovKit.exponentiate` on the
-sparse `2^N` Hamiltonian.  A tight-truncation spectral curve
-(`cutoff=1e-14`) is included to expose the high-order accuracy.  Outputs:
+Ground-state energy `E0` is computed via `ITensorMPS.dmrg`, the reference
+trajectory `|ψ_ref(τ)⟩` is evolved at high precision (`maxdim_ref = 400,
+cutoff_ref = 1e-12`) on the MPS manifold, and TDVP runs in-process via
+`ITensorMPS.tdvp`.  Outputs:
 
 ```
-test/fig/data/compare_N16.png
-test/fig/data/compare_N16.pdf
+test/fig/data/fig1_compare_N16.png, .pdf
+test/fig/data/fig2_compare_N16.png, .pdf
+test/fig/data/compare_N16.png, .pdf
 test/fig/data/*.csv
 ```
 
-See [test/fig/README.md](test/fig/README.md) for the runner and
-[docs/benchmarks.md](docs/benchmarks.md) for the parameters, the five final
-numbers and the caveats.
+See [test/fig/README.md](test/fig/README.md) for the runner (including optional
+headless cloud offload via `google-colab-cli` for `> 16 GiB` memory runs,
+`x86_64`/`MKL` checks, or background sweeps under Google AI Pro) and
+[docs/benchmarks.md](docs/benchmarks.md) for the execution routing criteria,
+parameters, results and caveats.
 
 ## Known system gotcha
 

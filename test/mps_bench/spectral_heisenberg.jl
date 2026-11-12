@@ -74,8 +74,8 @@ function main()
 
     maxdim = 200
     cutoff = 1e-10       # paper's Heisenberg discarded weight
-    nsweeps = 10
-    krylovdim = 30
+    nsweeps = 4
+    krylovdim = 20
 
     println("="^84)
     println("Spectral (Gauss-Legendre collocation) step for imaginary time")
@@ -174,6 +174,7 @@ function main()
         ("spectral p=2", :spectral, 2),
         ("spectral p=4", :spectral, 4),
         ("spectral p=6", :spectral, 6),
+        ("spectral p=8", :spectral, 8),
     ]
     @printf(
         "%-15s %-13s %-14s %-5s %-8s\n",
@@ -202,11 +203,11 @@ function main()
     println("-"^84)
     @printf("%-15s %-13s %-5s %-8s\n", "method", "overlap err", "χ", "time [s]")
     println("-"^84)
-    for p in (2, 4, 6)
+    for p in (2, 4, 6, 8)
         ψ, _, t = run_evolution(
             :spectral, H, ψ0, widths;
             p, shift = E0, maxdim = 400, cutoff = 1e-14,
-            nsweeps = 10, krylovdim = 30
+            nsweeps = 6, krylovdim = 25
         )
         v = mps_to_vector(ψ); v ./= norm(v)
         @printf(

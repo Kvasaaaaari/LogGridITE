@@ -30,8 +30,11 @@ else
     module load "$JULIA_MODULE"
 fi
 
-export JULIA_DEPOT_PATH="${WORK:?WORK is not set - is this a cluster login node?}/.julia"
-mkdir -p "$JULIA_DEPOT_PATH"
+JULIA_SHARED_DEPOT="${WORK:?WORK is not set - is this a cluster login node?}/.julia"
+mkdir -p "$JULIA_SHARED_DEPOT"
+# Trailing colon preserves Julia's bundled stdlib depots (share/julia), avoiding
+# redundant recompilation of stdlibs like Test and Serialization.
+export JULIA_DEPOT_PATH="${JULIA_SHARED_DEPOT}:"
 
 # Precompilation is done explicitly on a compute node (see hpc/README.md), never
 # implicitly when a job starts: on Lustre the first-run cost is minutes and the

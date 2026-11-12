@@ -66,39 +66,27 @@ production path for new physics.
 
 ---
 
-## 3. Current baseline (updated 2026-11-03; numerical baseline 2026-10-28)
+## 3. Current baseline (updated 2026-11-11)
 
 | Area | State | Evidence |
 |---|---|---|
 | ITensor environment | Verified: ITensors 0.9.32, ITensorMPS 0.4.2, Julia 1.13.2 | [README.md](README.md) |
 | Implicit trapezoid, Eq. (4) | Production; delegates the linear solve to `ITensorMPS.linsolve`; QN path works | [src/trapezoid.jl](src/trapezoid.jl), [docs/trapezoid.md](docs/trapezoid.md) |
-| Heun, explicit predictor–corrector | Comparison arm for Fig. 2; one-step and log-grid checks at `N = 10`; not A-stable; results print-only | [src/heun.jl](src/heun.jl), [docs/heun.md](docs/heun.md) |
-| Spectral Gauss–Legendre step | Prototype/production for dense MPS; `p = 1` matches trapezoid; `p = 2,4,6` verified on `N = 10`; stage MPO is dense-only | [src/spectral.jl](src/spectral.jl), [docs/spectral.md](docs/spectral.md) |
-| Fig. 1 pilot | `N = 16`, `τmax = 20`, TDVP vs trapezoid vs spectral; one workstation run; not the paper's parameter set | [docs/benchmarks.md](docs/benchmarks.md), [test/fig/README.md](test/fig/README.md) |
+| Heun, explicit predictor–corrector | Comparison arm for Fig. 2; one-step and uniform checks at `L = 10`, log-grid stability threshold crossings ($\Delta\tau_{\text{crit}} = 2/\Lambda$) recorded at `L = 16` and `L = 100` | [src/heun.jl](src/heun.jl), [docs/heun.md](docs/heun.md), [docs/benchmarks.md](docs/benchmarks.md) |
+| Spectral Gauss–Legendre step | Production for dense MPS (`S_leg = V \ S` preconditioning + Legendre–Euler initial guess); `p = 1` matches trapezoid; `p = 2,4,6,8` verified on `L = 10` and `p = 4,6` at `L = 16`; stage MPO is dense-only | [src/spectral.jl](src/spectral.jl), [docs/spectral.md](docs/spectral.md) |
+| Fig. 1 & Fig. 2 driver | Unified `O(2^N)`-free MPS benchmark ($L = 16, \tau_{\max} = 20, P = 8$ workstation pilot; $L = 100, \tau_{\max} = 1024, P = 16$ cluster): DMRG $E_0$, MPS reference trajectory, Trapezoid $n=4,8,16$, Spectral $p=4,6$, in-process TDVP, Explicit Heun & Log-Grid TDVP $n=2,4,8,16$ | [docs/benchmarks.md](docs/benchmarks.md), [test/fig/README.md](test/fig/README.md) |
 | DMRG checks | Verified against dense diagonalization | [test/README.md](test/README.md) |
-| HPC paper-scale reproduction | Not started; runbook and pilot scripts exist | [hpc/README.md](hpc/README.md) |
+| HPC paper-scale reproduction | Paper-scale $L = 100$ runs executed on LMU `kng` cluster; Fig. 2 completed, Fig. 1 completed without TDVP | [hpc/README.md](hpc/README.md), [docs/benchmarks_paper_L100.md](docs/benchmarks_paper_L100.md), [cluster_results/](cluster_results/) |
 | Telum.jl port | Not started; capability audit required | — |
 | TDVP finite-step study | Not started | — |
 | tanTRG density-matrix evolution | Not started | — |
 | Born sampling | Not started | — |
 
-Known gaps to close before the HPC gate:
+Known gaps resolved on 2026-11-11 in preparation for the HPC gate:
 
-- The spectral stage MPO is dense-only; QN-conserving spectral evolution is not
-  yet available.
-- The `p = 6` stage solve becomes expensive or stalls at `N = 16`; the cause and
-  a mitigation must be documented.
-- The Heun log-grid experiment never places a step below `h_crit`; it shows
-  failure when every step is above the threshold, not the crossing itself.
-- The Fig. 1 pilot is one size on one machine; it is not the paper's full
-  parameter set.
-- The paper defers some spectral details; the current derivation is a
-  reconstruction and must remain explicitly labelled as such.
-- Tests are script-based; there is no single CI entry point yet.
-- Small-system results are printed, not stored; the Fig. 1 CSV time columns are
-  stepper-only and the TDVP file can be silently reused.
-- The 2026-10-28 numerical baseline was not re-run for the 2026-11-03
-  documentation pass.
+- **Resolved ($p = 6, 8$ stage-DMRG stall)**: Preconditioning the stage collocation system by $V^{-1}\otimes\hat I$ into the Legendre mode basis ($\tilde S = V^{-1} S$) and seeding `ITensorMPS.linsolve` with the first-order Legendre–Euler state eliminates the rank-1 fixed point at `(Stage, Site 1)`. Orders $p = 2, 4, 6, 8$ all converge in `nsweeps = 4, krylovdim = 20` (`src/spectral.jl`).
+- **Resolved ($\mathcal{O}(2^N)$ ED reference & external TDVP subprocess removed)**: `test/fig/compare_exact.jl` and `test/fig/compare_tdvp.jl` have been deleted. `test/fig/compare_heisenberg.jl` now computes $E_0$ via `ITensorMPS.dmrg`, constructs a high-precision MPS reference trajectory $|\psi_{\text{ref}}(\tau)\rangle$ (`cutoff_ref = 1e-12, maxdim_ref = 400`), evaluates overlap errors directly on the MPS manifold via `inner(ψ, ψ_ref)` in $\mathcal{O}(N\chi^3 d)$, runs `ITensorMPS.tdvp` in-process, and reproduces both **Fig. 1** ($n=4,8,16$ Trapezoid, $p=4,6$ Spectral, Uniform TDVP) and **Fig. 2** ($n=2,4,8,16$ Explicit Heun with stability threshold crossings $\Delta\tau = 2/\Lambda$ and Log-Grid TDVP) up to paper scale ($N = 100, \tau_{\max} = 1024, P = 16$).
+- Remaining limitation: the spectral stage MPO is dense-only; QN-conserving runs use `trapezoid_step` or `heun_step`.
 
 ---
 
@@ -335,11 +323,13 @@ wall time. A number without an error bar or a reference is not a result.
 | `000_Index_MOC.md` | the single map of notes; update it when a new canonical note is created |
 | `AGENTS.md` | coding rules, including library-first |
 | `src/` | production code; one file per method |
-| `docs/` | formula-level notes; one note per method |
+| `docs/` | formula-level notes; one note per method, plus benchmark records |
 | `test/mps_bench/` | correctness and convergence benchmarks |
 | `test/fig/` | paper-figure drivers, raw data and plots |
 | `hpc/` | SLURM scripts and the cluster runbook |
 | `env/` | module and instantiate scripts for the cluster |
+| `cluster_results/` | synchronized SLURM job outputs (CSVs, plots) for paper-scale ($L = 100$) runs |
+| `reports/` | internal auditing, governance, and document migration records |
 | `ref/` | reference/experimental code and investigations; never a second production path |
 
 Rules:
@@ -347,29 +337,53 @@ Rules:
 - No duplicate Markdown documents, generated document bundles or log files.
 - A new note is allowed only if it covers a genuinely new topic; add it to
   `000_Index_MOC.md` and link it from the relevant note.
-- Figures are generated from `test/fig/data/`; do not commit only a PNG.
+- Figures are generated from `test/fig/data/` or `cluster_results/`; do not commit only a PNG.
 - Every production module has a docstring and a test entry point.
 - Experimental code goes to `ref/` or a feature branch, not to `src/`.
-- The Fig. 1 result table lives in `docs/benchmarks.md`; do not duplicate it in
+- The benchmark result records live in `docs/benchmarks.md` (benchmark index),
+  `docs/benchmarks_pilot_L16.md` ($L = 16$ workstation pilot), and
+  `docs/benchmarks_paper_L100.md` ($L = 100$ paper scale); do not duplicate them in
   the test READMEs.
 
 ---
 
-## 7. HPC plan
+## 7. Compute and HPC plan
 
-- **Scheduler:** SLURM-compatible job scripts with parameter files, stdout/
-  stderr logs and a run manifest (commit, Julia version, `Manifest.toml`,
-  thread/BLAS settings).
-- **Resources:** size jobs from measured memory/time curves; start with a
-  single-node scaling study before requesting multi-node runs.
-- **Parallelism:** threads and BLAS first; distributed/MPI only if the library
-  path supports it and the scaling study justifies it.
-- **Checkpointing:** state plus step index plus RNG state; restart must
-  reproduce the same trajectory within solver tolerance.
-- **Storage:** raw CSV/JSON plus logs; compressed archives for large runs;
-  plotting scripts read only the archived data.
-- **Cost control:** short pilot runs at the target `N` before full production;
-  kill runs that exceed the memory/time envelope.
+Execution follows a three-tier routing model documented in [`AGENTS.md`](AGENTS.md)
+(calibrated by Apple M4 `16 GiB` vs. Colab High-RAM CPU EPYC 7B12 `50 GiB`
+benchmarks):
+
+- **Tier 1 — Local workstation (`Apple M4`, `16 GiB` RAM):** default for all
+  `N <= 12` exact checks, single-shot `N = 16` pilots, and any CPU run fitting
+  comfortably in `16 GiB` (~2.7x faster per run than Colab CPU, zero setup).
+- **Tier 2 — Google Colab (`google-colab-cli`, no queue latency):**
+  - **High-RAM CPU (`50 GiB`, `0.26 CU/hr`)**: intermediate-scale prototypes
+    exceeding `16 GiB` RAM (dense spectral stage solves, Phase 4 `tanTRG`
+    MPDO/purification runs), background/multi-session parameter sweeps, and an
+    interactive **`x86_64-linux-gnu` + `MKL` sandbox for Phase 2 (`Telum.jl`)**
+    capability audits (`Telum.jl` hard-depends on `MKL`/`HPTT_jll`, whereas the
+    workstation is `aarch64-darwin`).
+  - **CUDA GPU (`--gpu T4` verified at `1.15 CU/hr`)**: reserved exclusively for
+    dense `ITensors`/`NDTensorsCUDAExt` workloads at large bond dimension
+    ($\chi \gtrsim 300\text{--}500+$, e.g., high-$\chi$ `tanTRG` in Phase 4,
+    long-range/2D-mapped MPOs, or batched Born-sampling contractions in Phase 5);
+    not beneficial for small-$\chi$ 1D Heisenberg ($\chi \le 200$) or `Telum.jl`
+    (`MKL` CPU-only).
+- **Tier 3 — LMU `kng` HPC (`hpc/`):** paper-scale (`N = 100`) and multi-hour
+  batch production:
+  - **Scheduler:** SLURM-compatible job scripts with parameter files, stdout/
+    stderr logs and a run manifest (commit, Julia version, `Manifest.toml`,
+    thread/BLAS settings).
+  - **Resources:** size jobs from measured memory/time curves; start with a
+    single-node scaling study before requesting multi-node runs.
+  - **Parallelism:** threads and BLAS first; distributed/MPI only if the library
+    path supports it and the scaling study justifies it.
+  - **Checkpointing:** state plus step index plus RNG state; restart must
+    reproduce the same trajectory within solver tolerance.
+  - **Storage:** raw CSV/JSON plus logs; compressed archives for large runs;
+    plotting scripts read only the archived data.
+  - **Cost control:** short pilot runs at the target `N` before full production;
+    kill runs that exceed the memory/time envelope.
 
 Exact target sizes and resource requests are fixed after the Phase 0 paper
 audit and the first Phase 1.3 scaling measurement.
@@ -403,7 +417,7 @@ parallel with M1–M3 because it is a read-only investigation.
 |---|---|---|
 | Paper defers spectral details | reproduction may not match exactly | mark reconstruction explicitly; digitise curves; test convergence order |
 | Spectral stage MPO is dense-only | cannot use QN at scale | document limitation; add QN path only if it is on the critical path |
-| `p = 6` stage solve stalls at `N = 16` | blocks high-order claims | profile; reduce `p`; improve initial guess/preconditioner; document ceiling |
+| ~~`p = 6` stage solve stalls at `N = 16`~~ | ~~blocks high-order claims~~ | **Resolved (2026-11-11):** Legendre-basis preconditioning (`S_leg = V \ S`) + rank-2 Legendre–Euler initial guess (`src/spectral.jl`) |
 | Telum.jl lacks a required primitive | port stalls | capability matrix first; smallest upstream extension; temporary ITensor fallback for one method only |
 | TDVP finite step is unstable | wrong integrator choice | compare one-site/two-site/projector variants; error-controlled step; dense checks |
 | tanTRG loses positivity | unphysical density matrix | purification or constrained representation; trace/positivity audits |

@@ -15,14 +15,11 @@ wheels/
 # Notebook checkpoints
 .ipynb_checkpoints/
 
-# C++ benchmark build output
-test/heisenberg_dmrg
-test/*.o
-test/*-g
-
 # SLURM job logs
 logs/
 *.sbatch.out
+*.out
+cluster_results/logs/
 
 # Editor state (Obsidian vault config)
 .obsidian/

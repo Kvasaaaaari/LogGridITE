@@ -98,19 +98,19 @@ function heun_step(
         @printf("heun step: dtau = %.6g, shift = %.6g\n", h, shift)
     end
 
-    # A psi = H psi - shift psi
+    # Forward-Euler predictor: |pred> = (1 + h * shift) |psi> - h H |psi>
     Hpsi = apply(H, psi; alg, maxdim, cutoff)
-    Apsi = _add(Hpsi, (-shift) * psi; maxdim, cutoff, add_alg)
+    pred = _add((1 + h * shift) * psi, (-h) * Hpsi; maxdim, cutoff, add_alg)
 
-    # forward-Euler predictor
-    pred = _add(psi, (-h) * Apsi; maxdim, cutoff, add_alg)
-
-    # A pred, then the corrector average A(psi + pred)
+    # Corrector: |state> = (1 + (h/2)*shift)|psi> + (h/2)*shift|pred> - (h/2)(H|psi> + H|pred>)
     Hpred = apply(H, pred; alg, maxdim, cutoff)
-    Apred = _add(Hpred, (-shift) * pred; maxdim, cutoff, add_alg)
-    Aavg = _add(Apsi, Apred; maxdim, cutoff, add_alg)
-
-    state = _add(psi, (-h / 2) * Aavg; maxdim, cutoff, add_alg)
+    Hsum = _add(Hpsi, Hpred; maxdim, cutoff, add_alg)
+    state = if shift == 0
+        _add(psi, (-0.5 * h) * Hsum; maxdim, cutoff, add_alg)
+    else
+        base = _add((1 + 0.5 * h * shift) * psi, (0.5 * h * shift) * pred; maxdim, cutoff, add_alg)
+        _add(base, (-0.5 * h) * Hsum; maxdim, cutoff, add_alg)
+    end
     if normalize_state
         normalize!(state)
     end

@@ -3,8 +3,10 @@
 Two moving parts: a Julia **depot** on `$WORK` that must match `Manifest.toml`,
 and **batch scripts** that never touch the login nodes for computation.
 
-This runbook executes [`PROJECT.md`](../PROJECT.md) §7 and reproduces the
-workstation pilot described in [`docs/benchmarks.md`](../docs/benchmarks.md);
+This runbook executes [`PROJECT.md`](../PROJECT.md) §7 and scales out the
+workstation pilot described in [`docs/benchmarks.md`](../docs/benchmarks.md) (and
+[`docs/benchmarks_pilot_L16.md`](../docs/benchmarks_pilot_L16.md)) to the paper scale ($L = 100$)
+recorded in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md);
 the workstation setup is in [`README.md`](../README.md).
 
 Paths used below (adjust if yours differ):
@@ -13,8 +15,8 @@ Paths used below (adjust if yours differ):
 |---|---|
 | `$WORK` | `/project/theorie/z/Zhiyue.Chen` |
 | `$SCRATCH` | `/scratch/z/Zhiyue.Chen` |
-| repository | `$WORK/zima/imaginary_time_evo` |
-| runs | `$SCRATCH/runs/<tag>` |
+| repository (`REPO`) | `$WORK/imaginary_time_evo` |
+| runs (`RUNS`) | `$SCRATCH/imaginary_time_evo/runs/<tag>` |
 
 `$HOME` is for dotfiles only. Job output belongs on `$SCRATCH`; the depot on
 `$WORK` (Lustre, survives scratch purges).
@@ -34,11 +36,19 @@ is needed. If you ever need bit-exact 1.13.2, install juliaup into `$WORK`
 
 ## 1. Get the code
 
+From your local machine (Mac):
 ```bash
-mkdir -p $WORK/zima && cd $WORK/zima
-git clone <remote> imaginary_time_evo     # or rsync from the laptop, then `git init`
+# Sync workspace directly to the cluster (using SSH alias kng-sv-clhead04):
+rsync -avz --exclude '.git' --exclude '.venv' \
+  /Users/kvasaari/Documents/code_projects/imaginary_time_evo/ \
+  kng-sv-clhead04:/project/theorie/z/Zhiyue.Chen/imaginary_time_evo/
+```
+
+Or on the cluster login node (if cloning from a remote git repository):
+```bash
+cd $WORK
+git clone <remote> imaginary_time_evo
 cd imaginary_time_evo
-git tag -l                                # record the commit in the run manifest
 ```
 
 ## 2. Instantiate the depot (login node, needs network)
@@ -78,12 +88,12 @@ Run `N=16` and compare with `test/fig/README.md`:
 | TDVP Δτ=0.1 | χ=21, ~37.3 s |
 
 ```bash
-cd $WORK/zima/imaginary_time_evo
+cd $WORK/imaginary_time_evo
 sbatch hpc/pilot.sbatch
 squeue -u $USER
 seffx -j <jobid>          # wall time, memory, CPU efficiency
 cat logs/zima-pilot-<jobid>.out
-cat $SCRATCH/runs/pilot-N16/*.csv
+cat $SCRATCH/imaginary_time_evo/runs/pilot-N16/*.csv
 ```
 
 If the numbers differ by more than a few percent, stop and diff the environment
@@ -98,29 +108,33 @@ sbatch hpc/scan.sbatch                 # N = 16, 20, 24 from the array directive
 Then fit the measured wall time and memory against `N` and `χ` — that fit, not a
 guess, is what sets `--time`/`--mem` for the production run.
 
-## 6. TDVP arm needs its own environment
+## 6. Paper-scale runs (Fig. 1 & Fig. 2 at L=100)
 
-`ITensorTDVP 0.4.10` pins `ITensors 0.6.23`, which cannot coexist with our
-`ITensors 0.9.32`. The driver therefore spawns a subprocess whose project is
-`$ITENSORTDVP_PROJECT` (the job scripts default it to `$WORK/zima/ITensorTDVP.jl`).
-Instantiate that directory once, on the login node, in the same way. The
-trapezoid and spectral arms do not need it.
+Now that the obsolete `O(2^N)` ED reference has been replaced by the high-precision
+MPS reference (`ITensorMPS.dmrg` + hybrid fine-step TDVP / spectral collocation)
+and `ITensorMPS.tdvp` runs natively in-process:
 
-## Paper-scale runs: what is still missing
+```bash
+# Fig. 1 and Fig. 2 combined
+sbatch hpc/paper.sbatch
 
-The job scripts above are shaped for the pilot. Before a paper-scale submission
-`PROJECT.md` §7 requires checkpointing and a run manifest; both are **not
-implemented yet**.  Seeding is a third gap that the project rule also implies:
+# Or submit as separate concurrent jobs to maximize cluster throughput:
+ITE_FIGS=1 sbatch hpc/paper.sbatch     # Fig. 1: Trapezoid (n=4,8,16), Spectral (p=4,6), Uniform TDVP
+ITE_FIGS=2 sbatch hpc/paper.sbatch     # Fig. 2: Explicit Heun & Log-grid TDVP (n=2,4,8,16)
+```
 
-1. **Checkpoint/restart** — no code path saves ψ, panel index, τ or RNG state.
-   A 24 h job that hits `TIMELIMIT` loses everything.
-2. **Seeding** — no `Random.seed!` call anywhere, so runs are not reproducible.
-3. **Reference state** — `test/fig/compare_exact.jl` is a `2^N` sparse
-   exact-evolution, 65536 states at N=16 and 16.7 M at N=24. Above N≈20 the
-   "exact" curve is the expensive part, not DMRG.
+The output CSVs and logs are written to `$SCRATCH/runs/paper-L100-P16-*/`.
+To regenerate the figures on the cluster:
 
-Also note the spectral stage MPO is dense-only; at large N the memory ceiling
-comes from it, not from the MPS bond dimension.
+```bash
+python3 test/fig/plot_compare.py $SCRATCH/runs/paper-L100-P16-both 100 1024
+```
+
+## Paper-scale runs: considerations & notes
+
+1. **Manifest**: Each job script (`pilot.sbatch`, `scan.sbatch`, `paper.sbatch`) writes a run manifest (`manifest.txt`) containing the hostname, SLURM job ID, commit hash, git dirty status, Julia version, threading, and run parameters to the run directory.
+2. **Reference state**: The `O(2^N)` sparse state vector has been replaced by the MPS-native reference evolved directly on the MPS manifold with `cutoff_ref = 1e-12, maxdim_ref = 400`, scaling to $L=100+$.
+3. **Dense-only spectral stage**: The spectral stage MPO carries a dense stage index `Index(p, "Stage")`. The physical chain is dense in this setup; the trapezoid and Heun steppers support QN-conserving indices.
 
 ## Gotchas
 

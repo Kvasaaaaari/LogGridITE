@@ -1,853 +1,601 @@
-# The implicit trapezoid step in `src/trapezoid.jl`
+# The implicit trapezoid step
 
-This document explains the Julia implementation of the implicit trapezoid
-imaginary-time step on a matrix product state (MPS), following
+`trapezoid_step` advances an MPS by one step of the implicit trapezoid rule
+for imaginary-time evolution.  The method is Eq. (4) of
 
 > J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, J. Kaye,
 > *Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on
-> Logarithmic Grids*, arXiv:2606.02930, Eq. (4) and Appendix B.
+> Logarithmic Grids*, arXiv:2606.02930.
 
-The code is in [`src/trapezoid.jl`](../src/trapezoid.jl), the verification
-script is [`test/mps_bench/trapezoid_heisenberg.jl`](../test/mps_bench/trapezoid_heisenberg.jl),
-and the paper's settings are `cutoff = 10^{-10}`, one DMRG-style sweep per
-step and a Krylov subspace of size 10.
+This note is the formula-level reference for
+[`src/trapezoid.jl`](../src/trapezoid.jl).  It is organised as: problem and
+conventions (§1), derivation (§2), the linear system the solver is handed
+(§3), stability and the logarithmic grid (§4), algorithm (§5), implementation
+map (§6), and what is and is not verified (§7).
 
-The two-site DMRG-style sweep and the GMRES local solves are **not**
-reimplemented here: `trapezoid_step` builds the right-hand side and then calls
-ITensorMPS's exported `linsolve`, which already implements exactly the solver
-described in the paper's Appendix B.  The trapezoid-specific logic is the
-spectral shift, the right-hand-side construction, the initial guess and the
-optional post-processing (A1 and A3).
+**Source tags.**  Every formula and every claim is tagged; the tag says who
+asserts it:
+
+| tag | meaning |
+|---|---|
+| `[PAPER]` | stated in the paper; the equation or appendix is named |
+| `[RECON]` | our reconstruction — a derivation, a motivation or a choice that the paper does not state |
+| `[IMPL]` | current behaviour of this repository, anchored to `file:line` |
+| `[UNVERIFIED]` | asserted somewhere in the project, but no stored run establishes it |
+| `[F5]`, `[F8]` | finding number in [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) |
+
+The audit's claim matrix is the arbiter for "does the paper say this": a
+`[PAPER]` tag means the paper says it, not that our code reproduces it.
 
 ---
 
-## 1. The equation being solved
+## 1. The problem and the conventions
 
-Imaginary-time evolution is the solution of
+### 1.1 Imaginary time is a spectral filter
+
+With $\hat H=\sum_i E_i|v_i\rangle\langle v_i|$ and
+$|\psi(0)\rangle=\sum_i a_i|v_i\rangle$, the solution of
 
 $$
-\frac{d}{d\tau}|\psi(\tau)\rangle = -\hat H|\psi(\tau)\rangle .
+\frac{d}{d\tau}|\psi(\tau)\rangle = -\hat H|\psi(\tau)\rangle
 \tag{1}
 $$
 
-Integrating between two grid points and applying the trapezoid rule gives the
-implicit trapezoid (Crank–Nicolson) step
+is
+
+$$
+|\psi(\tau)\rangle=\sum_i e^{-E_i\tau}a_i|v_i\rangle
+\qquad\text{[PAPER, Eq. (1)]}.
+$$
+
+After normalisation, eigenvector $i$ carries weight
+$e^{-(E_i-E_0)\tau}|a_i|^2$.  Only two numbers set the difficulty:
+
+$$
+\Lambda=E_{\max}-E_0
+\quad\text{(fastest rate)},\qquad
+\beta=\tau_{\max}
+\quad\text{(longest time)} .
+$$
+
+Every statement about cost is a statement about $\Lambda\beta$.
+A step that is *explicit* must resolve the fastest rate, $\Delta\tau\lesssim
+1/\Lambda$, which needs $N_\tau\gtrsim\Lambda\beta$ steps `[PAPER, App. A]`, `[RECON]`.  The
+logarithmic grid is the observation that the solution is self-similar in
+$\log\tau$: on a panel at distance $\tau$ from the origin, the natural step is
+a fraction of $\tau$ itself.
+
+### 1.2 Why the step must be implicit
+
+For an explicit method the step is limited by *stability*, and the limit is a
+property of the spectrum, not of the accuracy requested.  On a grid whose step
+grows like $\tau$, that limit is violated as soon as $\tau\gtrsim1/\Lambda$ —
+in the first or second panel.  The requirement is therefore not a better
+explicit method but a method whose amplification factor is bounded on the
+whole right half-plane, i.e. **A-stable** `[PAPER, App. A]`.  The trapezoid
+rule is the simplest such method; §4 proves the property, and §4.2 collects
+the thresholds that make the explicit alternatives fail.
+
+### 1.3 The spectral shift $\hat H_s=\hat H-E_0\hat I$
+
+The paper shifts the Hamiltonian so that the ground-state energy is zero,
+i.e. so that $\hat H$ is positive semidefinite `[PAPER]`.  Two separate
+statements are involved, and only the second is a numerical one.
+
+**(i) The exact solution is invariant.**  $e^{-\tau(\hat H-s\hat I)}
+=e^{s\tau}e^{-\tau\hat H}$ is the same state up to a scalar, for any $s$.
+With $s=E_0$ the ground state has zero decay rate and excited components decay
+as $e^{-\tau\lambda}$, $\lambda=E-E_0\in[0,\Lambda]$.
+
+**(ii) The discrete step is not invariant, and without the shift it has a
+pole.**  For a mode of $\hat H$ with eigenvalue $E$, one step multiplies by
+
+$$
+g=\frac{1-\Delta\tau E/2}{1+\Delta\tau E/2},
+\qquad\text{pole at } E=-\frac{2}{\Delta\tau}.
+$$
+
+For the antiferromagnetic Heisenberg model $\hat H$ is negative definite and
+$E_0$ is its most negative eigenvalue, so the pole enters the spectrum as soon
+as $\Delta\tau>2/|E_0|$.  The first panel of the benchmark grid
+($\tau_{\max}=10$, $P=4$) already has $\Delta\tau=1.25>2/4.258=0.47$; an
+unshifted run is therefore expected to diverge `[RECON]`.  No unshifted
+control run is stored `[F8]`, so this is an analysis, not a measurement.
+
+With the shift, $\lambda=E-E_0\in[0,\Lambda]$ and the pole is never reached:
+
+$$
+a_0\hat I+a_1\hat H=\hat I+\tfrac{\Delta\tau}{2}(\hat H-E_0\hat I)
+\quad\Longrightarrow\quad
+\text{eigenvalues}=1+\tfrac{\Delta\tau}{2}\lambda\ \ge 1
+$$
+
+`[IMPL]` — [`src/trapezoid.jl:188-189`](../src/trapezoid.jl#L188-L189) passes
+`a0 = 1 - c*shift` and `a1 = c` with `c = Δτ/2`, so the shifted form is what
+the solver sees, and `shift = E0` is a calling convention, not something the
+code infers.
+
+### 1.4 Notation
+
+| symbol | meaning |
+|---|---|
+| $\hat H$, $\hat H_s$ | Hamiltonian MPO; shifted operator $\hat H-E_0\hat I$ |
+| $E_0$, $E_{\max}$ | ground-state and largest eigenvalue of $\hat H$ |
+| $\Lambda$ | $\Lambda=E_{\max}-E_0$, the spectral width of $\hat H_s$ |
+| $\lambda$ | eigenvalue of $\hat H_s$, $\lambda\in[0,\Lambda]$ |
+| $\tau$, $\beta$ | imaginary time; $\beta=\tau_{\max}$ |
+| $\Delta\tau_k$, $h$ | $k$-th step; panel width $h=\tau_b-\tau_a$ |
+| $c$ | $c=\Delta\tau/2$, the trapezoid coefficient |
+| $s$ | the shift; $s=E_0$ is the convention for Heisenberg |
+| $P$, $n$ | number of panels; number of uniform steps per panel |
+| $N_\tau$ | total number of grid points, $N_\tau=nP+1$ |
+| $g(z)$, $R(z)$ | amplification factor of the trapezoid; of Heun |
+| $\chi$, $D$, $d$, $L$ | MPS bond dimension, MPO bond dimension, local dimension, chain length |
+| $\epsilon_{\mathrm{disc}}$ | relative discarded weight (the code's `cutoff`) |
+| $m_K$ | GMRES Krylov dimension (the code's `krylovdim`) |
+
+Index conventions, used only where an explicit contraction is needed: MPS bond
+indices $\alpha_j$, MPO bond indices $a_j$, physical indices $s_j\in
+\{1,\dots,d\}$.  The MPO tensor $W^{[j]s_js_j'}_{a_{j-1}a_j}$ carries the ket
+index at prime level 0 and the bra index at prime level 1, which is the
+convention of ITensor's `OpSum`/`MPO`.
+
+**Two naming warnings.**  $p$ (Gauss stages, see [`spectral.md`](spectral.md))
+and $P$ (panels) are distinguished only by case and must not appear in the same
+formula.  And $c$ is $\Delta\tau/2$ *only*; a Legendre coefficient always
+carries an index, $c_\mu$.  The full paper-to-code ledger is Appendix B.
+
+---
+
+## 2. From the ODE to Eq. (4)
+
+### 2.1 Integral form
+
+Integrating (1) over one interval and using
+$|\psi(\tau_k)\rangle=e^{-\Delta\tau_k\hat H}|\psi(\tau_{k-1})\rangle$ gives
+
+$$
+|\psi^{(k)}\rangle-|\psi^{(k-1)}\rangle
+=-\int_{\tau_{k-1}}^{\tau_k}\hat H|\psi(\tau)\rangle\,d\tau ,
+\qquad \Delta\tau_k=\tau_k-\tau_{k-1}
+\qquad\text{[PAPER, Eq. (3)]}.
+\tag{2}
+$$
+
+### 2.2 Trapezoid rule applied to the integral
+
+Approximate the integral in (2) by the trapezoid rule on its two endpoints:
+
+$$
+\int_{\tau_{k-1}}^{\tau_k}\hat H|\psi\rangle\,d\tau
+\approx\frac{\Delta\tau_k}{2}\left(\hat H|\psi^{(k)}\rangle
++\hat H|\psi^{(k-1)}\rangle\right).
+$$
+
+Rearranging gives the implicit trapezoid (Crank–Nicolson) step
 
 $$
 \left(\hat I+\frac{\Delta\tau_k}{2}\hat H\right)|\psi^{(k)}\rangle
 =
-\left(\hat I-\frac{\Delta\tau_k}{2}\hat H\right)|\psi^{(k-1)}\rangle ,
-\qquad \Delta\tau_k=\tau_k-\tau_{k-1}.
-\tag{2}
-$$
-
-This is Eq. (4) of the paper.
-
-### 1.1 The spectral shift
-
-The paper assumes that the ground-state energy is zero, i.e. that
-$\hat H$ is positive semidefinite. The code implements this with an explicit
-shift $s$:
-
-$$
-\hat H_s = \hat H-s\hat I,\qquad s=E_0 .
+\left(\hat I-\frac{\Delta\tau_k}{2}\hat H\right)|\psi^{(k-1)}\rangle
+\qquad\text{[PAPER, Eq. (4)]}.
 \tag{3}
 $$
 
-With $c=\Delta\tau/2$, Eq. (2) becomes
+Both a Taylor expansion of $|\psi\rangle$ and the quadrature of (2) lead to
+(3) at this order; the integral form is what makes the defect statement of
+§2.3 sharp, because the quadrature error is then a property of the integrand,
+whose variation is set by the spectrum.
+
+### 2.3 Local defect and second order
+
+Insert the exact solution into (3).  For one mode of $\hat H_s$ with
+eigenvalue $\lambda$ on the panel $[\tau_a,\tau_b]$, with
+$h=\tau_b-\tau_a$ and $\mu=\lambda h$, the defect is
+
+$$
+E_{[\tau_a,\tau_b]}(\lambda)
+=e^{-\lambda(\tau_a+\tau_b)/2}
+\left[\mu\cosh\frac{\mu}{2}-2\sinh\frac{\mu}{2}\right]
+\qquad\text{[PAPER, App. A]}.
+\tag{4}
+$$
+
+Expanding the bracket,
+
+$$
+\mu\cosh\frac{\mu}{2}-2\sinh\frac{\mu}{2}
+=\frac{\mu^3}{12}+O(\mu^5)
+\quad\Longrightarrow\quad
+E=\frac{\mu^3}{12}+O(\mu^5),
+\tag{5}
+$$
+
+so the local defect is third order and the global error second order — the
+same statement as "trapezoid is a second-order method", obtained without a
+Taylor remainder.
+
+For large $\mu$ the bracket is $\approx\frac{\mu}{2}e^{\mu/2}$ and
+$E\approx\frac{\mu}{2}e^{-\lambda\tau_a}$: the defect *decays* once the mode
+has decayed.  Between those limits $E$ stays bounded; for the adjacent dyadic
+panels $\tau_a=h$, $\tau_b=2h$ used in Appendix A of the paper,
+
+$$
+E(\mu)=e^{-3\mu/2}\left[\mu\cosh\frac{\mu}{2}-2\sinh\frac{\mu}{2}\right],
+\qquad \max E\approx0.04 \text{ at } \mu\approx2.1
+\qquad\text{[PAPER, App. A]}.
+\tag{6}
+$$
+
+This boundedness is the reason a fixed number of steps per panel is legitimate
+(§4.3).
+
+---
+
+## 3. The linear system handed to the solver
+
+Write $c=\Delta\tau_k/2$ and $s$ for the shift.  Equation (3) becomes
 
 $$
 \underbrace{\left[(1-cs)\hat I+c\hat H\right]}_{a_0\hat I+a_1\hat H}|x\rangle
 =
 \underbrace{(1+cs)|\psi\rangle-c\hat H|\psi\rangle}_{|b\rangle},
 \qquad
-\begin{aligned}
-a_0&=1-cs,\\
-a_1&=c,
-\end{aligned}
-\tag{4}
-$$
-
-so that `trapezoid_step` solves the linear system
-
-$$
-(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle .
-\tag{5}
-$$
-
-The numerical-linear-algebra background for this system — QR, Householder
-reflectors, backward stability, and the conditioning of
-$a_0\hat I+a_1\hat H$ — is in the separate review
-[numerical_linalg_review](../../numerical_linalg_review/docs/01-qr-householder.md).
-
-The shift is **not** cosmetic for the Heisenberg model: with $J>0$ the
-antiferromagnetic Hamiltonian is negative definite. The trapezoid
-amplification factor of a mode with eigenvalue $\lambda$ is
-
-$$
-g(\lambda)=\frac{1-c\lambda}{1+c\lambda}.
-\tag{6}
-$$
-
-Without a shift, $\lambda$ can be negative, $1+c\lambda$ can approach zero for
-large $\Delta\tau$, and the linear system becomes nearly singular (the
-benchmark is expected to blow up in that case; no unshifted control run is
-stored in this snapshot). After the shift,
-$\lambda-E_0\in[0,E_{\max}-E_0]$, so
-
-$$
-a_0\hat I+a_1\hat H=\hat I+c(\hat H-E_0\hat I)
-\;\Longrightarrow\;
-\text{eigenvalues}=1+c(\lambda-E_0)\ge 1,
-$$
-
-and $|g|\le 1$: the step is A-stable and well conditioned.
-
-The exact solution is unchanged by the shift because
-$e^{-\tau(\hat H-E_0)}=e^{E_0\tau}e^{-\tau\hat H}$ is the same state up to a
-scalar. The discrete trapezoid approximation is not exactly invariant under
-the shift, which is why the paper specifies the shifted form.
-
----
-
-## 2. Data structures and notation
-
-An MPS and an MPO are written as
-
-$$
-|\psi\rangle
-=
-\sum_{\mathbf s}
-A^{[1]s_1}_{\alpha_0\alpha_1}
-A^{[2]s_2}_{\alpha_1\alpha_2}\cdots
-A^{[L]s_L}_{\alpha_{L-1}\alpha_L}
-|\mathbf s\rangle,
-\qquad
-\alpha_0=\alpha_L=1,
+a_0=1-cs,\quad a_1=c,
 \tag{7}
 $$
 
+i.e. the library contract $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$
+`[PAPER, App. B]`, `[IMPL]`
+[`src/trapezoid.jl:188-200`](../src/trapezoid.jl#L188-L200).
+
+Three structural facts matter downstream:
+
+1. **The system is nonsingular for every $\Delta\tau$.**  By (7) its
+   eigenvalues are $1+\frac{\Delta\tau}{2}\lambda\ge1$, so the conditioning
+   degrades only as $1+\frac{\Delta\tau}{2}\Lambda$ — linearly in the step, and
+   only through the spectral width `[RECON]`.
+2. **$|b\rangle$ is one forward-Euler step of size $\Delta\tau/2$.**  Indeed
+   $(1+cs)|\psi\rangle-c\hat H|\psi\rangle
+   =(\hat I-\frac{\Delta\tau}{2}\hat H_s)|\psi\rangle$.  The paper uses
+   exactly this vector as the initial guess of the iterative solve
+   `[PAPER, App. B]`, and the code passes `copy(b)` as the starting iterate
+   `[IMPL]` [`src/trapezoid.jl:189`](../src/trapezoid.jl#L189).
+3. **The operator is Hermitian but the solve is not a Krylov solve of the full
+   vector.**  $\hat H$ is Hermitian, hence so is $a_0\hat I+a_1\hat H$ for real
+   $a_0,a_1$; the MPS solve nevertheless works in a sequence of local bases
+   and is only *locally* a linear solve.  That is the subject of Appendix A.
+
+---
+
+## 4. Stability
+
+### 4.1 Amplification factor and A-stability
+
+One step multiplies a mode of $\hat H_s$ with eigenvalue $\lambda$ by
+
 $$
-\hat H
-=
-\sum_{\mathbf s,\mathbf s'}
-W^{[1]s_1s_1'}_{a_0a_1}\cdots
-W^{[L]s_Ls_L'}_{a_{L-1}a_L}
-|\mathbf s\rangle\langle\mathbf s'| .
+g(z)=\frac{1-z/2}{1+z/2},\qquad z=\Delta\tau\,\lambda .
 \tag{8}
 $$
 
-Here
-
-| symbol | meaning |
-|---|---|
-| $s_j\in\{1,\dots,d\}$ | physical site index (spin-1/2: $d=2$) |
-| $\alpha_j$ | MPS bond (link) index at bond $j$ |
-| $a_j$ | MPO bond index at bond $j$ |
-| $\chi$ | MPS bond dimension |
-| $D$ | MPO bond dimension |
-| $c=\Delta\tau/2$ | step coefficient |
-| $s$ | spectral shift $E_0$ |
-
-The MPO tensor $W^{[j]s_js_j'}_{a_{j-1}a_j}$ carries the ket index $s_j$
-(prime level 0) and the bra index $s_j'$ (prime level 1). This is exactly the
-index structure produced by ITensor's `OpSum`/`MPO`.
-
----
-
-## 3. Algorithm overview
-
-The call graph is
-
-```
-trapezoid_step(H, ψ, Δτ)
-├── trapezoid_rhs(H, ψ, Δτ)          b = (1+cs)ψ − cHψ
-│   ├── apply(H, ψ; alg="densitymatrix")
-│   ├── +(...; alg="directsum")      direct sum of bond spaces
-│   └── truncate(...)                compression to (maxdim, cutoff)
-└── ITensorMPS.linsolve(...)         (a0 I + a1 H) x = b
-    ├── ProjMPO / ReducedLinearProblem
-    │                                  b projected into the basis of x
-    ├── KrylovKit GMRES               local two-site solves
-    └── replacebond!                  SVD split + truncation
-```
-
-One call of `trapezoid_step` therefore performs
-
-1. **A1** — build the right-hand side $|b\rangle$;
-2. **A2** — solve $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$ by two-site
-   DMRG-style sweeps with GMRES local solves;
-3. **A3** — optionally normalize and/or change the shift for the next step.
-
-Mapping to the paper:
-
-| paper | code |
-|---|---|
-| Eq. (4) | `trapezoid_step` |
-| A1, Eq. (4) RHS and App. B MPO–MPS product | `trapezoid_rhs` |
-| A2, two-site DMRG-style linear solve | `ITensorMPS.linsolve` (`trapezoid_step`) |
-| A2, projected right-hand side | `ReducedLinearProblem` / `ReducedConstantTerm` inside `linsolve` |
-| A2, GMRES local solve | `KrylovKit.linsolve` (GMRES) called by `linsolve` |
-| A2, truncation (discarded weight / bond cap) | `replacebond!` inside `linsolve` |
-| A3, normalization and shift | `normalize_state`, `shift` |
-
----
-
-## 4. A1: the right-hand side
-
-### 4.1 MPO–MPS product
-
-Contracting the MPO with the MPS site by site gives
+Since $\left|1-\frac z2\right|^2-\left|1+\frac z2\right|^2=-2\operatorname{Re}z$,
 
 $$
-B^{[j]s_j}_{(a_{j-1}\alpha_{j-1})(a_j\alpha_j)}
-=
-\sum_{s_j'}W^{[j]s_js_j'}_{a_{j-1}a_j}A^{[j]s_j'}_{\alpha_{j-1}\alpha_j}.
+|g(z)|\le1\quad\Longleftrightarrow\quad \operatorname{Re}z\ge0 ,
+$$
+
+so on the shifted spectrum $\lambda\ge0$ the step never amplifies:
+$\lVert|\psi^{(k)}\rangle\rVert\le\lVert|\psi^{(k-1)}\rangle\rVert$ for every $\Delta\tau$
+`[PAPER, App. A]`.
+
+**Definition.**  A method is *A-stable* if its stability region contains the
+closed right half-plane $\operatorname{Re}z\ge0$ `[PAPER, App. A]`.  The
+trapezoid rule is A-stable by the display above; no explicit method is, since
+the stability function of an explicit method is a polynomial, unbounded on
+that half-plane `[PAPER, App. A]`.
+
+**What A-stability does not give.**  $g(z)\to-1$ as $z\to\infty$: the
+trapezoid rule is A-stable but not L-stable, so the stiffest modes are not
+damped, they alternate in sign.  In imaginary time this is harmless, and §4.3
+explains why: a mode is stiff only after it has decayed.
+
+### 4.2 The ways a step can fail
+
+All four schemes below are diagonal in the eigenbasis of $\hat H_s$, so each
+failure is a statement about a scalar $g$.  Because $\hat H_s$ has a real,
+non-negative spectrum, only the positive real axis matters; imaginary-axis
+statements are irrelevant here `[RECON]`.
+
+| scheme | amplification | stability condition | on the logarithmic grid |
+|---|---|---|---|
+| forward Euler | $1-z$ | $z\le2$, i.e. $\Delta\tau\le2/\Lambda$ | fails once $\Delta\tau\Lambda>2$, from the first or second panel `[PAPER, App. A]` |
+| Heun (predictor–corrector) | $1-z+\frac{z^2}{2}$ | $0\le z\le2$, i.e. $\Delta\tau\le2/\Lambda$ | fails; see [`heun.md`](heun.md) |
+| trapezoid, no shift | Eq. (8) with $z=\Delta\tau E$ | pole at $E=-2/\Delta\tau$; diverges if $\lvert E_0\rvert\ge2/\Delta\tau$ | expected to fail; not measured `[F8]` |
+| trapezoid, shifted | Eq. (8), $z=\Delta\tau(E-E_0)\ge0$ | none | stable for any $\Delta\tau$ |
+
+The first two rows are the reason the paper needs an implicit method at all;
+the third row is the reason the shift is not cosmetic.
+
+### 4.3 The logarithmic grid
+
+The grid used by the benchmarks has $P$ panels with endpoints
+
+$$
+0,\ \frac{\tau_{\max}}{2^{P-1}},\ \frac{\tau_{\max}}{2^{P-2}},\ \dots,\ \tau_{\max},
+\qquad n \text{ uniform steps per panel}
+\qquad\text{[IMPL]}.
 \tag{9}
 $$
 
-The exact product has bond dimension $D\chi$. ITensorMPS performs the
-contraction and the compression in one sweep with the density-matrix
-algorithm (`apply(...; alg="densitymatrix", maxdim=χ, cutoff=ε)`), which is
-the algorithm used in Appendix B of the paper.  The alternative
-`alg="naive"` contracts exactly and truncates afterwards; it is available as
-a keyword but is not the default.
+Panel $j$ has width $h_j\asymp\tau_j$ (`[IMPL]`
+[`test/mps_bench/heisenberg_common.jl:87-94`](../test/mps_bench/heisenberg_common.jl#L87-L94)), so the dimensionless step seen by a
+mode is $\mu=\lambda h_j\asymp\lambda\tau_j$.  Two regimes follow, and they
+cover the whole spectrum:
 
-### 4.2 Adding the two terms
+* **Active modes**, $\lambda\tau_j\lesssim1$: then $\mu\lesssim1$, where by
+  (5) the defect is $\mu^3/12$ — third order locally.
+* **Inactive modes**, $\lambda\tau_j\gg1$: their amplitude is already
+  $e^{-\lambda\tau_j}\ll1$, so their (bounded, by (6)) defect contributes
+  nothing.  This is also why L-stability is unnecessary: the modes that the
+  trapezoid fails to damp are precisely the ones that no longer matter.
 
-The right-hand side is
+Hence the relative accuracy per panel is set by $n$ alone, not by the panel
+index, and $P=O(\log(\Lambda\beta))$ panels with $n$ steps each give a global
+error $O(n^{-2})$ `[PAPER]`; the argument that turns the bounded local
+defect into a uniform global bound is `[RECON]`.
+
+**Our grid versus the paper's.**  The paper's Anderson/METTS runs start from a
+panel $[0,0.01]$ `[PAPER, App. D]`, narrow enough to resolve the fastest rate
+at $\tau=0$ `[RECON]`.
+This repository uses a geometric grid whose first panel is
+$\tau_{\max}/2^{P-1}$ `[IMPL]`
+[`test/mps_bench/heisenberg_common.jl:63-70`](../test/mps_bench/heisenberg_common.jl#L63-L70):
+
+| | paper (Anderson/METTS) | this repository |
+|---|---|---|
+| first panel | $[0,0.01]$ `[PAPER, App. D]` | $[0,\tau_{\max}/2^{P-1}]$, e.g. $[0,1.25]$ at $\tau_{\max}=10$, $P=4$ |
+| subsequent panels | doubling `[PAPER]` | doubling |
+| steps per panel | $n=4$ | $n=4$ (default) |
+| $\epsilon_{\mathrm{disc}}$ | $10^{-10}$ | $10^{-10}$ |
+
+The widths differ by two orders of magnitude at the first panel, which is why
+the Heun comparison in this repository never crosses its threshold (see
+[`heun.md`](heun.md)) and why the recorded $n$-convergence is limited by
+truncation rather than by the discretisation (see §7).
+
+---
+
+## 5. Algorithm
+
+One call of `trapezoid_step` performs three operations `[PAPER, App. B]`,
+`[IMPL]` [`src/trapezoid.jl:11-37`](../src/trapezoid.jl#L11-L37).
+
+1. **A1 — build the right-hand side.**
+   $|b\rangle=(\hat I-\frac{\Delta\tau}{2}\hat H_s)|\psi\rangle$, by one
+   MPO–MPS product and one compressed MPS sum (§6.2).  Accuracy lost here:
+   $\epsilon_{\mathrm{disc}}$ on both operations.
+2. **A2 — solve** $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$ with the
+   two-site DMRG-style solver, starting from $|b\rangle$.  Accuracy lost here:
+   $\epsilon_{\mathrm{disc}}$ at every bond, plus the GMRES tolerance and the
+   fact that a single sweep does not converge the global problem to machine
+   precision.
+3. **A3 — post-process.**  Optionally normalise and, for the
+   Anderson/METTS protocol, shift by the energy of the new state for the next
+   step `[PAPER, App. D]`.
+
+With $\chi$ fixed, one step costs
 
 $$
-|b\rangle=(1+cs)|\psi\rangle-c|\phi\rangle ,
-\qquad |\phi\rangle=\hat H|\psi\rangle .
+O\!\left(L\,m_K\,D\,\chi^3d^2\right)
 \tag{10}
 $$
 
-The two MPSs have bond dimensions $\chi_\psi$ and $\chi_\phi$.  The code
-forms the direct sum of the bond spaces,
-$\chi_b\le\chi_\psi+\chi_\phi$, and then compresses:
-
-$$
-|b\rangle\approx\mathcal C_{\chi,\epsilon}\!\left((1+cs)|\psi\rangle-c|\phi\rangle\right),
-\tag{11}
-$$
-
-where $\mathcal C_{\chi,\epsilon}$ is the truncation sweep with bond cap
-$\chi$ and discarded-weight cutoff $\epsilon$.  In ITensor this is
-
-```julia
-b = +(ψscaled, (-c) * Hψ; alg = "directsum")
-b = truncate(b; maxdim, cutoff)
-```
-
-For QN-conserving MPSs, ITensorMPS's `directsum` is not available (the link
-indices of the two MPSs need not have matching directions), so the code falls
-back to the density-matrix addition `alg="densitymatrix"`, which performs the
-same local direct sum followed by a density-matrix compression.
+`[RECON]`: one application of the projected operator per bond is
+$O(D\chi^3d^2)$, the local GMRES does at most $m_K$ of them, and a sweep does
+$O(L)$ bonds.  The paper's empirical statement is stronger than this count:
+the solve cost is approximately *independent of $\Delta\tau$* `[PAPER, App.
+B]` — not measured in this repository.  Combined with (9) the step count is
+$nP=O(\log\tau_{\max})$, giving the $O(\log\tau_{\max})$ total cost quoted in
+the paper's introduction, versus $O(\tau_{\max})$ for a fixed-step explicit or
+TDVP evolution `[PAPER, introduction]`.
 
 ---
 
-## 5. A2: the two-site linear solve
+## 6. Implementation map
 
-This section describes what `ITensorMPS.linsolve` does internally.  The
-implementation does not reproduce these steps: `trapezoid_step` calls
-`linsolve`, which is built from `ProjMPO`, `ReducedLinearProblem`,
-`ReducedConstantTerm`, `replacebond!` and KrylovKit's GMRES.  The formulas
-below are useful for understanding and checking the solver; the source is
-`src/solvers/linsolve.jl`, `src/solvers/sweep_update.jl` and
-`src/solvers/reducedconstantterm.jl` in ITensorMPS.
+### 6.1 Functions
 
-### 5.1 Mixed-canonical form
-
-At bond $(j,j+1)$ the current iterate is put in the mixed-canonical form
-
-$$
-|x\rangle
-=
-\sum_{\alpha s_js_{j+1}\gamma}
-\Theta^{s_js_{j+1}}_{\alpha\gamma}\,
-|X_L^\alpha\rangle\,|s_js_{j+1}\rangle\,|X_R^\gamma\rangle ,
-\tag{12}
-$$
-
-where
-
-$$
-|X_L^\alpha\rangle
-=
-\sum_{\mathbf s_{<j}}
-A^{[1]s_1}\cdots A^{[j-1]s_{j-1}}\,|\mathbf s_{<j}\rangle
-\tag{13}
-$$
-
-is the left basis (sites $1,\dots,j-1$, left-orthonormal) and $|X_R^\gamma\rangle$
-is the right basis (sites $j+2,\dots,L$, right-orthonormal).  The two-site
-tensor is
-
-$$
-\Theta=x^{[j]}x^{[j+1]}.
-\tag{14}
-$$
-
-The tensor network of the local problem is
-
-```
-        ...── x* ── x* ── ...
-                │    │
-   L[j] ── H[j] ── Θ ── H[j+1] ── R[j+2]
-                │    │
-        ...── b  ── b  ── ...
-```
-
-### 5.2 Environments
-
-The MPO environments are the contractions of the left and right parts of the
-network $\langle x|\hat H|x\rangle$:
-
-$$
-L^{[j+1]}=L^{[j]}\,x^{[j]}\,W^{[j]}\,\big(x^{[j]}\big)^\dagger ,
-\qquad
-R^{[j]}=R^{[j+1]}\,x^{[j+1]}\,W^{[j+1]}\,\big(x^{[j+1]}\big)^\dagger ,
-\tag{15}
-$$
-
-with $L^{[1]}=R^{[L+1]}=1$ and $\dagger$ denoting the conjugate tensor with
-all indices primed.  In components, for example,
-
-$$
-L^{[j+1]}_{(a_j\alpha_j)(a'_j\alpha'_j)}
-=
-\sum_{a_{j-1}\alpha_{j-1}a'_{j-1}\alpha'_{j-1}s_js_j'}
-L^{[j]}_{(a_{j-1}\alpha_{j-1})(a'_{j-1}\alpha'_{j-1})}
-\,
-x^{[j]s_j}_{\alpha_{j-1}\alpha_j}
-\,
-W^{[j]s_js_j'}_{a_{j-1}a_j}
-\,
-\overline{x^{[j]s_j'}_{\alpha'_{j-1}\alpha'_j}} .
-\tag{16}
-$$
-
-`linsolve` keeps only the environment for the current bond:
-
-* in the **forward** sweep $L$ is updated after every bond with the new
-  left-orthogonal $x^{[j]}$, while all $R^{[k]}$ are precomputed once from the
-  initial right-orthogonal part;
-* in the **backward** sweep $R$ is updated after every bond with the new
-  right-orthogonal $x^{[j+1]}$, while all $L^{[k]}$ are precomputed once.
-
-Each environment update is a single site contraction, so a sweep costs
-$O(L)$ environment contractions rather than $O(L^2)$.
-
-### 5.3 The projected operator
-
-The projection of $\hat H$ onto the basis
-$|X_L^\alpha\rangle|s_js_{j+1}\rangle|X_R^\gamma\rangle$ is
-
-$$
-\mathcal M^{[j]}_{\mathrm{eff}}(\Theta)
-=
-L^{[j]}\,W^{[j]}\,\Theta\,W^{[j+1]}\,R^{[j+2]},
-\tag{17}
-$$
-
-with the output site indices primed; the projected operator returns them at
-the same prime level as $\Theta$.  The local operator of Eq. (5) is
-therefore
-
-$$
-A_{\mathrm{loc}}(\Theta)=a_0\Theta+a_1\mathcal M^{[j]}_{\mathrm{eff}}(\Theta).
-\tag{18}
-$$
-
-The identity term is *exactly* $a_0\Theta$ because $X_L$ and $X_R$ are
-orthonormal bases; no identity MPO is needed.
-
-### 5.4 The projected right-hand side
-
-The right-hand side is projected into the same basis:
-
-$$
-b_{\mathrm{eff}}^{\alpha s_js_{j+1}\gamma}
-=
-\sum_{\bar\alpha\bar\gamma}
-\overline{X_L^\alpha(\bar\alpha)}\,
-b^{\bar\alpha s_js_{j+1}\bar\gamma}\,
-\overline{X_R^\gamma(\bar\gamma)},
-\tag{19}
-$$
-
-or compactly
-
-$$
-b_{\mathrm{eff}}=\big(X_L\otimes I_{s_j}\otimes I_{s_{j+1}}\otimes X_R\big)^\dagger|b\rangle .
-\tag{20}
-$$
-
-The overlap environments
-
-$$
-L_b^{[j+1]}=L_b^{[j]}\,x^{[j]}\,\big(b^{[j]}\big)^\dagger ,
-\qquad
-R_b^{[j]}=R_b^{[j+1]}\,x^{[j+1]}\,\big(b^{[j+1]}\big)^\dagger
-\tag{21}
-$$
-
-are built from the **current basis** $x$ but the **fixed** right-hand side
-$b$, so $b$ is re-projected whenever the basis changes during the sweep.
-
-#### Index and QN bookkeeping
-
-Inside `ReducedConstantTerm` the bra in Eq. (21) is formed as
-
-```julia
-dag(prime(b[k], "Link"))
-```
-
-i.e. only the *link* indices of $b$ are primed, the site index stays
-unprimed (so it contracts with $x^{[k]}$), and `dag` flips the index arrows.
-The local right-hand side is then assembled schematically as
-
-```julia
-b_eff = dag(Lb * dag(prime(b[j], "Link")) * dag(prime(b[j+1], "Link")) * Rb)
-```
-
-The inner contraction computes the conjugate of Eq. (19); the outer `dag`
-returns $b_{\mathrm{eff}}$ and gives it the same index arrows as $\Theta$.  Using
-`conj` instead of `dag` would be correct for dense indices but fails for
-QN-conserving tensors, where contracted indices must have opposite arrows.
-
-### 5.5 The local solve: restarted GMRES
-
-At bond $(j,j+1)$ `linsolve` solves
-
-$$
-A_{\mathrm{loc}}\Theta=b_{\mathrm{eff}}
-\tag{22}
-$$
-
-with restarted GMRES, starting from the current local tensor $\Theta$.  On
-the first sweep, $\Theta$ is the local part of $x=b$, i.e. the forward-Euler
-half-step used as the initial guess in the paper.
-
-GMRES with Krylov dimension $m$ builds
-
-$$
-v_1=\frac{r_0}{\beta},\qquad
-w=Av_j,\qquad
-h_{ij}=v_i^\dagger w,\qquad
-w\leftarrow w-\sum_{i=1}^{j}h_{ij}v_i,
-\qquad
-h_{j+1,j}=\|w\|,\qquad
-v_{j+1}=\frac{w}{h_{j+1,j}},
-\tag{23}
-$$
-
-with $r_0=b-Ax_0$, $\beta=\|r_0\|$, and modified Gram–Schmidt plus one
-reorthogonalization pass.  It then solves the small least-squares problem
-
-$$
-\min_{y\in\mathbb C^j}\left\|\beta e_1-\bar H_j y\right\|_2 ,
-\qquad
-x=x_0+V_jy,
-\tag{24}
-$$
-
-with $\bar H_j$ the $(j+1)\times j$ Hessenberg matrix.  `trapezoid_step`
-forwards $m=10$ and one Krylov cycle (`maxiter=1` by default, the same
-convention as KrylovKit's `maxiter`; `maxiter=2` corresponds to one literal
-restart) through `updater_kwargs`.  KrylovKit returns a `ConvergenceInfo`
-containing the true residual $\|b-Ax\|$.
-
-Because the local problem is small, the Krylov space often becomes invariant
-(a "happy breakdown"), in which case GMRES terminates early with a residual
-at machine precision.
-
-### 5.6 SVD split and truncation
-
-After the local solve, `replacebond!` in `linsolve` computes the SVD
-
-$$
-\Theta=U\,S\,V ,
-\qquad
-U^\dagger U=I,\qquad VV^\dagger=I,
-\tag{25}
-$$
-
-where $S=\mathrm{diag}(s_1,s_2,\dots)$ with $s_1\ge s_2\ge\cdots$.  (ITensor
-returns the adjoint of the usual right singular-vector matrix, hence
-$\Theta=USV$ rather than $USV^\dagger$.)  `replacebond!` keeps the smallest rank
-$r$ such that
-
-$$
-\sum_{\beta>r}s_\beta^2
-\;\le\;
-\epsilon_{\mathrm{disc}}\sum_{\beta}s_\beta^2 ,
-\qquad
-r\le\chi_{\max},
-\tag{26}
-$$
-
-which is exactly ITensor's relative `cutoff` (the "discarded weight" of the
-paper) together with `maxdim`.  The split depends on the sweep direction:
-
-| direction | $x^{[j]}$ | $x^{[j+1]}$ | orthogonality |
-|---|---|---|---|
-| forward | $U$ | $S V$ | $U$ left-orthonormal, center at $j+1$ |
-| backward | $U S$ | $V$ | $V$ right-orthonormal, center at $j$ |
-
-Both choices satisfy $x^{[j]}x^{[j+1]}=\Theta$ before truncation, so the
-state and its gauge are updated consistently.
-
-### 5.7 One sweep
-
-A sweep in the sense of ITensorMPS's `dmrg`/`linsolve` is one full pass:
-
-```
-forward:   j = 1, 2, …, L−1     center moves right
-backward:  j = L−1, …, 1        center moves left
-```
-
-`linsolve` starts the forward pass with `orthogonalize!(x, 1)` (so
-$x^{[2..L]}$ are right-orthogonal) and the backward pass with
-`orthogonalize!(x, L)` (so $x^{[1..L-1]}$ are left-orthogonal).  Each local SVD moves the center by one
-site, exactly as in two-site DMRG, so the orthogonality needed by the
-environments is maintained without extra orthogonalization steps inside the
-sweep.
-
-The default is `nsweeps = 1`, the paper's "one DMRG-style sweep per step".
-The benchmark shows that a second sweep changes the result only at the
-truncation floor.
-
----
-
-## 6. A3: normalization and shift update
-
-For the Anderson/METTS calculation the paper normalizes the state after every
-step and shifts the Hamiltonian by the energy of the new state:
-
-$$
-|\psi\rangle\leftarrow\frac{|\psi\rangle}{\||\psi\rangle\|},
-\qquad
-s\leftarrow
-E[\psi]=\frac{\langle\psi|\hat H|\psi\rangle}{\langle\psi|\psi\rangle}.
-\tag{27}
-$$
-
-In the code this is `normalize_state = true`, with the new shift passed as
-the `shift` keyword of the *next* step.  The Heisenberg benchmark uses a
-fixed shift $s=E_0$, which is the ideal choice when the ground-state energy
-is known; with a fixed shift the ground-state component has zero decay rate
-and excited components decay as $e^{-\tau(\lambda-E_0)}$, so the norm tends
-to the ground-state overlap instead of growing.
-
----
-
-## 7. Function reference
-
-### `trapezoid_step`
-
-```julia
-trapezoid_step(H, ψ, Δτ; shift=0.0, maxdim=200, cutoff=1e-10,
-               nsweeps=1, krylovdim=10, gmres_maxiter=1, gmres_tol=1e-12,
-               alg="densitymatrix", add_alg=nothing,
-               normalize_state=false, outputlevel=0)
-```
-
-Performs one step of Eq. (2) and returns
-
-```julia
-(; state, rhs, info)
-```
-
-| field | meaning |
-|---|---|
-| `state` | the new MPS $\lvert x\rangle$ |
-| `rhs` | the right-hand side $\lvert b\rangle$ |
-| `info` | `(; nsweeps, maxlinkdim)` |
-
-Keyword arguments:
-
-| keyword | default | meaning |
+| item | location | role |
 |---|---|---|
-| `shift` | `0.0` | $s$ in $\hat H-s\hat I$; use $E_0$ for the Heisenberg model |
-| `maxdim` | `200` | bond-dimension cap $\chi_{\max}$ |
-| `cutoff` | `1e-10` | relative discarded weight $\epsilon_{\mathrm{disc}}$ |
-| `nsweeps` | `1` | number of full DMRG sweeps per step |
-| `krylovdim` | `10` | GMRES Krylov dimension $m$ |
-| `gmres_maxiter` | `1` | KrylovKit GMRES `maxiter` (number of cycles) |
-| `gmres_tol` | `1e-12` | KrylovKit GMRES relative tolerance |
-| `alg` | `"densitymatrix"` | MPO–MPS product algorithm |
-| `add_alg` | `nothing` | RHS addition: `"directsum"`, `"densitymatrix"`, or `nothing` (auto) |
-| `normalize_state` | `false` | normalize after the step |
-| `outputlevel` | `0` | `1` per sweep, `2` per bond |
+| module and A1/A2/A3 summary | [`src/trapezoid.jl:1-40`](../src/trapezoid.jl#L1-L40) | the three operations, and the "no solver is reimplemented" statement |
+| `trapezoid_rhs` signature | [`src/trapezoid.jl:92-99`](../src/trapezoid.jl#L92-L99) | `(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)` |
+| $c=\Delta\tau/2$ | [`src/trapezoid.jl:100`](../src/trapezoid.jl#L100) | $c$ of (7) |
+| MPO–MPS product | [`src/trapezoid.jl:101`](../src/trapezoid.jl#L101) | `apply(H, ψ; alg, maxdim, cutoff)` |
+| $(1+cs)\lvert\psi\rangle$ | [`src/trapezoid.jl:102`](../src/trapezoid.jl#L102) | the first term of (7) |
+| `add_alg` default | [`src/trapezoid.jl:108-110`](../src/trapezoid.jl#L108-L110) | `directsum` dense, `densitymatrix` for QN |
+| direct sum + truncation | [`src/trapezoid.jl:112-115`](../src/trapezoid.jl#L112-L115) | the direct sum of §6.2 |
+| density-matrix addition | [`src/trapezoid.jl:116-117`](../src/trapezoid.jl#L116-L117) | the QN path |
+| `trapezoid_step` signature | [`src/trapezoid.jl:160-173`](../src/trapezoid.jl#L160-L173) | defaults `nsweeps=1`, `krylovdim=10` `[PAPER, App. B]` |
+| `b = trapezoid_rhs(...)` | [`src/trapezoid.jl:180`](../src/trapezoid.jl#L180) | A1 |
+| `linsolve` call | [`src/trapezoid.jl:188-200`](../src/trapezoid.jl#L188-L200) | A2, with `1 - c*shift`, `c` |
+| optional `normalize!` | [`src/trapezoid.jl:202-204`](../src/trapezoid.jl#L202-L204) | A3 |
+| return value | [`src/trapezoid.jl:206`](../src/trapezoid.jl#L206) | `(; state, rhs, info=(; nsweeps, maxlinkdim))` |
 
-### `trapezoid_rhs`
+### 6.2 Which library call does what
 
-```julia
-trapezoid_rhs(H, ψ, Δτ; shift=0.0, maxdim=200, cutoff=1e-10,
-              alg="densitymatrix", add_alg=nothing)
-```
+| operation | call | note |
+|---|---|---|
+| $|b\rangle=(1+cs)|\psi\rangle-c\hat H|\psi\rangle$ | `apply(H, ψ; alg="densitymatrix", maxdim, cutoff)` then `+` | order matters: the product is compressed before the sum |
+| sum of two MPSs | `+` with `alg="directsum"` then `truncate` | dense path `[IMPL, :114-115]`; the bond space is the direct sum, then compressed |
+| sum, QN-safe | `+` with `alg="densitymatrix"` | QN path `[IMPL, :117]`; `directsum` is unavailable for QN link indices |
+| $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$ | `ITensorMPS.linsolve(H, b, copy(b), a0, a1; ...)` | Appendix A |
+| normalisation | `normalize!(x)` | A3 |
+| diagnostics | `maxlinkdim(x)` | returned in `info` |
 
-Builds $|b\rangle=(1+cs)|\psi\rangle-c\hat H|\psi\rangle$ with the
-density-matrix MPO–MPS product and compresses the direct sum, Eq. (11).
-Returns an MPS.
-
-### `ITensorMPS.linsolve` (delegated)
-
-`trapezoid_step` calls the exported ITensorMPS solver
-
-```julia
-ITensorMPS.linsolve(H, b, copy(b), a0, a1;
-                    nsweeps, maxdim, cutoff,
-                    updater_kwargs = (; krylovdim, maxiter, tol, verbosity = 0),
-                    outputlevel)
-```
-
-with $a_0=1-\Delta\tau\,\text{shift}/2$ and $a_1=\Delta\tau/2$.  This is
-the library's solver for $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$: it
-performs two-site DMRG sweeps, projects the right-hand side into the same
-basis as `x` (`ReducedLinearProblem` / `ReducedConstantTerm`), solves each
-local problem with KrylovKit's GMRES, and SVD-splits/truncates the local
-solution in `replacebond!`.
-
-| keyword | forwarded to |
-|---|---|
-| `nsweeps`, `maxdim`, `cutoff`, `outputlevel` | `linsolve` |
-| `krylovdim`, `gmres_maxiter`, `gmres_tol` | KrylovKit GMRES via `updater_kwargs` |
-
-`linsolve` is documented in its ITensorMPS docstring and implemented in
-ITensorMPS's `src/solvers/linsolve.jl`, `src/solvers/sweep_update.jl` and
-`src/solvers/reducedconstantterm.jl`.  **No part of it is reimplemented in
-`src/trapezoid.jl`.**
-
----
-
-## 8. ITensor calls and their role
-
-| call | role in the algorithm |
-|---|---|
-| `OpSum`, `MPO(os, sites)` | build $\hat H$ (App. B: "OpSum was used to programatically generate all MPOs") |
-| `apply(H, ψ; alg="densitymatrix")` | density-matrix MPO–MPS product, Eq. (9) |
-| `+` with `alg="directsum"` | direct sum of bond spaces, Eq. (11) |
-| `truncate` | compression of the sum |
-| `ITensorMPS.linsolve` | two-site sweep + projected RHS + GMRES (delegated) |
-| `normalize!` | A3 normalization |
-| `maxlinkdim` | diagnostics |
-
-Inside `linsolve`, ITensorMPS uses `ProjMPO`, `ReducedLinearProblem`,
-`ReducedConstantTerm`, `replacebond!`, `orthogonalize!`, `svd` and KrylovKit's
-GMRES.  These are library functions, not reimplemented in `trapezoid.jl`;
-Sec. 5 describes them only to explain the algorithm.
-
----
-
-## 9. Computational cost
-
-Let $\chi$ be the MPS bond dimension, $D$ the MPO bond dimension, $d$ the
-local Hilbert-space dimension, and $m$ the GMRES Krylov dimension.
-
-* Environment update: a single contraction of the MPO and MPS tensors (the
-  usual MPO environment cost, polynomial in $D$, $\chi$ and $d$).
-* One local operator application: the usual two-site DMRG cost,
-  $O(D\chi^3d^2)$ up to constant factors.
-* One local solve: at most $m$ operator applications plus the small dense
-  least-squares problem, so $O(mD\chi^3d^2)$.
-* One sweep: $O(L)$ environment updates and $L-1$ local solves.
-
-Thus one trapezoid step costs $O(L\,m\,D\chi^3d^2)$ for fixed $\chi$, the
-same scaling as a two-site DMRG sweep. The paper's logarithmic time grid then
-gives the $O(\log\tau_{\max})$ total cost at fixed $\chi$ quoted in the
-introduction.
-
----
-
-## 10. Usage
+### 6.3 Minimal call
 
 ```julia
-using ITensors, ITensorMPS, LinearAlgebra
-include("src/trapezoid.jl")
-using .Trapezoid
+using ITensors, ITensorMPS
+include("src/trapezoid.jl"); using .Trapezoid
 
-function heisenberg_mpo(sites)
-    N = length(sites)
-    os = OpSum()
-    for j in 1:(N - 1)
-        os += 0.5, "S+", j, "S-", j + 1
-        os += 0.5, "S-", j, "S+", j + 1
-        os += 1.0, "Sz", j, "Sz", j + 1
-    end
-    return MPO(os, sites)
+sites = siteinds("S=1/2", 10)          # the chain of test/mps_bench/heisenberg_common.jl
+os = OpSum()
+for j in 1:9
+    os += 0.5, "S+", j, "S-", j+1
+    os += 0.5, "S-", j, "S+", j+1
+    os += 1.0, "Sz", j, "Sz", j+1
 end
-
-sites = siteinds("S=1/2", 10)
-H = heisenberg_mpo(sites)
+H = MPO(os, sites)
 ψ = MPS(sites, [isodd(j) ? "Up" : "Dn" for j in 1:10])
 
-# ground-state energy (DMRG, dense ED, or the previous step's energy)
-E0 = -4.258035207283
-
 res = trapezoid_step(H, ψ, 0.1;
-                     shift = E0,          # H -> H - E0
-                     maxdim = 200,
-                     cutoff = 1e-10,      # relative discarded weight
-                     nsweeps = 1,         # one DMRG-style sweep
-                     krylovdim = 10)      # GMRES(10)
+                     shift = -4.258035207283,  # E0 of this chain, see test/mps_bench/README.md
+                     maxdim = 200, cutoff = 1e-10,
+                     nsweeps = 1, krylovdim = 10)
 ψ = res.state
 ```
 
-For a sequence of steps, update the shift (A3) as
+For the Anderson/METTS protocol, update `shift` after each step with the
+energy of the new state and normalise `[PAPER, App. D]`; see Appendix A.
 
-```julia
-let ψ = ψ, E = E0
-    for Δτ in grid
-        res = trapezoid_step(H, ψ, Δτ; shift = E, maxdim = 200, cutoff = 1e-10)
-        ψ = res.state
-        normalize!(ψ)                 # optional, as in the METTS runs
-        E = real(inner(ψ', H, ψ))     # shift for the next step
-    end
-end
-```
+### 6.4 QN-conserving versus dense indices
 
-The verification/benchmark script is
-
-```bash
-julia --project=. test/mps_bench/trapezoid_heisenberg.jl [N] [n] [tau_max] [P]
-```
-
-with defaults `N=10`, `n=4`, `tau_max=10`, `P=4`.
+Both work `[IMPL]`.  The only difference is the addition in A1: for
+QN-conserving MPSs the link indices of $|\psi\rangle$ and $\hat H|\psi\rangle$
+need not have matching directions, so `directsum` is unavailable and the
+density-matrix addition is used instead
+[`src/trapezoid.jl:104-117`](../src/trapezoid.jl#L104-L117).  The solve itself
+is QN-compatible because `linsolve` builds its local right-hand side with
+`dag(prime(b[k], "Link"))`, which flips index arrows; using `conj` instead
+would be correct only for dense indices.  The machinery is documented in
+[`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md).
 
 ---
 
-## 11. Verification results
+## 7. Verification status and caveats
 
-Summary; the canonical small-system tables and commands are in
-[`test/mps_bench/README.md`](../test/mps_bench/README.md#implicit-trapezoid-step-trapezoid_heisenbergjl).
+Statuses are the audit's, not mine: `MATCH` means the claim was checked
+against code or a formula, `UNVERIFIED` means it is asserted without a stored
+run, `NOT MEASURED` means no run exists.
 
-The benchmark checks the implementation against dense diagonalization for a
-Heisenberg chain (open boundary, $J=1$).  The helper functions in
-`test/mps_bench/trapezoid_heisenberg.jl` are
-
-| function | role |
-|---|---|
-| `heisenberg_mpo(sites)` | build $\hat H$ with `OpSum` and `MPO` |
-| `dense_heisenberg(N)` | dense $2^N\times2^N$ matrix (site 1 most significant) |
-| `mps_to_vector(ψ)` | contract the MPS into a dense vector in the same basis |
-| `mps_energy(ψ, H)` | $\langle\psi\vert\hat H\vert\psi\rangle/\langle\psi\vert\psi\rangle$ |
-| `panel_grid(τmax, P, n)` | the paper's panel grid $\{0,\tau_{\max}/2^{P-1},\dots,\tau_{\max}\}$ with $n$ uniform steps per panel |
-| `overlap_error(a, b)` | $\sqrt{1-\lvert\langle a\vert b\rangle\rvert^2}$ for normalized vectors |
-
-`main()` runs four checks: **Test A** (one step versus the dense solution of
-the same linear system), **Test A2** (the same step with QN-conserving site
-indices), **Test B** (full evolution versus $e^{-\tau\hat H}|\psi_0\rangle$),
-and **Test C** (convergence with the number of steps per panel).
-
-### What the checks show
-
-- **One step.**  The linear residual and the state difference to the dense
-  solution are both at the level set by the discarded weight of the MPS
-  compression; a second sweep does not improve them.
-- **QN.**  `conserve_qns=true` reproduces the dense energy at round-off, and a
-  full `N=8` evolution agrees with the dense run.
-- **Evolution.**  The remaining error is the trapezoid time-discretization
-  error; it decreases quadratically with the number of steps per panel.
-
-The measured values, the per-check tolerances and the `n`-convergence table
-are in the canonical table linked above; they are not repeated here.
-
----
-
-## 12. Conventions and caveats
-
-1. **No duplicate solver.**  The two-site DMRG-style sweep, the projected
-   right-hand side and the GMRES local solves are ITensorMPS's `linsolve`.
-   `src/trapezoid.jl` only constructs the trapezoid right-hand side, sets the
-   coefficients `(a0, a1)`, passes the solver options and applies the
-   optional A3 post-processing; it defines no linear solver of its own.
-
-2. **`nsweeps` counts full sweeps.**  `nsweeps=1` is one forward plus one
-   backward pass, as in `ITensorMPS.dmrg`/`linsolve`.  The paper's "one
-   DMRG-style sweep per step" corresponds to this default.
-
-3. **`gmres_maxiter` is the number of Krylov cycles**, following KrylovKit's
-   `maxiter` convention used by ITensorMPS's `linsolve`.  `maxiter=1` is one
-   Krylov subspace of size `krylovdim`; `maxiter=2` adds a literal restart.
-   In the benchmark, increasing it does not change the evolved state at the
-   $10^{-10}$ truncation level.
-
-4. **`cutoff` is a relative discarded weight.**  ITensor's default
-   `use_relative_cutoff=true` discards singular values until
-   $\sum_{\mathrm{discarded}}s_i^2\le\epsilon_{\mathrm{disc}}\sum_i s_i^2$, which is
-   exactly the paper's "discarded weight of $10^{-10}$".
-
-5. **The shift is required for the Heisenberg model.**  The paper assumes a
-   positive semidefinite $\hat H$.  Without `shift=E0`, the linear system is
-   nearly singular for the larger logarithmic-grid steps; the implementation
-   supports any shift through the keyword.
-
-6. **QN support.**  Dense and QN-conserving site indices both work.  For QN,
-   `trapezoid_rhs` uses the density-matrix addition (ITensorMPS's `directsum`
-   does not support QN).  The linear solve is QN-compatible because it is the
-   library's `linsolve`, whose `ReducedConstantTerm` uses the
-   `dag(prime(..., "Link"))` construction described in Sec. 5.4.
-
-7. **The overlap-error metric saturates.**  For two nearly identical
-   normalized states, $\sqrt{1-|\langle a|b\rangle|^2}$ bottoms out at about
-   $1.5\times10^{-8}$ in double precision; an error at that level means
-   "machine precision", not a physical discrepancy.
-
----
-
-## Appendix: relationship to the ITensor/ITensorMPS solvers
-
-The linear algebra of the step is deliberately **not** reimplemented.  The
-review of the libraries gives:
-
-| library function | what it does | used here? |
+| claim | how it was checked | status |
 |---|---|---|
-| `ITensorMPS.linsolve` (exported; extends `KrylovKit.linsolve`) | solves `(a0 + a1 A)x = b` with two-site DMRG sweeps, the RHS projected into the basis of `x`, and KrylovKit GMRES local solves | **yes, directly** |
-| `ITensorMPS.dmrg`, `dmrg_x` | ground-state / eigenproblem solvers | no (different problem) |
-| `ITensorMPS.tdvp` | time-dependent variational principle | no (different algorithm) |
-| `ITensorMPS.applyexp` | exponential of an MPO applied to an MPS | no (different algorithm) |
-| `ITensorMPS.expand` | Krylov expansion for TDVP | no |
-| `ITensorMPS.apply`, `+`, `truncate` | MPO–MPS product, MPS sums, truncation | yes, as library calls |
-| `ITensors.svd`, `orthogonalize!`, `ProjMPO`, `ReducedConstantTerm`, `replacebond!` | tensor/SVD/sweep primitives | only inside `linsolve` |
+| the code solves (3) / Eq. (4) of the paper | `trapezoid_rhs` builds `b=(1+c s)ψ-cHψ`; `linsolve(H,b,copy(b),1-c s,c)` | MATCH |
+| the $n$-steps-per-panel grid of the paper is what the benchmarks use | `panel_grid`, [`heisenberg_common.jl:87-94`](../test/mps_bench/heisenberg_common.jl#L87-L94) | MATCH |
+| one step agrees with the dense solution of the same linear system | Test A | recorded; table is print-only `[F5]` |
+| QN and dense indices agree | Test A2 | **UNVERIFIED** — no stored output `[F5]` |
+| the evolved state converges as $O(n^{-2})$ | Test C | recorded ratios $\approx4$ for $n=4\to8$; print-only `[F5]` |
+| a second sweep changes the result only at the truncation floor | old benchmark note | **UNVERIFIED** — no stored output `[F5]` |
+| an unshifted step diverges | none | **NOT MEASURED** `[F8]` |
+| the solve cost is approximately independent of $\Delta\tau$ | paper, App. B | not measured here |
+| the overlap-error metric saturates near $1.5\times10^{-8}$ | double-precision argument | `[RECON]` |
 
-A search of the installed `ITensors` and `ITensorMPS` sources finds no
-`trapezoid`, `crank_nicolson`, `gmres` or `linsolve_mps` function, so there
-was no existing trapezoid-step routine to reuse; the only overlap found was
-the linear solver, which is now delegated to `linsolve`.
+Caveats that follow from the code rather than from the paper:
 
-The original hand-written solver (custom `gmres_solve`, `linsolve_mps!` and
-the explicit forward/backward sweeps) is preserved as reference code in
-[`../ref/`](../ref/README.md),
-with its formulas, the equivalence evidence and a formula-level comparison
-with the library solver in
-[`custom_linsolver.md`](../ref/docs/custom_linsolver.md) §11.
-
-The QN/symmetry machinery behind the QN-conserving runs is documented
-separately in [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md): index
-arrows, block flux, `dag` vs `conj`, `directsum` limitations, MPS link QN
-sectors and block-sparse truncation.
-
-The exported names of this module are `trapezoid_rhs` and `trapezoid_step`;
-neither shadows an `ITensors`/`ITensorMPS` export.
-
-The test helpers are not library replacements: `mps_to_vector` (there is no
-exported MPS-to-dense-vector conversion), `dense_heisenberg`, `panel_grid`,
-`overlap_error`, and the one-line `mps_energy = inner(ψ', H, ψ) /
-inner(ψ, ψ)` (the MPO expectation value is already a library `inner` call).
-
+1. **`cutoff` is a relative discarded weight.**  ITensor discards singular
+   values until $\sum_{\text{discarded}}s_i^2\le
+   \epsilon_{\mathrm{disc}}\sum_i s_i^2$; this is the paper's "discarded
+   weight" `[PAPER, App. B]`, `[IMPL]`.
+2. **`nsweeps` counts full sweeps.**  `nsweeps=1` is one forward plus one
+   backward pass; the paper's "one DMRG-style sweep per step" is this default
+   `[PAPER, App. B]`, `[IMPL]`.
+3. **`gmres_maxiter` counts Krylov cycles**, following KrylovKit's `maxiter`:
+   `maxiter=1` is one subspace of size `krylovdim`, `maxiter=2` adds a
+   restart.
+4. **The shift is not enforced.**  `shift=0.0` is the default, so a call
+   without `shift` silently solves the unshifted problem.  For a negative
+   definite $\hat H$ that is the case analysed in §1.3.
+5. **The overlap error is not a distance.**  $\sqrt{1-|\langle
+   a|b\rangle|^2}$ saturates at $\sim10^{-8}$ in double precision; a value at
+   that level means "indistinguishable", not "wrong".
+6. **What is *not* covered here.**  The higher-order variant is
+   [`spectral.md`](spectral.md); the explicit comparison arm is
+   [`heun.md`](heun.md); the recorded numbers are in
+   [`test/mps_bench/README.md`](../test/mps_bench/README.md#implicit-trapezoid-step-trapezoid_heisenbergjl)
+   and the Fig. 1 pilot in [`benchmarks.md`](benchmarks.md).
 
 ---
 
-## Higher-order variant
+## Appendix A. What the delegated solver must do
 
-The spectral (Gauss–Legendre collocation) step, which replaces the trapezoid
-rule by a $2p$-order implicit collocation on each panel while reusing the same
-`linsolve` machinery, is documented in
-[`spectral.md`](spectral.md) and implemented in `src/spectral.jl`.
+The linear algebra is not reimplemented: `trapezoid_step` calls
+`ITensorMPS.linsolve` `[IMPL, :188-200]`.  This appendix states the contract
+the solver has to satisfy, in the minimum needed to read the algorithm.  The
+full formulas — mixed-canonical form, environments, projected operator,
+projected right-hand side, GMRES recurrences, SVD split — are in
+[`ref/custom_linsolver.md`](../ref/custom_linsolver.md) §3–§7, which
+also documents the reference implementation that used to live in `src/`.
 
-The explicit comparison arm — Heun's predictor–corrector, two MPO applications
-and no linear solve, but only conditionally stable — is documented in
-[`heun.md`](heun.md) and implemented in `src/heun.jl`.
+**Basis.**  At bond $(j,j+1)$ the iterate is put in mixed-canonical form,
+$x=\sum\Theta^{s_js_{j+1}}_{\alpha\gamma}
+|X_L^\alpha\rangle|s_js_{j+1}\rangle|X_R^\gamma\rangle$, with $|X_L\rangle$
+left-orthonormal, $|X_R\rangle$ right-orthonormal.  The identity term of
+$a_0\hat I+a_1\hat H$ is then *exactly* $a_0\Theta$, so no identity MPO is
+needed.
+
+**Projected operator.**  $\mathcal M^{[j]}(\Theta)$ is the two-site
+contraction of $\Theta$ with the MPO tensors $W^{[j]},W^{[j+1]}$ and the
+environments $L^{[j]},R^{[j+2]}$, and the local operator is
+$a_0\Theta+a_1\mathcal M^{[j]}(\Theta)$.
+
+**Right-hand side.**  $|b\rangle$ must be projected into the *same* basis as
+the current iterate, and re-projected whenever the basis changes during the
+sweep — the basis moves with $x$, the right-hand side does not.  This is the
+one non-obvious requirement, and the reason a generic MPS solver cannot be
+reused unchanged.
+
+**Local solve.**  The local problem is non-symmetric, so the solver is GMRES,
+not CG; `krylovdim` and `gmres_maxiter` control it, and a local Krylov space
+often becomes invariant ("happy breakdown"), in which case the local residual
+drops to machine precision early.
+
+**Truncation.**  Each local solution is SVD-split, the centre moves by one
+site, and the discarded weight is capped by `cutoff`/`maxdim` — the same
+compression as two-site DMRG, which is what makes the sweep affordable.
+
+**One sweep.**  A forward pass followed by a backward pass; `nsweeps` counts
+both.  One sweep is what the paper uses; it does not converge the global
+system to machine precision, only to the truncation floor.
+
+**QN.**  Contracted indices must have opposite arrows, hence the
+`dag(prime(..., "Link"))` construction in `ReducedConstantTerm` — see
+[`ref/custom_linsolver.md`](../ref/custom_linsolver.md) §5.1.
+
+**What is *not* reimplemented.**  `src/trapezoid.jl` defines no solver: it
+builds $|b\rangle$, sets $(a_0,a_1)$, forwards `nsweeps`/`maxdim`/`cutoff` to
+`linsolve` and `krylovdim`/`maxiter`/`tol` to KrylovKit, and applies A3.
+
+---
+
+## Appendix B. Symbol ledger: paper, this note, code
+
+Renames made in this pass, kept here so that a future consistency check
+against the paper or the code does not have to reconstruct them.  Code
+identifiers are unchanged (the repository is not modified in this pass); the
+last column says what to do if they are ever aligned.
+
+| quantity | paper | this note | code | action if renamed |
+|---|---|---|---|---|
+| Hamiltonian | $\hat H$ | $\hat H$ | `H::MPO` | — |
+| shifted operator | $\hat H-E_0\hat I$ | $\hat H_s$ | not constructed; `shift` is a scalar | — |
+| shift | $E_0$ | $s$ | `shift` | keep: it is a keyword, not an energy |
+| spectral width | — | $\Lambda=E_{\max}-E_0$ | — | document only |
+| step / panel width | $\Delta\tau_k$, $h$ | same | `Δτ`, `h` | — |
+| trapezoid coefficient | — | $c=\Delta\tau/2$ | `c` | — |
+| panel endpoints | $a,b$ | $\tau_a,\tau_b$ | local $x\in[-1,1]$ | avoid `a`, `b`: they clash with $a_0,a_1$ |
+| panels, steps per panel | $P$, $n$ | $P$, $n$ | `P`, `n` | — |
+| grid points | $N$ | $N_\tau$ | — | avoid `N`: it is the chain length in the paper |
+| chain length | $L$ | $L$ | `length(H)` | — |
+| amplification | $g$ | $g(z)$ | — | Heun's is $R(z)$ |
+| dimensionless step | $\mu$ | $z=\Delta\tau\lambda$; $\mu=\lambda h$ in (4)–(6) | — | the paper uses $\mu$ in both roles |
+| Krylov dimension | — | $m_K$ | `krylovdim` | avoid `m` |
+| Legendre order | $m$ | $\mu$ | `m` (`spectral.jl`) | rename to `mu`, or annotate `spectral.jl:1` |
+| Legendre coefficients | — | $c_\mu$ | `c` / `|c_m⟩` | rename to `c_mu` |
+| Gauss stages | $p$ | $p$ | `p` | keep, but never beside $P$ |
+| nodes and weights | $x_i,w_i$ | same | `rule.x`, `rule.w` | — |
+| matrices | — | $V_{i\mu}$, $S_{i\mu}$, $Q$ | `rule.V`, `rule.S` (no `Q`) | `Q` is documentation only |
+| discarded weight | — | $\epsilon_{\mathrm{disc}}$ | `cutoff` | avoid `c` |
+
+The two conventions worth enforcing in review: $c$ alone always means
+$\Delta\tau/2$, and $p$/$P$ never share a formula.

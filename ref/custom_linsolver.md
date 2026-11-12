@@ -278,7 +278,7 @@ this reference version.
 
 ## 9. Numerical checks
 
-`test_linsolver.jl` (run from this folder) compares with the library solver
+`test_custom_linsolver.jl` (run from this folder) compares with the library solver
 and with dense solutions for $N\le10$.  With the paper's settings
 (`maxdim = 64`, `cutoff = 1e-10`, one sweep, Krylov dimension 10):
 
@@ -317,7 +317,7 @@ Before the 2026-10-20 review, `src/trapezoid.jl` contained `gmres_solve`,
 helpers — a copy of the library solver.  After the review it contains only
 `trapezoid_rhs` (A1), the `ITensorMPS.linsolve` call (A2) and optional
 normalization (A3).  The removed code is preserved in
-[`../custom_linsolver.jl`](../custom_linsolver.jl).
+[`custom_linsolver.jl`](custom_linsolver.jl).
 
 The two implementations solve the same problem,
 $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$, and differ only in where each

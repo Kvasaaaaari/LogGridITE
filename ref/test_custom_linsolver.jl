@@ -17,9 +17,9 @@
 #   5. GMRES unit check                        : gmres_solve on a dense system
 #
 # Usage:
-#   cd ref && julia --project=.. test_linsolver.jl
+#   cd ref && julia --project=.. test_custom_linsolver.jl
 #
-# (run from this folder: julia --project=.. test_linsolver.jl)
+# (run from this folder: julia --project=.. test_custom_linsolver.jl)
 
 using ITensors, ITensorMPS
 using LinearAlgebra

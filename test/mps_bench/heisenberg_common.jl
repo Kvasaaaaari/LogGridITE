@@ -7,6 +7,7 @@
 
 using ITensors, ITensorMPS
 using LinearAlgebra
+using Printf: @printf
 
 function heisenberg_mpo(sites)
     N = length(sites)
@@ -17,6 +18,29 @@ function heisenberg_mpo(sites)
         os += 1.0, "Sz", j, "Sz", j + 1
     end
     return MPO(os, sites)
+end
+
+neel_mps(sites) = MPS(sites, [isodd(j) ? "Up" : "Dn" for j in 1:length(sites)])
+
+# Exact maximum eigenvalue E_max = (N - 1) / 4 of the 1D spin-1/2
+# antiferromagnetic Heisenberg chain (J = 1, OBC), attained on the
+# ferromagnetic multiplet |↑↑...↑⟩.  Combined with the DMRG ground-state energy
+# E0, this gives the exact spectral width Λ = E_max - E0 and the explicit
+# Heun / forward-Euler stability threshold Δτ_crit = 2 / Λ at any chain length N.
+heisenberg_emax(N::Int) = 0.25 * (N - 1)
+
+# Ground-state energy E0 and MPS ψ_gs via ITensorMPS.dmrg (O(N χ^3 d^2)),
+# scaling to N = 100+ without any 2^N Hilbert-space construction.
+function dmrg_ground_state(
+        H::MPO, ψ0::MPS;
+        nsweeps::Int = 10,
+        maxdim = [20, 60, 120, 200, 300],
+        cutoff::Real = 1e-12,
+        noise = [1e-6, 1e-7, 1e-8, 0.0],
+        outputlevel::Int = 0
+    )
+    E0, ψ_gs = dmrg(H, ψ0; nsweeps, maxdim, cutoff, noise, outputlevel)
+    return E0, ψ_gs
 end
 
 # Dense Heisenberg Hamiltonian; site 1 is the most significant tensor factor
@@ -69,8 +93,35 @@ function panel_grid(τmax::Real, P::Int, n::Int)
     return dτ
 end
 
-# overlap error sqrt(1 - |<a|b>|^2) for normalized vectors
+# overlap error sqrt(1 - |<a|b>|^2) for normalized vectors (small-N dense checks)
 function overlap_error(a::AbstractVector, b::AbstractVector)
     ov = abs(dot(a, b)) / (norm(a) * norm(b))
     return sqrt(max(0.0, 1 - ov^2))
+end
+
+# MPS-native overlap error in O(N χ^3 d) without forming 2^N state vectors.
+# `metric = :fidelity_sq` computes sqrt(1 - |<a|b>|^2);
+# `metric = :paper` computes sqrt(1 - |<a|b>|) as written in the Fig. 1 caption
+# of Zima et al. (arXiv:2606.02930).
+function overlap_error(a::MPS, b::MPS; metric::Symbol = :fidelity_sq)
+    na = norm(a)
+    nb = norm(b)
+    (isfinite(na) && isfinite(nb) && na > 0 && nb > 0) || return NaN
+    ov = clamp(abs(inner(a, b)) / (na * nb), 0.0, 1.0)
+    if metric === :fidelity_sq
+        return sqrt(max(0.0, 1.0 - ov^2))
+    elseif metric === :paper
+        return sqrt(max(0.0, 1.0 - ov))
+    else
+        throw(ArgumentError("unknown overlap metric = $metric (use :fidelity_sq or :paper)"))
+    end
+end
+
+function write_compare_csv(path::AbstractString, rows)
+    open(path, "w") do io
+        println(io, "tau,time,chi,E,err")
+        for (τ, t, χ, E, err) in rows
+            @printf(io, "%.10e,%.6e,%d,%.12f,%.6e\n", τ, t, χ, E, err)
+        end
+    end
 end

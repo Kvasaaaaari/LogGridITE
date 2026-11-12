@@ -1,390 +1,408 @@
 # The spectral (Gauss–Legendre collocation) step
 
-This document explains `src/spectral.jl`, the higher-order spectral variant
-of the implicit trapezoid step of
+`spectral_step` advances an MPS over one panel of width $h$ by a $p$-stage
+Gauss–Legendre collocation scheme for imaginary-time evolution, the
+higher-order variant outlined in the Method section of J. P. Zima,
+E. M. Stoudenmire, S. R. White, O. Parcollet, and J. Kaye, *Fast Tensor Network
+Imaginary Time Evolution by Implicit Stepping on Logarithmic Grids*,
+arXiv:2606.02930.  This note is the formula-level reference for
+[`src/spectral.jl`](../src/spectral.jl): problem and conventions (§1),
+collocation on a panel (§2), linear systems and the Gauss–Legendre Runge–Kutta
+identification (§3), stability, accuracy, and limitations (§4), MPS algorithm
+and Option 1 vs Option 2 (§5), implementation map (§6), verification status and
+caveats (§7), and the incremental symbol ledger (Appendix A).
 
-> J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, J. Kaye,
-> *Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on
-> Logarithmic Grids*, arXiv:2606.02930.
-
-The paper describes the method in one paragraph: replace the trapezoid rule
-by an **implicit, A-stable, spectrally accurate Gauss–Legendre collocation**
-scheme, expand the solution in Legendre polynomials on each panel, enforce the
-integral equation at the Gauss nodes, and solve **a single linear system for
-the Legendre coefficients per panel**.  The paper defers the details to a
-forthcoming publication; the reconstruction below is our derivation, verified
-against dense solutions and exact imaginary-time evolution.
-
----
-
-## 1. What is from the paper and what is reconstructed
-
-| item | source |
-|---|---|
-| Gauss–Legendre collocation, A-stable, spectral accuracy | paper |
-| Legendre expansion per panel, enforce Eq. (3) at the nodes | paper |
-| single linear system for the Legendre coefficients per panel | paper |
-| the coefficient matrix `V`, `S`, the stage MPO, the extraction | reconstruction (this document) |
-| order `p`, panel count for Fig. 1, compression details, shift/normalization | not stated in the paper |
+**Source tags** (same as [`trapezoid.md`](trapezoid.md)):
+`[PAPER]` stated in arXiv:2606.02930 · `[RECON]` our algebraic derivation or
+design choice · `[IMPL]` current repository behaviour (`file:line`) ·
+`[UNVERIFIED]` asserted without a stored output · `[F#]` finding in
+[`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md).
 
 ---
 
-## 2. Derivation
+## 1. The problem, the paper's statement, and conventions
 
-Imaginary-time evolution is
+### 1.1 Why a higher-order panel step
+
+The base trapezoid rule ([`trapezoid.md`](trapezoid.md)) is second-order and subdivides each logarithmic panel $[\tau_a,\tau_b]$ of width $h=\tau_b-\tau_a$ into $n$ uniform substeps $\Delta\tau=h/n$, costing $n$ linear solves per panel for an $O(n^{-2})$ error `[PAPER]`.  Replacing those $n$ substeps by $p$ coupled Gauss–Legendre stages on the undivided panel trades the same scale of linear-solve work ($p$ stages vs $n$ substeps) for classical order $2p$ and spectral accuracy in $p$ `[PAPER]`, `[RECON]`.
+
+### 1.2 What is in the paper versus what is reconstructed
+
+The paper describes the spectral variant in a single paragraph and defers tensor-network details to a forthcoming work `[PAPER, Method section]`:
+
+> "we also explore a scheme which replaces the trapezoid approximation with an
+> implicit, A-stable, and spectrally accurate Gauss–Legendre collocation
+> approach.  The solution is approximated in time by a Legendre polynomial
+> expansion … and the coefficients of the expansion are obtained by enforcing
+> the integral equation (3) … at the Gauss–Legendre nodes.  This leads to a
+> single linear system for the Legendre coefficients on each panel."
+
+Every explicit matrix and tensor construction in [`src/spectral.jl`](../src/spectral.jl) is therefore our reconstruction:
+
+| item                                                                                            | source                                                            |                  |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------- |
+| Gauss–Legendre collocation on a panel, A-stable, spectrally accurate                            | `[PAPER, Method]`                                                 |                  |
+| Legendre expansion on each panel; enforce the integral equation at the $p$ Gauss nodes          | `[PAPER, Method]`                                                 |                  |
+| a single linear system for the Legendre coefficients per panel                                  | `[PAPER, Method]`                                                 |                  |
+| explicit matrices $V,S$, shifted blocks $A,B$, nodal matrix $Q=SV^{-1}$                         | `[RECON]` (§2–§3)                                                 |                  |
+| identification $Q=2A_{\mathrm{RK}}$ with $p$-stage Gauss–Legendre IRK, order $2p$, $(p,p)$ Padé | `[RECON]` (§3.4, §4.1)                                            |                  |
+| endpoint update from $                                                                          | $\lvert c_0\rangle$ alone and its equivalence to Gauss quadrature | `[RECON]` (§3.5) |
+| $L+1$-site stage MPS + `combined_mpo` solved via `ITensorMPS.linsolve` (Option 1 vs Option 2)   | `[RECON]`, `[IMPL]` (§5)                                          |                  |
+| stage order $p$, panel count $P$ for Fig. 1, compression details, per-panel shift/normalisation | not stated in the paper (§7)                                      |                  |
+
+### 1.3 Notation
+
+Conventions follow [`trapezoid.md`](trapezoid.md) §1.4; symbols specific to this note are:
+
+| symbol                                        | meaning                                                                                                       | code                             |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| $[\tau_a,\tau_b]$, $h=\tau_b-\tau_a$          | panel endpoints and **panel width** (not substep $\Delta\tau$)                                                | `h`                              |
+| $p$                                           | number of Gauss–Legendre stages / Legendre modes per panel                                                    | `p`                              |
+| $\mu\in\{0,\dots,p-1\}$                       | Legendre degree ($0$-based in formulas; $1$-based `m = 1:p` in code)                                          | `m`                              |
+| $i,j\in\{1,\dots,p\}$                         | Gauss–Legendre node indices                                                                                   | `i`, `j`                         |
+| $x_i,w_i$                                     | Gauss–Legendre nodes and weights on $[-1,1]$                                                                  | `rule.x`, `rule.w`               |
+| $s_i=\tau_a+\tfrac h2(x_i+1)$                 | physical collocation nodes on $[\tau_a,\tau_b]$                                                               | —                                |
+| $P_\mu(x)$, $\ell_j(x)$                       | degree-$\mu$ Legendre polynomial; $j$-th Lagrange basis polynomial                                            | `_legendre_all`                  |
+| $\lvert c_\mu\rangle$, $\lvert \psi_i\rangle$ | Legendre coefficient MPSs and nodal MPSs $\lvert \psi(s_i)\rangle$                                            | `c0` for $\mu=0$                 |
+| $V,S,\tilde S,Q$                              | $p\times p$ Legendre Vandermonde, integral, mode-basis ($\tilde S = V^{-1}S$), and nodal ($SV^{-1}$) matrices | `rule.V`, `rule.S`, `rule.S_leg` |
+| $A,B$                                         | preconditioned shifted stage matrices $I_p-\tfrac h2 s\tilde S$ and $\tfrac h2 \tilde S$                      | `A`, `B`                         |
+
+---
+
+## 2. Collocation on a panel
+
+On a single panel $[\tau_a,\tau_b]$ of width $h=\tau_b-\tau_a$, the shifted imaginary-time Schrödinger equation is `[PAPER, Eq. (2)]`, `[RECON]`
 
 $$
-\frac{d}{d\tau}|\psi(\tau)\rangle=-\hat H_s|\psi(\tau)\rangle,
-\qquad \hat H_s=\hat H-s\hat I .
+\frac{d}{d\tau}|\psi(\tau)\rangle = -\hat H_s|\psi(\tau)\rangle,
+\qquad
+\hat H_s = \hat H - s\hat I .
 \tag{1}
 $$
 
-On a panel $[a,b]$, $h=b-a$, use the variable $x=2(\tau-a)/h-1\in[-1,1]$
-and the Legendre expansion
+> **Warning ($h$ vs $\Delta\tau$).**  Throughout this note $h$ is the full **panel width**, whereas [`trapezoid.md`](trapezoid.md) uses $\Delta\tau=h/n$ for a substep.  When `spectral_step(H, ψ, h; ...)` is called on a panel, its third argument is the entire panel width $h$ `[IMPL]`.
+
+Map $[\tau_a,\tau_b]$ affinely to $[-1,1]$ via $x = 2(\tau-\tau_a)/h - 1 \in [-1,1]$, with inverse $\tau(x) = \tau_a + \tfrac h2(x+1)$ and $d\tau = \tfrac h2\,dx$, and expand the state on the panel in the first $p$ Legendre polynomials `[PAPER, Method]`, `[RECON]`:
 
 $$
-|\psi(\tau)\rangle\simeq\sum_{m=0}^{p-1}P_m(x)\,|c_m\rangle .
+|\psi(\tau(x))\rangle \simeq \sum_{\mu=0}^{p-1} P_\mu(x)\,|c_\mu\rangle .
 \tag{2}
 $$
 
-The integral form of Eq. (1) is
+Integrating (1) from $\tau_a$ to $\tau$ gives the Volterra integral equation `[PAPER, Eq. (3)]`
 
 $$
-|\psi(\tau)\rangle=|\psi(a)\rangle-\int_a^\tau \hat H_s|\psi(\tau')\rangle\,d\tau' .
+|\psi(\tau)\rangle
+= |\psi_a\rangle - \int_{\tau_a}^{\tau} \hat H_s|\psi(\tau')\rangle\,d\tau',
+\qquad |\psi_a\rangle = |\psi(\tau_a)\rangle .
 \tag{3}
 $$
 
-At the Gauss–Legendre nodes $x_i$ (with $s_i=a+\tfrac h2(x_i+1)$), Eq. (2)
-gives $\psi(s_i)=\sum_m V_{im}c_m$ with
+Let $\{x_i,w_i\}_{i=1}^p$ be the $p$-point Gauss–Legendre quadrature nodes and weights on $[-1,1]$ (the roots of $P_p(x)$).  In [`src/spectral.jl:112-120`](../src/spectral.jl#L112-L120) they are computed by the Golub–Welsch algorithm: the eigenvalues and doubled squared first-row eigenvector components of the symmetric tridiagonal Jacobi matrix with zero diagonal and off-diagonal $\beta_k = k/\sqrt{4k^2-1}$ ($k=1,\dots,p-1$) `[IMPL]`.  Enforcing (3) at the $p$ mapped nodes $s_i = \tau_a + \tfrac h2(x_i+1)$ gives $p$ state equations for the $p$ unknown coefficient states $|c_0\rangle,\dots,|c_{p-1}\rangle$, closing a square $p\times p$ block system `[PAPER, Method]`, `[RECON]`.
+
+---
+
+## 3. Linear systems and the Gauss–Legendre RK identification
+
+### 3.1 The Legendre matrices $V$ and $S$
+
+Evaluating (2) and its integral at the nodes $x_i$ introduces two dimensionless $p\times p$ matrices ($i\in\{1,\dots,p\}$, $\mu\in\{0,\dots,p-1\}$) `[RECON]`, `[IMPL]` [`src/spectral.jl:150-164`](../src/spectral.jl#L150-L164):
 
 $$
-V_{im}=P_m(x_i),
+V_{i\mu} = P_\mu(x_i),
+\qquad
+S_{i\mu} = \int_{-1}^{x_i} P_\mu(x)\,dx
+= \begin{cases}
+x_i + 1, & \mu = 0, \\[4pt]
+\dfrac{P_{\mu+1}(x_i) - P_{\mu-1}(x_i)}{2\mu+1}, & \mu \ge 1 .
+\end{cases}
 \tag{4}
 $$
 
-and the integral becomes
+The closed form for $S_{i\mu}$ ($\mu\ge 1$) follows from $(2\mu+1)P_\mu(x) = \frac{d}{dx}[P_{\mu+1}(x)-P_{\mu-1}(x)]$ together with $P_{\mu+1}(-1) = (-1)^{\mu+1} = P_{\mu-1}(-1)$, which cancels the lower endpoint $x=-1$ identically.  Thus `spectral_rule(p)` evaluates $P_0,\dots,P_p$ at the nodes by three-term recurrence (one degree above $p-1$) and assembles $V$ and $S$ purely algebraically without numerical quadrature `[IMPL]`.
+
+### 3.2 Coefficient and shifted-coefficient forms
+
+With $|\psi(s_i)\rangle = \sum_{\mu=0}^{p-1} V_{i\mu}|c_\mu\rangle$ and $\int_{\tau_a}^{s_i}\hat H_s|\psi(\tau')\rangle\,d\tau' = \tfrac h2\sum_{\mu=0}^{p-1} S_{i\mu}\hat H_s|c_\mu\rangle$, enforcing (3) at $s_1,\dots,s_p$ yields the **coefficient form** `[RECON]`:
 
 $$
-\int_a^{s_i}\hat H_s|\psi\rangle\,d\tau'
-=\frac h2\sum_{m=0}^{p-1}S_{im}\,\hat H_s|c_m\rangle,
-\qquad
-S_{im}=\int_{-1}^{x_i}P_m(x)\,dx .
+\boxed{
+\left(V\otimes\hat I + \frac{h}{2}\,S\otimes\hat H_s\right)\mathbf c
+= \mathbf 1\otimes|\psi_a\rangle
+}
 \tag{5}
 $$
 
-Enforcing Eq. (3) at every node gives the single $p\times p$ block system
+where $\mathbf c = (|c_0\rangle,\dots,|c_{p-1}\rangle)^T$ and $\mathbf 1 = (1,\dots,1)^T \in \mathbb R^p$.  Left-multiplying (5) by $V^{-1}\otimes\hat I$ places both the ket and bra stage indices in the Legendre polynomial mode basis (`S_leg = V \ S`, $V^{-1}\mathbf 1 = \mathbf e_1 = (1,0,\dots,0)^T$), yielding the **Legendre-basis preconditioned coefficient form** assembled by the code `[RECON]`, `[IMPL]` [`src/spectral.jl:335-344`](../src/spectral.jl#L335-L344):
 
 $$
-\boxed{
-\left(V\otimes\hat I+\frac h2\,S\otimes\hat H_s\right)\mathbf c
-=\mathbf 1\otimes|\psi_a\rangle
-}
+\left(A\otimes\hat I + B\otimes\hat H\right)\mathbf c
+= \mathbf e_1\otimes|\psi_a\rangle,
+\qquad
+A = I_p - \frac{h}{2}s\,\tilde S,
+\qquad
+B = \frac{h}{2}\,\tilde S,
+\qquad
+\tilde S = V^{-1} S .
 \tag{6}
 $$
 
-or, with $\hat H_s=\hat H-s\hat I$,
+### 3.3 Nodal form
+
+Because the Gauss nodes $x_i$ are distinct, the Vandermonde matrix $V$ is invertible.  Writing $\boldsymbol\psi = (V\otimes\hat I)\mathbf c$ for the nodal states $|\psi_i\rangle = |\psi(s_i)\rangle$, $\mathbf c = (V^{-1}\otimes\hat I)\boldsymbol\psi$ transforms (5) into the **nodal form** `[RECON]`:
 
 $$
-\left[\left(V-\frac h2sS\right)\otimes\hat I+\frac h2S\otimes\hat H\right]\mathbf c
-=\mathbf 1\otimes|\psi_a\rangle,
+\left(I_p\otimes\hat I + \frac{h}{2}\,Q\otimes\hat H_s\right)\boldsymbol\psi
+= \mathbf 1\otimes|\psi_a\rangle,
 \qquad
-\mathbf c=(|c_0\rangle,\dots,|c_{p-1}\rangle).
+Q = S V^{-1} .
 \tag{7}
 $$
 
-This is the coefficient form.  The nodal form with
-$Q=SV^{-1}$,
+The production code **never forms $Q$ or solves (7)**; it solves the coefficient system (6) directly `[IMPL]`.  The nodal matrix $Q$ is introduced here because it identifies the scheme with a classical Runge–Kutta method (§3.4) and explains why the decoupled nodal alternative fails (§5.3).
+
+### 3.4 Identification with $p$-stage Gauss–Legendre Runge–Kutta `[RECON]`
+
+Let $\{\ell_j(x)\}_{j=1}^p$ be the degree-$(p-1)$ Lagrange interpolating polynomials at the Gauss nodes, $\ell_j(x_i) = \delta_{ij}$.  Since $\sum_{\mu=0}^{p-1} P_\mu(x_i)(V^{-1})_{\mu j} = (VV^{-1})_{ij} = \delta_{ij}$ and the sum has degree at most $p-1$, interpolation uniqueness on $p$ points gives $\ell_j(x) = \sum_{\mu=0}^{p-1} P_\mu(x)\,(V^{-1})_{\mu j}$.  Integrating from $-1$ to $x_i$ and comparing with $S_{i\mu}$ in (4) yields every entry of $Q = SV^{-1}$ in closed form `[RECON]`:
 
 $$
-\left(\hat I+\frac h2Q\hat H_s\right)\boldsymbol\psi
-=\mathbf 1\,|\psi_a\rangle,
+Q_{ij}
+= \sum_{\mu=0}^{p-1} S_{i\mu}(V^{-1})_{\mu j}
+= \int_{-1}^{x_i} \ell_j(x)\,dx
+= 2\,a_{ij}^{\mathrm{RK}},
 \qquad
-\psi_i=\sum_m V_{im}c_m,
+Q = 2\,A_{\mathrm{Gauss\ RK}} ,
 \tag{8}
 $$
 
-is equivalent and is the starting point of the diagonalized variant in
-Sec. 4.
+where $a_{ij}^{\mathrm{RK}} = \tfrac12\int_{-1}^{x_i}\ell_j(x)\,dx$ is the Butcher matrix of the classical $p$-stage Gauss–Legendre implicit Runge–Kutta (collocation) method on $[0,1]$ (the factor of $2$ reflects the length of $[-1,1]$).  Substituting $\frac h2 Q = h A_{\mathrm{Gauss\ RK}}$ into (7) shows that **the nodal system (7) is identical to the stage equation of the $p$-stage Gauss–Legendre IRK method**, and the coefficient system (5) is the same method written in the orthogonal Legendre basis $\{P_\mu\}$ instead of the Lagrange basis $\{\ell_j\}$ `[RECON]`.  (Checked numerically in double precision for $p=1,2,3,4,6$: $\max_{i,j}|Q_{ij}-2a_{ij}^{\mathrm{RK}}|\le 2.3\times 10^{-15}$.)
 
-### 2.1 Panel endpoint
+### 3.5 Panel endpoint: why slicing $\mu=0$ equals the Gauss quadrature update `[RECON]`
 
-Since $\int_{-1}^{1}P_m(x)\,dx=2\delta_{m0}$, the $m=0$ coefficient is
+Integrating $\ell_j(x) = \sum_{\mu=0}^{p-1} P_\mu(x)(V^{-1})_{\mu j}$ over $[-1,1]$ and using Legendre orthogonality $\int_{-1}^1 P_\mu(x)\,dx = 2\delta_{\mu 0}$ together with the exactness of $p$-point Gauss quadrature on degree $p-1 \le 2p-1$ gives the row-$0$ identity `[RECON]`:
 
 $$
-|c_0\rangle=\frac12\sum_i w_i\,|\psi(s_i)\rangle ,
+2(V^{-1})_{0j}
+= \int_{-1}^{1} \ell_j(x)\,dx
+= w_j
+\quad\Longrightarrow\quad
+(V^{-1})_{0j} = \frac{w_j}{2}
+\ (= b_j^{\mathrm{RK}}),
+\qquad
+|c_0\rangle = \sum_{j=1}^p (V^{-1})_{0j}|\psi_j\rangle
+= \frac{1}{2}\sum_{j=1}^p w_j\,|\psi(s_j)\rangle .
 \tag{9}
 $$
 
-and Eq. (3) at $\tau=b$ gives
+At the right endpoint $\tau = \tau_b$ ($x=+1$), $\int_{\tau_a}^{\tau_b}\hat H_s|\psi(\tau')\rangle\,d\tau' = \tfrac h2\sum_{\mu=0}^{p-1}(\int_{-1}^1 P_\mu)\,\hat H_s|c_\mu\rangle = h\hat H_s|c_0\rangle$, because all higher Legendre modes $\mu\ge 1$ integrate to zero on $[-1,1]$.  Equation (3) at $\tau=\tau_b$ therefore collapses to a single-mode update `[RECON]`, `[IMPL]` [`src/spectral.jl:385-391`](../src/spectral.jl#L385-L391):
 
 $$
 \boxed{
-|\psi_b\rangle=|\psi_a\rangle-h\,\hat H_s|c_0\rangle
-=|\psi_a\rangle+h s|c_0\rangle-h\hat H|c_0\rangle .
+|\psi_b\rangle
+= |\psi_a\rangle - h\,\hat H_s|c_0\rangle
+= |\psi_a\rangle + h s\,|c_0\rangle - h\,\hat H|c_0\rangle .
 }
 \tag{10}
 $$
 
-This is the standard Gauss update of order $2p$.
+Equations (9) and (10) express two equivalent views of the endpoint update:
+- **Quadrature view (nodal):** substituting (9) into (10) gives $|\psi_b\rangle = |\psi_a\rangle - h\sum_{j=1}^p b_j^{\mathrm{RK}}\hat H_s|\psi(s_j)\rangle$ with $b_j^{\mathrm{RK}} = w_j/2$, the standard Gauss–Legendre RK completion.
+- **Coefficient view (code):** because the linear solve already returns $\mathbf c$, **no weighted sum over nodes is performed**; the code slices the $\mu=0$ component (`m = 1` in 1-based indexing) from the solved stage MPS and applies (10) `[IMPL]`.
 
-### 2.2 Sanity check: $p=1$
+### 3.6 Sanity check: $p=1$ reduces to the implicit trapezoid step
 
-For $p=1$, $x_1=0$, $w_1=2$, $V=S=1$.  Eq. (7) is
+For $p=1$, $x_1=0$, $w_1=2$, $P_0(x)=1 \Rightarrow V=[1]$, $S=[x_1+1]=[1]$, and $Q=SV^{-1}=[1]$ `[RECON]`.  Equation (5) reduces to
 
 $$
-\left(\hat I+\frac h2\hat H_s\right)|c_0\rangle=|\psi_a\rangle,
+\left(\hat I + \frac{h}{2}\hat H_s\right)|c_0\rangle = |\psi_a\rangle ,
 \tag{11}
 $$
 
-and Eq. (10) gives $|\psi_b\rangle=2|c_0\rangle-|\psi_a\rangle$.  Substituting
-Eq. (11) reproduces the trapezoid/implicit-midpoint update
+and substituting $\tfrac h2\hat H_s|c_0\rangle = |\psi_a\rangle - |c_0\rangle$ into (10) gives $|\psi_b\rangle = 2|c_0\rangle - |\psi_a\rangle$.  Applying $(\hat I + \tfrac h2\hat H_s)$ to both sides and using (11) reproduces the implicit midpoint / trapezoid rule of [`trapezoid.md`](trapezoid.md) Eq. (3) with step $\Delta\tau = h$:
 
 $$
-\left(\hat I+\frac h2\hat H_s\right)|\psi_b\rangle
-=\left(\hat I-\frac h2\hat H_s\right)|\psi_a\rangle .
+\left(\hat I + \frac{h}{2}\hat H_s\right)|\psi_b\rangle
+= \left(2 - \Big(\hat I + \frac{h}{2}\hat H_s\Big)\right)|\psi_a\rangle
+= \left(\hat I - \frac{h}{2}\hat H_s\right)|\psi_a\rangle .
 \tag{12}
 $$
 
-The implementation checks this numerically against `trapezoid_step`
-(Test A of the benchmark, at a $10^{-12}$ tolerance with `cutoff=0`);
-the base method is derived in [`trapezoid.md`](trapezoid.md) §1.
+Test A in [`test/mps_bench/spectral_heisenberg.jl:114-129`](../test/mps_bench/spectral_heisenberg.jl#L114-L129) verifies this identity numerically against `trapezoid_step` at $1.0\times 10^{-12}$ with `cutoff = 0.0` `[IMPL]`, `[F11]`.
 
 ---
 
-## 3. Implementation: stage site and combined MPO (Option 1)
+## 4. Stability, accuracy budget, and limitations
 
-The coefficient vector $\mathbf c$ is represented as an MPS on $L+1$ sites:
+### 4.1 Padé stability function and A-stability
 
-$$
-|\Psi\rangle=\sum_{m=0}^{p-1}|m\rangle\otimes|c_m\rangle ,
-\tag{13}
-$$
-
-where the first (stage) site has dimension $p$ and the remaining $L$ sites
-are the physical chain.  The operator of Eq. (7) is the MPO
+By the RK identification (8)–(10), the scalar amplification factor for an eigenmode of $\hat H_s$ with eigenvalue $\lambda = E - E_0 \ge 0$ over a panel of dimensionless width $z = h\lambda \ge 0$ (matching [`trapezoid.md`](trapezoid.md) §4.1, where $y'=-\lambda y$ mirrors the textbook $y'=\lambda y$ sign by $z \leftrightarrow -z$) is the classical $(p,p)$ diagonal Padé approximant to $e^{-z}$ `[RECON]`:
 
 $$
-\hat{\mathcal M}
-=\underbrace{\left(V-\frac h2sS\right)}_{A}\otimes\hat I
-+\underbrace{\frac h2S}_{B}\otimes\hat H .
-\tag{14}
+R_p(z) = 1 - z\,\mathbf b^T\left(I_p + \tfrac{z}{2}Q\right)^{-1}\mathbf 1
+= \frac{N_p(-z)}{N_p(z)},
+\qquad
+N_p(z) = \sum_{k=0}^p \frac{p!\,(2p-k)!}{(2p)!\,k!\,(p-k)!}\,z^k .
 $$
 
-Its MPO tensors are built explicitly in `combined_mpo`:
+Because $N_p(z)$ has strictly positive coefficients, it has no zeros in $\operatorname{Re} z \ge 0$, and $|N_p(-iy)| = |N_p(iy)|$ implies $|R_p(z)| \le 1$ for all $\operatorname{Re} z \ge 0$: the scheme is **A-stable** for every $p\ge 1$ `[PAPER]`, `[RECON]`.  As in [`trapezoid.md`](trapezoid.md) §1.3, the shift $s \approx E_0$ keeps $z = h(E-s) \ge 0$ away from the poles of $R_p(z)$ in $\operatorname{Re} z < 0$.  Since $\lim_{z\to+\infty} R_p(z) = (-1)^p$, Gauss–Legendre collocation is A-stable but **not L-stable**: asymptotic modes ($\lambda h \gg 1$) flip sign with unit modulus on a single panel, though on a logarithmic grid the narrower early panels ($\lambda h_k \sim O(1)$) already damp them exponentially `[RECON]`.
 
-- stage site: indices $(t',t,b_0)$; the bond $b_0$ has **two channels**,
-  channel 1 carrying $A$ (identity string) and channel 2 carrying $B$
-  (start of the $\hat H$ string);
-- first physical site: indices $(b_0,b_1,s_1',s_1)$; channel 1 continues as
-  the identity, channel 2 starts $\hat H$ and emits $H^{[1]}$;
-- bulk sites: $(b_{j-1},b_j,s_j',s_j)$; identity channel maps to itself,
-  $\hat H$ channel uses $H^{[j]}$;
-- last physical site: both channels close.
+### 4.2 Accuracy budget: order $2p$, spectral convergence, and the truncation floor
 
-The bond after the stage is 2; after the first physical site it is
-$D+1$, where $D=\max\operatorname{linkdim}(\hat H)$.  Thus the combined MPO
-has bond dimension at most $D+1$, as expected for a sum of an identity and an
-$\hat H$ term.
+Two error scales govern one panel `[PAPER]`, `[RECON]`:
 
-The right-hand side is the product state
+1. **Time-discretisation error.**  By the Butcher–Kuntzmann theorem for $p$-stage Gauss–Legendre collocation, $R_p(z) - e^{-z} = O(z^{2p+1})$, giving local error $O(h^{2p+1})$ and global **order $2p$** at fixed $p$.  At fixed $h$, because $e^{-\tau\hat H_s}$ is entire in $\tau$, increasing $p$ yields geometric ("spectral") convergence `[PAPER, Method]`, `[RECON]`.
+2. **MPS compression floor.**  Every `linsolve` sweep and the endpoint operations in (10) truncate singular values at relative discarded weight `cutoff` ($\epsilon_{\mathrm{disc}}$).  At the paper's setting `cutoff = 1e-10`, the state error per panel is floored near $\sqrt{\epsilon_{\mathrm{disc}}} \sim 10^{-5}$ `[IMPL]`.
 
-$$
-|\Psi_0\rangle=\Big(\sum_{m=0}^{p-1}|m\rangle\Big)\otimes|\psi_a\rangle ,
-\tag{15}
-$$
+At `cutoff = 1e-10` this floor masks the difference between $p=4$ and $p=6$ (both saturate near overlap error $\sim 5\times 10^{-4}$ at $\tau=10$, $N=10$).  Tightening to `cutoff = 1e-14` (`maxdim = 400`) exposes the high-order convergence ($1.04\times 10^{-5}$ at $p=4$ vs $2.67\times 10^{-6}$ at $p=6$) `[IMPL]` (see [`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl)).
 
-and the system
+### 4.3 Conditioning and Legendre-basis preconditioning as $p$ grows
 
-$$
-\hat{\mathcal M}|\Psi\rangle=|\Psi_0\rangle
-\tag{16}
-$$
+The Legendre Vandermonde matrix $V$ is well conditioned ($\operatorname{cond}_2(V) \le 5.3$ for $p\le 10$), and the dense coefficient operator has a modest condition number ($\approx 55$ at $p=8$, $h=5$) `[RECON]`.  In the unpreconditioned mixed-basis form $(V - \tfrac{h}{2}s S)\otimes\hat I + \tfrac{h}{2} S\otimes\hat H$, however, the ket stage index lives in the Legendre mode basis $\mu\in\{0,\dots,p-1\}$ while the bra stage index lives in the Gauss nodal basis $i\in\{1,\dots,p\}$.  When two-site DMRG inside `ITensorMPS.linsolve` truncates the `(stage, site 1)` bond to rank $r < p$ (which occurs whenever higher Legendre modes $\mu \ge 4$ have squared norm below `cutoff = 1e-10`), `linsolve` projects both the ket and bra of $\hat{\mathcal M}$ using the ket's left singular vectors $U^{[1]}$, thereby mixing nodal rows with modal columns and causing $p=6, 8$ to stall at a rank-1 fixed point.
 
-is solved with **`ITensorMPS.linsolve`** (the same solver as the trapezoid
-step) using `a0 = 0`, `a1 = 1`:
+Left-multiplying by $V^{-1}\otimes\hat I$ to form (6) in the consistent Legendre basis ($\tilde S = V^{-1} S$, $\mathrm{rhs} = \mathbf e_1\otimes|\psi_a\rangle$) and seeding `init` with the first-order Legendre–Euler approximation $|c_0\rangle \approx (1 + \tfrac{h}{2}s)|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$, $|c_1\rangle \approx \tfrac{h}{2}s|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$ completely eliminates the rank-1 stagnation: $p = 2, 4, 6, 8$ all converge smoothly with `nsweeps = 4, krylovdim = 20` `[IMPL]` [`src/spectral.jl:335-383`](../src/spectral.jl#L335-L383).
 
-```julia
-Ψ = ITensorMPS.linsolve(M, rhs, copy(rhs), 0.0, 1.0;
-                        nsweeps, maxdim, cutoff,
-                        updater_kwargs = (; krylovdim, maxiter, tol, verbosity = 0))
-```
+### 4.4 Dense-only limitation
 
-After the solve, the stage tensor is the orthogonality center.  For a fixed
-$m$, the physical coefficient MPS is obtained by slicing the stage index and
-contracting the stage–physical link:
-
-```julia
-orthogonalize!(Ψ, 1)
-T = Ψ[1] * onehot(t => m)   # leaves the stage–physical link
-first = T * Ψ[2]            # contract the link -> first physical tensor
-c_m = MPS([first, Ψ[3:end]...])
-```
-
-Finally, `c_0` is inserted into Eq. (10), with `apply` for $\hat H|c_0\rangle$
-and `+`/`truncate` for the compressed sum.
+The stage site is a dense `Index(p, "Stage")` [`src/spectral.jl:340`](../src/spectral.jl#L340).  Because ITensors cannot mix dense and QN-conserving (block-sparse) indices in `combined_mpo`, `spectral_step` errors on `hasqns(H)` `[IMPL]` [`src/spectral.jl:330-333`](../src/spectral.jl#L330-L333); `trapezoid_step` covers QN runs.  Supporting QNs would require a zero-charge stage index `Index([QN() => p], "Stage")` and QN-flux-consistent MPO links (see [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md)) `[RECON]`.
 
 ---
 
-## 4. Why not the diagonalized variant (Option 2)?
+## 5. Algorithm and engineering choices
 
-Equation (8) can be decoupled by diagonalizing $Q=SV^{-1}$:
+### 5.1 Operations in one call of `spectral_step` (Option 1)
+
+The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p-1} |\mu\rangle\otimes|c_\mu\rangle$ on $L+1$ sites `[stage, site 1, …, site L]`, where $\mu\in\{0,\dots,p-1\}$ maps to `m = 1:p` on the $p$-dimensional stage index $t$.  One call of `spectral_step` runs six steps `[RECON]`, `[IMPL]` [`src/spectral.jl:317-402`](../src/spectral.jl#L317-L402):
+
+1. **A1 — quadrature and Legendre rule.**  `spectral_rule(p)` builds `(; x, w, V, S, S_leg)` via Golub–Welsch and (4) with $\tilde S = \mathtt{S\_leg} = V^{-1}S$, then forms $A = I_p - \tfrac h2 s\,\tilde S$ and $B = \tfrac h2\tilde S$ of (6).
+2. **A2 — stage MPO.**  `combined_mpo(H, t, A, B)` builds $\hat{\mathcal M} = A\otimes\hat I + B\otimes\hat H$ on the $L+1$ sites:
+   - **stage site $M_0(t',t,b_0)$:** link $b_0$ has dimension **2**; channel $b_0=1$ carries $A$ (identity string) and channel $b_0=2$ carries $B$ ($\hat H$ string);
+   - **first physical site $M_1(b_0,b_1,s_1',s_1)$:** link $b_1$ has dimension $D_1+1$ ($D_1=\operatorname{dim}(\operatorname{linkind}(\hat H,1))$); channel $1\to 1$ carries $\hat I$, while channel $2\to 2,\dots,D_1+1$ starts $H^{[1]}$;
+   - **bulk sites $M_n(b_{n-1},b_n,s_n',s_n)$ ($2\le n\le L-1$):** link $b_n$ has dimension $D_n+1$; channel $1\to 1$ carries $\hat I$ and channels $2,\dots,D_n+1$ carry $H^{[n]}$;
+   - **last site $M_L(b_{L-1},s_L',s_L)$:** closes both the $\hat I$ and $H^{[L]}$ channels.
+3. **A3 — right-hand side and Legendre–Euler initial guess.**  `_stage_mps(t, ψ, e1)` forms $|\Psi_0\rangle = |0\rangle\otimes|\psi_a\rangle$ ($\mathbf e_1 = (1,0,\dots,0)^T$) with stage–physical link dimension $1$.  For $p > 1$, `init` is seeded with the rank-2 first-order Legendre–Euler state $((1+cs)|0\rangle + cs|1\rangle)\otimes|\psi_a\rangle - c(|0\rangle+|1\rangle)\otimes\hat H|\psi_a\rangle$ ($c = h/2$) via `apply(H, ψ; alg="densitymatrix", maxdim, cutoff)` and `+(_stage_mps(t, ψ, v_ψ), _stage_mps(t, Hψ, v_H); alg="densitymatrix", maxdim, cutoff)` (`init = copy(rhs)` when $p=1$).
+4. **A4 — linear solve.**  `ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)` solves $\hat{\mathcal M}|\Psi\rangle = |\Psi_0\rangle$ (`a0 = 0.0, a1 = 1.0`, default `nsweeps = 4, krylovdim = 20`).
+5. **A5 — extract $|c_0\rangle$ and evaluate endpoint.**  `_coefficient(Ψ, t, 1)` shifts the orthogonality centre to site 1 (`orthogonalize!(Ψ, 1)`), slices $\mu=0$ (`m = 1`) via `T = Ψ[1] * onehot(t => 1)`, and contracts `first = T * Ψ[2]` to yield $|c_0\rangle$.  Then `apply(H, c0; alg="densitymatrix", maxdim, cutoff)` computes $\hat H|c_0\rangle$, and `+(...; alg="densitymatrix", maxdim, cutoff)` evaluates (10) (using the two-term sum `+(ψ, (-h)*Hc0)` when `shift == 0`).
+6. **A6 — optional normalisation.**  If `normalize_state = true`, call `normalize!(ψb)`.
+
+### 5.2 Cost scaling
+
+With $L+1$ sites, MPO bond dimension $D+1$, and MPS bond dimension $\chi$, one two-site sweep of `linsolve` costs $O(m_K(D+1)\chi^3(p^2 d^2 + (L-1)d^4))$ `[RECON]`: the boundary bond `(stage, site 1)` has local dimension $p\cdot d$, and the $L-1$ physical bonds have local dimension $d^2$ (with $\chi$ near the stage link up to $p\times$ larger to hold all $p$ Legendre modes).
+
+### 5.3 Why not decouple the stages by diagonalising $Q$ (Option 2)? `[RECON]`
+
+In the nodal form (7), diagonalising $Q = U\Lambda U^{-1}$ and setting $\boldsymbol\phi = (U^{-1}\otimes\hat I)\boldsymbol\psi$ decouples the panel into $p$ independent $L$-site solves:
 
 $$
-Q=U\Lambda U^{-1},\qquad
-\left(\hat I+\frac h2\lambda_k\hat H_s\right)|\phi_k\rangle
-=(U^{-1}\mathbf 1)_k|\psi_a\rangle,\qquad
-\psi_i=\sum_k U_{ik}|\phi_k\rangle .
-\tag{17}
+\left(\hat I + \frac{h}{2}\lambda_k\hat H_s\right)|\phi_k\rangle
+= (U^{-1}\mathbf 1)_k\,|\psi_a\rangle
+\quad (k=1,\dots,p),
+\qquad
+|\psi_i\rangle = \sum_{k=1}^p U_{ik}|\phi_k\rangle .
 $$
 
-This uses p independent standard solves and real/complex MPS sums, but it is
-numerically unstable at high order: $Q$ is non-normal, its eigenvector matrix
-$U$ is ill-conditioned, and $U^{-1}\mathbf 1$ has large entries whose
-cancellation must be resolved in double precision.
+Option 2 avoids the stage site, but was rejected for two reasons `[RECON]`, `[IMPL]` [`src/spectral.jl:77-80`](../src/spectral.jl#L77-L80):
 
-| p | cond(V) | cond(U) | max abs(U⁻¹1) |
+1. **Complex eigenvalues require complex MPS linsolve.**  Because $Q=2A_{\mathrm{RK}}$ is real but non-symmetric, its eigenvalues $\lambda_k$ occur in complex conjugate pairs for all $p\ge 2$ (e.g. $\lambda = 1 \pm i/\sqrt{3}$ at $p=2$), forcing complex MPS tensors and complex GMRES even for a real Hamiltonian $\hat H$.  Option 1 keeps $V,S,\tilde S,A,B$ and $|\Psi\rangle$ purely real.
+2. **Ill-conditioned eigenvector matrix $U$.**  As $p$ grows, $\operatorname{cond}_2(U)$ and $\max_k|(U^{-1}\mathbf 1)_k|$ blow up, so reconstructing $|\psi_i\rangle$ by compressed MPS sums amplifies truncation and roundoff errors by $\operatorname{cond}(U)$ `[RECON]`:
+
+| $p$ | $\operatorname{cond}_2(V)$ | $\operatorname{cond}_2(U)$ | $\max_k|(U^{-1}\mathbf 1)_k|$ |
 |---|---|---|---|
 | 2 | 1.7 | 3.7 | 2.0 |
 | 4 | 2.9 | 46 | 21 |
 | 6 | 3.9 | 603 | 249 |
 | 8 | 4.6 | 8140 | 3040 |
-| 10 | 5.3 | 111000 | 38000 |
-
-The coefficient matrix $V$ is well conditioned (cond ≤ 5), and the full
-coefficient system has a modest condition number (cond ≈ 55 at $p=8$,
-$h=5$).  The stage formulation (Option 1) is therefore the robust choice and
-is the one implemented.
+| 10 | 5.3 | $1.11\times 10^5$ | $3.8\times 10^4$ |
 
 ---
 
-## 5. Function reference
+## 6. Implementation map
 
-### `spectral_step`
+### 6.1 Functions and locations in [`src/spectral.jl`](../src/spectral.jl)
 
-```julia
-spectral_step(H, ψ, h; p=4, shift=0.0, maxdim=200, cutoff=1e-10,
-              nsweeps=10, krylovdim=30, gmres_maxiter=1,
-              normalize_state=false, outputlevel=0)
-```
+| item | location | role |
+|---|---|---|
+| module header & library check | [`src/spectral.jl:1-86`](../src/spectral.jl#L1-L86) | paper quote, `AGENTS.md` library check, Legendre-basis preconditioning & Option 1 vs Option 2 |
+| `gauss_legendre(p)` | [`src/spectral.jl:112-120`](../src/spectral.jl#L112-L120) | Golub–Welsch nodes/weights via `eigen(SymTridiagonal(zeros(p), β))` |
+| `_legendre_all(x, pmax)` | [`src/spectral.jl:123-133`](../src/spectral.jl#L123-L133) | three-term recurrence for $P_0(x),\dots,P_{p_{\max}}(x)$ |
+| `spectral_rule(p)` | [`src/spectral.jl:150-164`](../src/spectral.jl#L150-L164) | builds `(; x, w, V, S, S_leg)` on $[-1,1]$ using (4) and `S_leg = V \ S` (A1) |
+| `combined_mpo(H, t, A, B)` | [`src/spectral.jl:182-248`](../src/spectral.jl#L182-L248) | builds $A\otimes\hat I + B\otimes\hat H$ with bond dim $2$ then $D_j+1$ (A2) |
+| `_stage_mps(t, ψ, v)` | [`src/spectral.jl:255-267`](../src/spectral.jl#L255-L267) | builds $(\sum_m v_m|m\rangle)\otimes|\psi\rangle$ on $L+1$ sites (A3) |
+| `_coefficient(Ψ, t, m)` | [`src/spectral.jl:271-280`](../src/spectral.jl#L271-L280) | `orthogonalize!(Ψ, 1)`, `onehot(t => m)` slice, and link contraction (A5) |
+| `spectral_step` signature | [`src/spectral.jl:317-328`](../src/spectral.jl#L317-L328) | defaults `p=4`, `nsweeps=4`, `krylovdim=20`, `gmres_maxiter=1` |
+| guards (`L >= 2`, `!hasqns`) | [`src/spectral.jl:329-333`](../src/spectral.jl#L329-L333) | rejects 1-site chains and QN-conserving MPOs (§4.4) |
+| `A`, `B`, `M`, `rhs`, `init` assembly | [`src/spectral.jl:335-363`](../src/spectral.jl#L335-L363) | A1–A3 (preconditioned $A, B$, $\mathbf e_1\otimes|\psi_a\rangle$, and rank-2 Legendre–Euler `init`) |
+| `ITensorMPS.linsolve` call | [`src/spectral.jl:372-383`](../src/spectral.jl#L372-L383) | A4 with `a0 = 0.0`, `a1 = 1.0`, `tol = 1e-12` |
+| endpoint update (`c0`, `Hc0`, `ψb`) | [`src/spectral.jl:385-391`](../src/spectral.jl#L385-L391) | A5: `_coefficient(Ψ, t, 1)`, `apply`, and `+(...; alg="densitymatrix")` |
+| optional `normalize!` & return | [`src/spectral.jl:393-401`](../src/spectral.jl#L393-L401) | A6; returns `(; state, c0, info = (; p, nsweeps, maxlinkdim))` |
 
-Advances the state over one panel of width `h` and returns
+### 6.2 Which library call does what
 
-```julia
-(; state, c0, info)
-```
+| operation | call | note |
+|---|---|---|
+| Jacobi eigenproblem for Gauss nodes | `LinearAlgebra.eigen(SymTridiagonal(zeros(p), β))` | no Gauss–Legendre routine in stdlib / ITensors (`AGENTS.md` check) |
+| stage linear system $\hat{\mathcal M}\lvert\Psi\rangle=\lvert\Psi_0\rangle$ | `ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)` | two-site DMRG sweeps + KrylovKit GMRES ([`trapezoid.md`](trapezoid.md) App. A) |
+| extract $\mu=0$ coefficient MPS | `orthogonalize!(Ψ, 1)` then `(Ψ[1] * onehot(t => 1)) * Ψ[2]` | exact tensor slice; no SVD or truncation |
+| $\hat H\lvert\psi_a\rangle$ (for `init`) and $\hat H\lvert c_0\rangle$ | `apply(H, ...; alg="densitymatrix", maxdim, cutoff)` | compressed MPO–MPS product |
+| endpoint sum (10) | `+(ψ, (h*shift)*c0, (-h)*Hc0; alg="densitymatrix", maxdim, cutoff)` | uses `alg="densitymatrix"` directly (two-term sum when `shift == 0`) |
 
-with `info = (; p, nsweeps, maxlinkdim)`.  The solver settings are forwarded
-to `ITensorMPS.linsolve`; the defaults are larger than for `trapezoid_step`
-because the stage system is harder.
-
-### `spectral_rule`
-
-```julia
-spectral_rule(p)   # (; x, w, V, S)
-```
-
-Returns the dimensionless Gauss nodes/weights and the Legendre matrices
-$V_{im}=P_{m-1}(x_i)$, $S_{im}=\int_{-1}^{x_i}P_{m-1}$.
-
-### `gauss_legendre`
-
-```julia
-gauss_legendre(p)  # (x, w)
-```
-
-Golub–Welsch rule: eigenvalues and first eigenvector components of the
-symmetric tridiagonal Jacobi matrix
-$\beta_k=k/\sqrt{4k^2-1}$.  This is the only new numerical helper; no
-Gauss–Legendre or Legendre-polynomial function exists in ITensors,
-ITensorMPS or the Julia stdlib (checked; see the header of
-`src/spectral.jl`).
-
-### `combined_mpo`
+### 6.3 Minimal call
 
 ```julia
-combined_mpo(H, t, A, B)   # MPO for A ⊗ I + B ⊗ H
-```
+using ITensors, ITensorMPS
+include("src/spectral.jl"); using .Spectral
 
-Builds the stage + physical MPO of Eq. (14) by direct element assignment.
+sites = siteinds("S=1/2", 10)          # dense indices required (!hasqns)
+os = OpSum()
+for j in 1:9
+    os += 0.5, "S+", j, "S-", j+1
+    os += 0.5, "S-", j, "S+", j+1
+    os += 1.0, "Sz", j, "Sz", j+1
+end
+H = MPO(os, sites)
+ψ = MPS(sites, [isodd(j) ? "Up" : "Dn" for j in 1:10])
+
+# Advance across one panel of width h = 1.25 (caller supplies the panel grid)
+res = spectral_step(H, ψ, 1.25;
+                    p = 4, shift = -4.258035207283,
+                    maxdim = 200, cutoff = 1e-10,
+                    nsweeps = 4, krylovdim = 20)
+ψ = res.state
+```
 
 ---
 
-## 6. Solver behavior and settings
+## 7. Verification status and caveats
 
-The stage system is a *global* linear system with a star-like coupling (the
-stage site couples to every physical site through $\hat H$).  The two-site
-DMRG sweeps of `linsolve` converge more slowly than for the trapezoid system,
-and the required settings grow with $p$:
+Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) §3; canonical small-system tables live in [`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl) and the $N=16$ curves in [`benchmarks.md`](benchmarks.md).
 
-| p | settings that reached the truncation floor |
-|---|---|
-| 2 | `nsweeps=2`, `krylovdim=10` |
-| 4 | `nsweeps=5`, `krylovdim=30` (or 10 sweeps, Krylov 30) |
-| 6 | `nsweeps=5`, `krylovdim=30` |
-| 8 | `nsweeps=20`, `krylovdim=60`, `gmres_maxiter=3` |
+| claim | how it was checked | status |
+|---|---|---|
+| $p=1$ reduces algebraically to `trapezoid_step` | §3.6 Eq. (11)–(12); exact-arithmetic check in audit | MATCH (formula level) |
+| $p=1$ agrees numerically with `trapezoid_step` to $1.0\times 10^{-12}$ | Test A in `spectral_heisenberg.jl` (`cutoff = 0.0`) | recorded; print-only `[F5]`, `[F11]` |
+| one $p=4$ panel agrees with dense Kronecker solve of (5) to $1.4\times 10^{-10}$ | Test B in `spectral_heisenberg.jl` (`cutoff = 0.0`) | recorded; print-only `[F5]` |
+| scheme has classical order $2p$ and $Q = 2A_{\mathrm{Gauss\ RK}}$ | §3.4 Eq. (8); audit recomputed order $4.86/4.93$ at $p=2$; numpy check $p\le 6$ | MATCH (formula level) |
+| MPS runs at `cutoff = 1e-10` display order $2p$ across $p=2,4,6,8$ | Test C/D in `spectral_heisenberg.jl` | **DRIFT** — masked by $\sim 10^{-5}$ truncation floor at `1e-10`; order appears at `1e-14` (print-only `[F5]`) |
+| $p=6, 8$ converge without rank-1 stagnation in Legendre mode basis $\tilde S = V^{-1}S$ | Test C/D in `spectral_heisenberg.jl` ($N=10$) and `compare_spectral_p{4,6}.csv` ($N=16$) | **RESOLVED** (2026-11-11; replaces `[F7]` rank-1 stall of unpreconditioned form) |
+| `spectral_step` rejects QN-conserving MPOs | `hasqns(H)` guard at [`src/spectral.jl:330`](../src/spectral.jl#L330) | MATCH `[IMPL]` |
 
-The default in `spectral_step` is `nsweeps=10`, `krylovdim=30`.  For
-$p\le 5$ this is robust also at $N=16$.  $p=6$ works at $N\le 12$, but at
-$N=16$ the stage DMRG sweep can stall at a rank-1 fixed point (residual
-$\sim0.15$, visible as an overlap error of $\sim0.1$ on a tiny panel) even
-with much larger Krylov spaces; this is a solver-convergence limitation of
-the stage formulation, not of the collocation formula.  $p=8$ needs
-substantially more work and is not recommended.  Use $p=4$ or $p=5$ for
-larger chains.
+### Caveats from the implementation
 
-The truncation floor matters: at `cutoff=1e-10` the state error is limited to
-about $10^{-5}$ per panel, so the high-order convergence is masked.  Tighter
-`cutoff` (1e-14) and larger `maxdim` expose the spectral accuracy.
+1. **`combined_mpo` uses per-site physical dimensions and per-bond MPO link dimensions `[IMPL]`.**  In [`src/spectral.jl:182-248`](../src/spectral.jl#L182-L248), physical site loops use `1:dim(s[n])` and MPO bond loops use `1:dim(aH[n])` on each link, supporting arbitrary local Hilbert space dimension $d_n$ and spatially varying MPO bond dimensions $D_n$.
+2. **Two compressions happen at the endpoint (A5) `[IMPL]`.**  Slicing $|c_0\rangle$ from $|\Psi\rangle$ is exact, whereas computing $\hat H|c_0\rangle$ (`apply`) and forming $|\psi_b\rangle$ (`+` with `alg="densitymatrix"`) each truncate with `(maxdim, cutoff)`.
+3. **What the paper leaves unspecified `[PAPER]`.**  The single paragraph in arXiv:2606.02930 does not state: (i) the stage order $p$ or panel count $P$ used for the spectral curve of Fig. 1, (ii) compression details for the stage solve and endpoint sum, or (iii) whether the dynamic energy shift $s = \langle\hat H\rangle$ and state normalisation are updated per panel (`spectral_step` accepts `shift` and `normalize_state` per panel, and the benchmarks pass the fixed ground-state shift `shift = E0`).
 
 ---
 
-## 7. Dense-only limitation
+## Appendix A. Incremental symbol ledger
 
-The stage index is a dense `Index(p)`.  Mixing it with QN-conserving physical
-indices is not supported by this implementation (the block-sparse storage of
-the physical tensors cannot combine with a dense index in the combined MPO).
-`spectral_step` therefore errors for `hasqns(H)`; the trapezoid step remains
-the QN-compatible path.  Supporting QN would require a zero-charge QN stage
-index and QN-aware construction of the combined MPO bond indices.  The
-arrow/flux rules behind this are documented in
-[`../ref/itensor_symmetry.md`](../ref/itensor_symmetry.md).
+Base symbols ($\hat H, \hat H_s, s, \Lambda, P, L, m_K, \epsilon_{\mathrm{disc}}$) follow [`trapezoid.md`](trapezoid.md) Appendix B.  Only additions and divergences for `src/spectral.jl` are listed below:
 
----
-
-## 8. Benchmark
-
-`test/mps_bench/spectral_heisenberg.jl` checks:
-
-- **A** — `p=1` reproduces `trapezoid_step` (implicit midpoint) to
-  $1.0\times10^{-12}$ (with `cutoff=0` so the check is not truncation-limited);
-- **B** — one panel $p=4$ against the dense coefficient solve,
-  $1.4\times10^{-10}$ (same exact-setting check);
-- **C** — full evolution to $\tau_{\max}$ versus $e^{-\tau\hat H}|\psi_0\rangle$,
-  comparing trapezoid $n=4$ and spectral $p=2,4,6$;
-- **D** — the same with `cutoff=1e-14` to expose the high-order convergence;
-- **E** — a panel-by-panel table for $p=4$.
-
-The results are in the final section of
-[`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl);
-that README owns the canonical small-system tables, and the interpretation
-below is a cross-check.
-
-At the paper's `cutoff=1e-10` the truncation floor (order `1e-5` per panel)
-masks the high-order convergence: `p=4` and `p=6` are then comparable and only
-moderately better than trapezoid on the same grid.  With a tighter truncation
-the order-`2p` accuracy appears, and `p=6` becomes the better accuracy/cost
-point.  `p=2` is not competitive on these wide panels (`h` up to 5).
-
-The numbers behind these statements are in the canonical table linked above.
-
----
-
-## 9. Open questions from the paper
-
-- The order `p` and the number of panels used for the spectral curve of
-  Fig. 1 are not stated.
-- The compression details for the stage solve and the endpoint sum are not
-  given.
-- Whether the A3 normalization/shift update is applied per panel in the
-  spectral runs is not stated; `spectral_step` supports `shift` and
-  `normalize_state`, and the benchmark uses a fixed ground-state shift.
+| quantity | paper | this note | code (`src/spectral.jl`) | note / divergence |
+|---|---|---|---|---|
+| panel width | $h$ | $h=\tau_b-\tau_a$ | `h` | in `spectral_step`, $h$ is the whole panel width, not substep $\Delta\tau$ |
+| Legendre mode index | $m$ | $\mu\in\{0,\dots,p-1\}$ | `m` (`1:p`) | renamed $\mu$ in prose to avoid clashing with Krylov $m_K$; code is 1-based (`c0` is `m = 1`) |
+| Legendre matrices | — | $V_{i\mu}, S_{i\mu}, \tilde S = V^{-1}S$ | `rule.V`, `rule.S`, `rule.S_leg` | dimensionless on $[-1,1]$; $\tilde S$ is the integration matrix in the Legendre mode basis |
+| shifted stage blocks | — | $A = I_p-\tfrac h2 s\tilde S$, $B = \tfrac h2 \tilde S$ | `A`, `B` | clashes with Butcher matrix $A_{\mathrm{RK}}$; Butcher matrix is always subscripted |
+| nodal / RK matrices | — | $Q = SV^{-1} = 2A_{\mathrm{Gauss\ RK}}$ | not constructed | analysis only (§3.3–§3.4, §5.3) |
+| stage site index | — | $t$ (dim $p$) | `t = Index(p, "Stage")` | placed at site 1 of the $L+1$-site extended chain |
+| stage MPS & MPO | — | $\lvert\Psi\rangle$, $\hat{\mathcal M}$ | `Ψ`, `M` | $L+1$ sites; $\operatorname{linkdim}(\hat{\mathcal M})\le D+1$ |

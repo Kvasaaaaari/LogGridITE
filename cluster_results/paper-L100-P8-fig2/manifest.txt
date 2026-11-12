@@ -1,0 +1,9 @@
+host=th-cl-rome06n4.hpc.physik.uni-muenchen.de
+job=17904694 partition=cluster
+date=2026-11-11T15:23:10+01:00
+commit=unknown
+dirty=0
+julia=julia version 1.13.1
+threads=16 blas=1
+depot=/project/theorie/z/Zhiyue.Chen/.julia
+params=N=100 tau_max=20 P=8 ITE_FIGS=2 ITE_RUN_TDVP=1 ITE_REF_MODE=hybrid

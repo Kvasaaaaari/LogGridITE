@@ -1,0 +1,338 @@
+# Porting guide: ITensors.jl / ITensorMPS.jl → Telum.jl
+
+**Status:** planning document, verified against the sources on 2026-11-12;
+**no code has been ported and no tests have been run.**
+The superseded Chinese first draft is kept in
+[`ref/telum_migration_zh.md`](../ref/telum_migration_zh.md); §8 lists what
+was corrected.
+
+**Sources checked**
+
+| Source | Version / commit | Notes |
+|---|---|---|
+| `ssblee/Telum.jl` (GitHub, MIT) | `version = "0.2.0"`, commit `1e3109c` (2026-07-01) | `src/`, `test/`, `TELUM_QUICK_REFERENCE.md`, `docs/example_line_by_line_tutorial.md` |
+| `lurlurlurrrrr/Telum_docs` | `master`, shallow clone | notebooks `1_basic` … `5_advanced_tips` (section headings only) |
+| this repository | working tree of 2026-11-12 | `src/*.jl`, `ref/custom_linsolver.jl`, `test/mps_bench/heisenberg_common.jl` |
+
+Every statement about Telum below that is marked **[src]** was checked against
+the Telum source tree. Statements marked **[unverified]** are plausible but
+still need to be confirmed by running code.
+
+---
+
+## 1. Why port
+
+- ITensors only has **Abelian** symmetries (`QN`: U(1) and Z_n,
+  see [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md) §0). For the
+  spin-1/2 Heisenberg chain this means conserving S^z only.
+- Telum is a **non-Abelian** symmetric tensor library. Its tensor type
+  `TLArray` stores each symmetry sector as Clebsch–Gordan metadata (`CGR`)
+  plus a reduced matrix tensor (`RMT`) **[src: `TELUM_QUICK_REFERENCE.md`]**.
+  Clebsch–Gordan data come from `LurCGT.jl`; Telum re-exports the symmetry
+  types `Z`, `U1`, `SU`, `SO`, `Sp` **[src: `src/Telum.jl` exports]**.
+- With full SU(2) the bond dimension counts **multiplets**, not states, and
+  the state is restricted to a fixed total-spin sector. How much smaller the
+  bond dimension gets for our runs is **[unverified]**: it has to be measured
+  (see §6). The draft's figures ("D ≈ χ/3", "50 ↔ 200–300") are not backed by
+  any measurement and have been removed.
+
+---
+
+## 2. What this repository does (current baseline)
+
+Environment: ITensors 0.9.32, ITensorMPS 0.4.2, KrylovKit 0.10.4, Julia 1.13.2
+(see [`README.md`](../README.md)). Model: spin-1/2 Heisenberg chain with open
+boundaries, `H = Σ_j S_j · S_{j+1}`, built with `OpSum`
+(`test/mps_bench/heisenberg_common.jl`).
+
+| Method | File | Library calls it depends on |
+|---|---|---|
+| Implicit trapezoid, Zima et al. Eq. (4) | [`src/trapezoid.jl`](../src/trapezoid.jl) | `apply(H, ψ; alg="densitymatrix")`, `+(…; alg="directsum"/"densitymatrix")`, `truncate`, **`ITensorMPS.linsolve`**, `normalize!`, `maxlinkdim` |
+| Spectral Gauss–Legendre collocation | [`src/spectral.jl`](../src/spectral.jl) | `ITensorMPS.linsolve` on an `L+1`-site MPS/MPO, `apply`, `+`, `orthogonalize!`, `onehot`, element-wise `ITensor` assembly of the combined MPO |
+| Explicit Heun | [`src/heun.jl`](../src/heun.jl) | `apply`, `+`, `truncate`, `normalize!` |
+| Hand-written two-site DMRG-GMRES solver (reference) | [`ref/custom_linsolver.jl`](../ref/custom_linsolver.jl) | only `*`, `dag`, `prime`, `mapprime`, `svd`, `orthogonalize!`, `inner`, `norm` |
+| Benchmarks / ED checks | `test/mps_bench/`, `test/fig/` | `OpSum`, `dmrg`, `tdvp`, `MPS(sites, states)`, dense ED |
+
+The equations, for reference:
+
+- Trapezoid: $(I + \tfrac{\Delta\tau}{2}(H - sI))\,|\psi_k\rangle = (I - \tfrac{\Delta\tau}{2}(H - sI))\,|\psi_{k-1}\rangle$,
+  solved as $(a_0 I + a_1 H)|x\rangle = |b\rangle$ with $a_0 = 1 - \tfrac{\Delta\tau}{2}s$, $a_1 = \tfrac{\Delta\tau}{2}$, initial guess $|x\rangle = |b\rangle$.
+- Spectral: $((I_p - \tfrac{h}{2}s\,S_{\rm leg}) \otimes I + \tfrac{h}{2} S_{\rm leg} \otimes H)\,c = e_1 \otimes |\psi_a\rangle$,
+  endpoint $|\psi_b\rangle = |\psi_a\rangle + h s |c_0\rangle - h H |c_0\rangle$.
+- Heun: $|\tilde\psi\rangle = (I - hA)|\psi\rangle$, $|\psi_{\rm new}\rangle = |\psi\rangle - \tfrac{h}{2}A(|\psi\rangle + |\tilde\psi\rangle)$, $A = H - sI$.
+
+Full derivations: [`docs/trapezoid.md`](trapezoid.md),
+[`docs/spectral.md`](spectral.md), [`docs/heun.md`](heun.md),
+[`ref/custom_linsolver.md`](../ref/custom_linsolver.md).
+
+---
+
+## 3. What Telum provides and what it does not
+
+### 3.1 Provided (exported) **[src: `src/Telum.jl` lines 55–73]**
+
+Tensors and indices (`TLArray`, `TLIndex`, `Itag`), local spaces
+(`SpinOptions`, `FermionOptions`, `FermionSOptions`, `getLocalSpace`),
+`getIdentity`, `get1jtensor`, `legflip`, `contract`, `getvac`, `zero_qlabels`,
+`addSingleton` / `deleteSingleton`, `⊗`, `oplus`, `getsub`, leg selection
+(`findleg(s)`, `matching(s)`, `contractable(s)`, …), `prime` / `setprime` /
+`noprime`, `lock` / `lockp` / `unlock`, tag editing (`additag`, `removeitag`,
+`replaceitag`, `setitag`), `discard_eigen`, `svd_cgtsvd`, HDF5 I/O
+(`save_tlarray`, `load_tlarray`), and cost counters.
+`svd`, `eigen`, `norm`, `+`, `*`, `'` are methods added to `LinearAlgebra` /
+`Base`, so `using LinearAlgebra` is needed for `svd` and `eigen`.
+
+### 3.2 Not provided
+
+| Needed by this repo | In Telum? | Consequence |
+|---|---|---|
+| `MPS` / `MPO` types, `siteinds`, `MPS(sites, states)`, `random_mps` | no: chains are plain `Vector{TLArray}` (see `test/support/dmrg.jl`) | write a thin helper layer |
+| `OpSum` / AutoMPO | no: MPOs are assembled from local operators with `oplus` | hand-build the Heisenberg MPO |
+| `apply(H, ψ)` (MPO × MPS with compression) | no | implement (§5.2) |
+| compressed MPS sum (`+` with `alg`) | no MPS-level sum; tensor-level `oplus` exists | implement via `oplus` on bond legs + sweep compression |
+| `linsolve` | no | port the solver (§5.1) |
+| `dmrg` (ground state, needed for `E0`) | only as **test support code**, `test/support/dmrg.jl` (not exported, not part of the package) | copy and adapt; cannot be `using`-ed |
+| `tdvp` (Fig. 1/2 comparison arm) | no | keep the TDVP arm in ITensors, or drop it from the Telum runs |
+| `orthogonalize!`, `normalize!`, `inner`, `maxlinkdim` | no | small helpers |
+| dense conversion for ED checks | `to_sparse_array` exists only in `test/test_utils.jl` (not exported) | copy into our test helpers |
+
+> [!NOTE]
+> The tutorial `docs/example_line_by_line_tutorial.md` refers to
+> `example/MPO.jl`, `example/DMRG_GS.jl` and `example/DMRG_central.jl`; at
+> commit `1e3109c` `example/` contains only `NRG.jl` and `benchmark_contract.jl`.
+> The DMRG code those examples described now lives in `test/support/dmrg.jl`.
+> Some tutorial snippets are stale (see §3.4).
+
+### 3.3 Concept and API mapping
+
+| Concept | ITensors | Telum | Notes |
+|---|---|---|---|
+| Tensor | `ITensor` (dense or block-sparse) | `TLArray` (sector rows of CGR + RMT) **[src]** | |
+| Index identity | `Index` with unique `id`, tags, plev, dir | `TLIndex(itags, dir, plev, lock, dual)`, **no id** **[src]** | legs are matched by tags + plev + dual with **opposite** `dir`; equality ignores `lock` |
+| Arrow | `In` / `Out` | `'+'` incoming / `'-'` outgoing **[src]** | |
+| Conjugate | `dag(T)`: conjugates and flips arrows (no transpose) | `q'` / `conj(q)`: conjugates RMTs, flips leg directions, updates CGR **[src]** | |
+| Contract | `A * B` over common index ids | `A * B` over all tagged, unlocked matching legs; `contract(q1, legs1, q2, legs2)` for explicit legs **[src]** | lock level > 0 blocks a leg; after a contraction in which a locked leg had a matching partner, its lock is reduced by 1 (`reduce_lock=true`, `src/contract.jl` §6) **[src]** |
+| Priming | `prime`, `setprime`, `noprime`, `mapprime` | `prime`, `setprime`, `noprime` **[src]** | no `mapprime`; use `setprime` with selectors |
+| Tags | `addtags`, `removetags`, `replacetags`, `settags` | `additag`, `removeitag`, `replaceitag`, `setitag` **[src]** | comma-separated tag strings, e.g. `"SB,3"` |
+| Scalar of a rank-0 result | `scalar(T)` | `T[]` (used as `(A' * B)[]` in `test/support/dmrg.jl`) **[src]** | |
+| Norm | `norm(T)` | `norm(q)` (from RMTs + CGT normalization) **[src]** | |
+| Sum | `A + B` | `q1 + q2` for compatible tensors (second operand permuted to match) **[src]** | same legs/spaces; not a direct sum |
+| Direct sum | `directsum` (not usable for QN MPS here) | `oplus(qs, dims)`, `oplus(mat, (row_dims, col_dims))` **[src]** | |
+| SVD | `svd(T, linds...; maxdim, cutoff)` | `svd(q, left_legs, left_tag, right_tag; cutoff, Nkeep, get_lists)` → `SVDResult(U, S, Vd, kept_list, trunc_list)` **[src]** | **truncation semantics differ, see §3.4** |
+| Eigen | `eigen(T, …)` | `eigen(q, eig_tag; hermitian)` + `discard_eigen` **[src]** | rank-2 `TLArray` only |
+
+### 3.4 Pitfalls found during verification
+
+1. **`cutoff` means something different.** ITensor's `cutoff` is the relative
+   discarded weight $\sum_{\rm disc} s^2 / \sum s^2$ (our convention, see
+   `AGENTS.md`). Telum's `svd` keeps singular values with
+   $\sigma > \text{cutoff}\cdot\sigma_{\max}$ **[src: `src/svd.jl` header and
+   `thresh = cutoff * sv_global_max`]**. A port must convert, e.g. by calling
+   `svd(...; get_lists=true)` and choosing the kept set from the discarded
+   weight itself. For non-Abelian sectors each reduced singular value must be
+   weighted by its multiplet dimension when computing the discarded weight
+   **[unverified: exact content of `kept_list` / `trunc_list`]**.
+2. **`Nkeep` is not `maxdim`.** Telum's `Nkeep` keeps the `Nkeep` largest
+   singular values "globally, ignoring degeneracy" **[src]**, i.e. it counts
+   reduced (multiplet) values, not states. Bond-dimension parameters therefore
+   cannot be copied 1:1 from ITensor runs; report both multiplet and state
+   dimensions.
+3. **SVD truncation is flagged as immature upstream:**
+   `# TODO: Test svd with trunction for TLArray object (This is not rigorous yet)`
+   **[src: `src/svd.jl`]**. Truncated SVD needs its own validation before it
+   is trusted in production runs.
+4. **`SpinOptions` signature.** The struct is
+   `SpinOptions(symmetry::Union{Symbol,Nothing}, spin::Int)` with
+   `symmetry ∈ {:SU2, :U1, nothing}` and **`spin = 2S`** **[src:
+   `src/localspaces/options.jl`, `Spin.jl`]**. Spin-1/2 with SU(2) is
+   `SpinOptions(:SU2, 1)`. The calls `SpinOptions(SU{2}, 1//2)` in
+   `test/support/dmrg.jl` (`MajumdarGhoshMPO`) and in the tutorial do not match
+   this signature (that helper is not exercised by the test suite). With
+   `:SU2` the local space exposes `q.S` (spin multiplet operator) and `q.I`;
+   with `:U1` it exposes `q.Sp`, `q.Sz`, `q.Sm`, `q.I` **[src: `Spin.jl`]**.
+5. **`getsub` takes a predicate**, e.g.
+   `getsub(t, 3, x -> x == zq ? -1 : nothing)` **[src: `TLArray.jl`, `test/support/dmrg.jl`]**;
+   the tutorial form `getsub(t, 3, [(zq, -1)])` is stale.
+6. **`MKL` is a hard dependency.** `src/Telum.jl` does `using MKL` and
+   depends on `HPTT_jll` **[src]**. This workstation is Apple Silicon
+   (aarch64-darwin); whether `MKL.jl` loads there must be checked before
+   anything else **[unverified]**. The `kng` cluster (x86-64) should be fine.
+7. **Not registry-installable.** Neither `Telum` nor `LurCGT` is in the Julia
+   General registry (checked 2026-11-12); Telum's own README installs with
+   `Pkg.add(url=…)` / `Pkg.develop(path=…)` **[src]**. This conflicts with
+   the "registry-based environment, no absolute paths" convention in
+   `AGENTS.md` / `README.md`; the environment decision in §7 is required.
+8. **No unique index ids.** Two legs with the same tag, plev, dual flag and
+   opposite direction **will contract** when `*` is used. MPS/MPO tag
+   conventions and `lock` must be designed to prevent accidental contractions
+   (e.g. bra/ket bond legs in environments; the RHS MPS `b` and the iterate
+   `x` share tag patterns).
+
+---
+
+## 4. Physics-level changes forced by SU(2)
+
+1. **Initial state.** The benchmarks start from a **Néel state**
+   (`neel_mps` in `test/mps_bench/heisenberg_common.jl`). The Néel state is
+   not an S_tot eigenstate and **cannot be represented** in an SU(2)-symmetric
+   MPS. Options: a dimer (singlet-product) state, or a Néel state projected
+   onto S_tot = 0 (via the U(1) path). Either choice changes the imaginary-time
+   trajectory, so SU(2) results **cannot be compared step-by-step with the
+   existing ITensor CSVs**; the ITensor baseline has to be re-run from the same
+   initial state (U(1) ITensor runs can represent a dimer state).
+2. **Ground-state sector.** For even L and OBC the Heisenberg ground state is a
+   singlet, so restricting to S_tot = 0 loses nothing for E0 or for the
+   imaginary-time projection, provided the initial state has nonzero overlap
+   with it.
+3. **Energy shift.** `shift = E0` still needs a DMRG E0; obtain it either from
+   the adapted Telum DMRG (§3.2) or from the existing ITensor DMRG (it is the
+   same number).
+4. **Heun threshold.** The threshold uses `E_max = (L-1)/4`, attained on the
+   ferromagnetic multiplet (S_tot = L/2). In the S_tot = 0 sector the largest
+   eigenvalue is smaller, so the effective stability threshold of Heun changes.
+   This must be re-derived or measured, not copied.
+5. **Spectral stage site.** The stage index carries no spin; in Telum it is a
+   leg with a single trivial sector of reduced dimension `p` **[unverified:
+   construction]**. This is not a Telum-only capability: ITensors also allows
+   a zero-charge QN index (`Index(QN() => p)`), so the current dense-only
+   restriction in `src/spectral.jl` is an **implementation choice of this
+   repo**, not a library limitation. (The draft claimed otherwise.)
+
+---
+
+## 5. Porting plan per component
+
+### 5.1 Linear solver (`ITensorMPS.linsolve` replacement)
+
+Telum has no linear solver. Two routes, in order of preference under the
+"library first" rule of `AGENTS.md`:
+
+1. **KrylovKit for the local solves, own sweep.** KrylovKit is already in
+   `Project.toml`. KrylovKit 0.10 works on custom vector types through
+   `VectorInterface.jl` (`scale`, `add`, `inner`, `zerovector`, …). A thin
+   shim mapping these to Telum's `*` by scalars, `+`, `(a' * b)[]` and `norm`
+   would let `KrylovKit.linsolve` run on `TLArray` directly
+   **[unverified: TLArray is not an `AbstractArray`, so the shim is required;
+   `VectorInterface` would have to be added to `Project.toml` explicitly]**.
+2. **Port `ref/custom_linsolver.jl`'s `gmres_solve`.** It only needs `+`,
+   scalar `*`, `norm` and an inner product, all available on `TLArray`
+   **[src]**. Per `AGENTS.md`, a hand-written GMRES is acceptable only if
+   route 1 fails, and must document that.
+
+The sweep itself (environments, projected RHS, two-site update, SVD split)
+follows `ref/custom_linsolver.jl` §§3–7 one-to-one, using the environment
+pattern of `test/support/dmrg.jl`:
+
+```julia
+# MPO environment (pattern from Telum test/support/dmrg.jl, getHrl)
+L[k+1] = x[k]' * lock(L[k] * H[k] * x[k]; itag = "SB,$k")
+# overlap environment for the projected RHS  — [unverified] tag/lock design
+Lb[k+1] = Lb[k] * x[k] * lock(b[k]'; itag = "SB,$k")
+```
+
+The overlap environment is the risky part (pitfall 8): `b` and `x` have
+different bond spaces but identical tags, so the lock pattern must be checked
+leg by leg in the first implementation.
+
+Two-site split, from `DMRG_GS_2site!` **[src]**:
+
+```julia
+lids = [findleg(Θ; itag = t) for t in (j == 1 ? ("SLeft", "S,1") : ("SB,$(j-1)", "S,$j"))]
+r = svd(Θ, lids, "SB,$j,left", "SB,$j,right"; Nkeep, cutoff)   # see §3.4 (1)–(3)
+x[j], x[j+1] = removeitag(r.U, "left"), removeitag(r.S * r.Vd, "left")   # forward sweep
+```
+
+### 5.2 MPO × MPS (`apply`) and compressed sums
+
+- Implement a zip-up (or density-matrix) MPO×MPS product from `*` and `svd`.
+- Compressed sum `α|ψ⟩ + β|φ⟩`: `oplus` the bond legs site by site, then a
+  compression sweep. Telum's `oplus` on QN-like sectors removes the reason the
+  ITensor code switches to `"densitymatrix"` for QN states.
+- For the trapezoid RHS a cleaner option is to apply the single MPO
+  $(1 + c s)I - cH$ (bond dimension D+1, built with `oplus`) once, avoiding
+  the separate `Hψ` + sum truncations. This changes the truncation sequence
+  relative to the ITensor code, so it must be validated as a separate variant.
+
+### 5.3 Heisenberg MPO
+
+Pattern from `MajumdarGhoshMPO` / `build_MPO` in `test/support/dmrg.jl`,
+reduced to nearest-neighbour coupling, with the corrected `SpinOptions` call:
+
+```julia
+q    = getLocalSpace(SpinOptions(:SU2, 1), ("site", "site", "op"))
+i4d  = addSingleton(q.I; nlegs = 2, itag = ("left", "right"), dir = ('+', '-'))
+s4d  = setitag(addSingleton(q.S, 3; itag = "left", dir = '+'), 4, "right")
+sc4d = permutedims(setitag(addSingleton(q.S'; itag = "right", dir = '-'), 3, "left"), (2, 1, 3, 4))
+
+qss = Matrix{AbstractTLArray{Float64, 4}}(undef, 3, 3)   # undefined entries filled with zeros by oplus
+qss[1, 1] = qss[3, 3] = i4d
+qss[2, 1] = sc4d
+qss[3, 2] = J * s4d
+H = build_MPO(qss, L)   # oplus(qss, (3, 4)) + boundary getsub with zero_qlabels
+```
+
+**[unverified]** The normalization of `q.S` (whether `S'·S` contracts to
+$\mathbf S_i\cdot\mathbf S_j$ or a multiple) must be fixed by comparing E0 for
+L = 8 with the known value −3.374932598688.
+
+### 5.4 Methods
+
+| File to port | Depends on | Remarks |
+|---|---|---|
+| `heun.jl` | §5.2 only | easiest; port first to validate apply/sum |
+| `trapezoid.jl` | §5.1, §5.2 | keep the same keyword interface; translate `maxdim`/`cutoff` (§3.4) |
+| `spectral.jl` | §5.1, §5.2, stage-site MPO | `combined_mpo` is written with element-wise `ITensor` assignment; in Telum it must be rebuilt with `oplus`/`⊗` |
+
+---
+
+## 6. Verification plan (to be executed later)
+
+1. **Environment smoke test:** `using Telum` on the workstation (MKL on
+   aarch64) and on `kng`.
+2. **Primitives:** inner product, norm, `+`, `oplus`, truncated `svd` with the
+   discarded-weight adapter, against dense arrays via a copied
+   `to_sparse_array`.
+3. **Model:** Heisenberg MPO for L = 8 with Telum DMRG must give
+   E0 = −3.374932598688 (the existing ITensor/ED reference).
+4. **Methods, small L (8–12):** each step compared with dense ED propagation
+   from the **same SU(2)-compatible initial state** (§4.1); overlap error
+   below the current tolerances in `test/mps_bench/README.md`.
+5. **Cross-library:** ITensor U(1) and Telum SU(2) runs from the same dimer
+   initial state, same discarded-weight cutoff; compare energies and record
+   multiplet vs state bond dimensions and wall time.
+6. **Paper scale:** only after 1–5 pass, re-run the Fig. 1/Fig. 2 pipeline;
+   TDVP stays an ITensor arm unless a Telum TDVP is written.
+
+---
+
+## 7. Decisions needed before coding
+
+| # | Decision | Options |
+|---|---|---|
+| 1 | Environment | separate Julia project for Telum (like the ITensorTDVP one) vs. URL/`develop` deps in this `Project.toml` (breaks the registry-only convention) |
+| 2 | Code location | `src/telum/` (production) vs. an experimental folder first; `AGENTS.md` layout table must be updated either way |
+| 3 | Local solver | KrylovKit + `VectorInterface` shim (preferred) vs. ported `gmres_solve` |
+| 4 | Initial state | dimer product state vs. S_tot = 0 projected Néel |
+| 5 | Truncation parameters | how ITensor `maxdim` maps to Telum `Nkeep` in reported comparisons |
+| 6 | Scope | SU(2) only, or also Telum `:U1` runs as a like-for-like check against ITensors |
+
+---
+
+## 8. Corrections relative to the Chinese draft
+
+| Draft claim | Status |
+|---|---|
+| `SpinOptions(SU{2}, 1//2)` | wrong signature; use `SpinOptions(:SU2, 1)` (spin given as 2S) |
+| ITensor `cutoff` maps directly onto Telum `cutoff` | wrong: Telum cuts at `cutoff·σ_max`; ITensor uses discarded weight |
+| `Nkeep = maxdim` | not equivalent (multiplet count vs state count) |
+| Spectral + symmetry "impossible in ITensors, first time possible in Telum" | overstated; ITensors supports a zero-charge QN stage index; the dense-only limit is this repo's implementation |
+| "D_multiplet ≈ χ/3", "50 ↔ 200–300" | unsupported numbers; removed, to be measured |
+| `⟨S_tot²⟩ = 0` to 1e-15 as a test | holds by construction in an SU(2) singlet-sector MPS; not a meaningful test, removed |
+| `dag(A)` "transposes" | wrong; `dag` conjugates and flips arrows only |
+| Authors/affiliations (SNU, LMU, named people) | unverified; `Project.toml` lists only Kiyeon Kim; removed |
+| LurCGT supports G₂ | not confirmed from Telum sources (Telum re-exports `Z, U1, SU, SO, Sp`); removed |
+| Same Néel initial state for both libraries | impossible under SU(2); §4.1 |
+| Heun threshold carries over unchanged | no; the S_tot = 0 spectrum is narrower; §4.4 |
+| Telum example files `MPO.jl`, `DMRG_GS.jl` exist | not at commit `1e3109c`; DMRG is in `test/support/dmrg.jl` |
+| Missing items: MKL dependency, non-registry install, truncation TODO upstream, missing `tdvp`/`OpSum`, no index ids | added (§3.2, §3.4) |
+| Folder name `src_telum/` | conflicts with the `AGENTS.md` layout; now an open decision (§7) |

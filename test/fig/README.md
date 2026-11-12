@@ -1,112 +1,104 @@
-# Fig. 1 comparison (`compare_heisenberg.jl`)
+# Fig. 1 & Fig. 2 comparison (`compare_heisenberg.jl`)
 
-Reproduces the structure of Fig. 1 of the paper on a small chain (default
-`N = 16`): CPU time versus τ, bond dimension inset, and overlap error versus
-the exact imaginary-time-evolved state, comparing
+Reproduces the structure and curves of **Fig. 1** and **Fig. 2** of J. P. Zima et al.
+(*Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on Logarithmic Grids*,
+arXiv:2606.02930) for the 1D spin-$1/2$ antiferromagnetic Heisenberg chain with open
+boundary conditions ($J = 1$), scaling seamlessly from workstation checks ($N = 16$,
+$\tau_{\max} = 20$, $P = 8$) to full paper scale ($N = 100$, $\tau_{\max} = 1024$,
+$P = 16$) without any $\mathcal{O}(2^N)$ exact-diagonalization or state-vector operations:
 
-- **TDVP** (`ITensorTDVP`, uniform `Δτ = 0.1`),
-- **trapezoid** (`n = 4` steps per panel),
-- **spectral** Gauss–Legendre (`p = 4` and `p = 5`, one system per panel),
-  plus the same `p = 4` with `cutoff = 1e-14`, `maxdim = 400` to expose the
-  truncation floor.
-
-`p = 6` is omitted for `N = 16`: the stage DMRG solve stalls at a residual of
-~0.15 (a rank-1 MPS fixed point) for this larger chain, while `p = 4` and
-`p = 5` converge to ~1e-5.  At `N <= 12`, `p = 6` works; see the spectral
-benchmark above.  This is a solver-convergence limitation of the stage
-formulation, not a failure of the collocation formula.
+- **Ground-state energy $E_0$ and spectral width $\Lambda$**: $E_0$ is computed via
+  two-site DMRG (`ITensorMPS.dmrg` in `dmrg_ground_state`), and $E_{\max} = (N-1)/4$ is
+  the exact ferromagnetic eigenvalue, giving $\Lambda = E_{\max} - E_0$ and the explicit
+  Heun stability threshold $\Delta\tau_{\text{crit}} = 2 / \Lambda$.
+- **High-precision MPS reference trajectory $|\psi_{\text{ref}}(\tau)\rangle$**: evolved
+  on the MPS manifold (`maxdim_ref = 400`, `cutoff_ref = 1e-12`) across the union of the
+  finest $n_{\text{ref}} = 16$ logarithmic sub-grid and uniform-TDVP checkpoints.
+  Overlap error is evaluated in $\mathcal{O}(N \chi^3 d)$ via `inner(ψ, ψ_ref)`.
+- **Fig. 1 curves**:
+  - **Uniform 2-site TDVP** ($\Delta\tau = 0.1$, in-process `ITensorMPS.tdvp`),
+  - **Implicit Trapezoid** ($n \in \{4, 8, 16\}$ uniform substeps per panel),
+  - **Spectral Gauss–Legendre collocation** ($p \in \{4, 6\}$, one linear system per panel,
+    solved in the preconditioned Legendre mode basis $\tilde{S} = V^{-1} S$).
+- **Fig. 2 curves** ($n \in \{2, 4, 8, 16\}$ steps per panel on the logarithmic grid):
+  - **Top panel — Explicit Heun** (`heun_step`), alongside the theoretical stability
+    thresholds $\Delta\tau = 2 / \Lambda$,
+  - **Bottom panel — Logarithmic-grid 2-site TDVP** (`ITensorMPS.tdvp` with step $h_j / n$).
 
 Algorithm docs: [`docs/trapezoid.md`](../../docs/trapezoid.md),
 [`docs/spectral.md`](../../docs/spectral.md),
-[`docs/heun.md`](../../docs/heun.md).  The canonical record of the pilot's
-parameters, results and caveats is
-[`docs/benchmarks.md`](../../docs/benchmarks.md); this README owns the runner
-and the artifact list.
+[`docs/heun.md`](../../docs/heun.md).  The canonical record of parameters and results is
+[`docs/benchmarks.md`](../../docs/benchmarks.md) (with workstation details in
+[`docs/benchmarks_pilot_L16.md`](../../docs/benchmarks_pilot_L16.md) and cluster paper-scale details in
+[`docs/benchmarks_paper_L100.md`](../../docs/benchmarks_paper_L100.md)).
 
 ## Files
 
 | File | What |
 |---|---|
-| `compare_heisenberg.jl` | project-environment driver: exact reference, trapezoid, spectral, TDVP subprocess, plot |
-| `compare_tdvp.jl` | TDVP baseline, run in the separate ITensorTDVP environment |
-| `compare_exact.jl` | shared exact reference: sparse Hamiltonian + KrylovKit `exponentiate` (stdlib + KrylovKit only, so it loads in both environments) |
-| `plot_compare.py` | reads the CSVs and writes `compare_N<N>.png` / `.pdf` |
-| `data/` | generated CSVs and the plot |
-
-## Why a subprocess for TDVP
-
-`ITensorTDVP 0.4.10` pins `ITensors 0.6.23`, while this project uses
-`ITensors 0.9.32`; the two cannot coexist in one environment.  The driver
-therefore calls
-
-```bash
-julia --project=<ITensorTDVP project> test/fig/compare_tdvp.jl ...
-```
-
-The ITensorTDVP project defaults to
-`~/Documents/code_projects/ITensor_libs/ITensorTDVP.jl`; override it with
-`ITENSORTDVP_PROJECT`.
-
-## Exact reference
-
-`KrylovKit.exponentiate` is applied to the sparse Heisenberg Hamiltonian
-(`2^N` state vector) — no custom Lanczos.  `KrylovKit` was added as a direct
-dependency of the project for this reference.  For `N = 16`, `2^N = 65536`
-and the sparse matrix has ~5.6e5 nonzeros; each τ reference takes
-0.1–0.7 s.
+| `compare_heisenberg.jl` | unified Fig. 1 & Fig. 2 driver: DMRG $E_0$, high-precision MPS reference $|\psi_{\text{ref}}(\tau)\rangle$, Trapezoid ($n=4,8,16$), Spectral ($p=4,6$), in-process Uniform TDVP, Explicit Heun ($n=2,4,8,16$), and Log-Grid TDVP ($n=2,4,8,16$) |
+| `plot_compare.py` | reads CSVs from a run directory and writes `fig1_compare_N<N>.png/.pdf`, `fig1_loglog_N<N>.png/.pdf`, and `fig2_compare_N<N>.png/.pdf` |
+| `data/` | workstation pilot ($N=16$) CSVs and generated plots |
+| `figures/` | consolidated PNG/PDF figures and paper comparison plots for both $L=16$ and $L=100$ |
 
 ## Run
 
+Workstation validation ($N = 16, \tau_{\max} = 20, P = 8$):
+
 ```bash
-julia --project=. test/fig/compare_heisenberg.jl 16 20 8
-# [N] [tau_max] [P]; the recorded runs use P=8 because the first panel must be
-# small enough for the trapezoid n=4 to be accurate at early τ.  The driver
-# default is P=4; no P=4 control run is stored.
+julia --project=. test/fig/compare_heisenberg.jl 16 20 8 test/fig/data
 ```
 
-`τ_max = 20` and `P = 8` keep the whole comparison well under 30 min on this
-machine.  The driver writes
+Paper-scale HPC configuration ($N = 100, \tau_{\max} = 1024, P = 16$):
 
-```
-test/fig/data/compare_tdvp.csv
-test/fig/data/compare_trapezoid.csv
-test/fig/data/compare_spectral_p4.csv
-test/fig/data/compare_spectral_p5.csv
-test/fig/data/compare_spectral_p4_tight.csv
-test/fig/data/compare_N16.png
-test/fig/data/compare_N16.pdf
+```bash
+julia --project=. test/fig/compare_heisenberg.jl 100 1024 16 test/fig/data_L100
 ```
 
-## Results
+Environment variable overrides:
+- `ITE_REF_MODE=hybrid|tdvp|spectral` (default `hybrid`: 2-site TDVP for $\delta\tau \le 0.05$, $p=4$ spectral with `cutoff = 1e-12, maxdim = 400` for $\delta\tau > 0.05$)
+- `ITE_OVERLAP_METRIC=paper|fidelity_sq` (default `paper`: $\sqrt{1 - |\langle\psi|\psi_{\text{ref}}\rangle|}$)
+- `ITE_FIGS=both|1|2` (default `both`)
+- `ITE_MAXDIM=200`, `ITE_CUTOFF=1e-10`, `ITE_MAXDIM_REF=400`, `ITE_CUTOFF_REF=1e-12`
 
-The final numbers, the exact reference and the caveats are in
-[`docs/benchmarks.md`](../../docs/benchmarks.md); this README does not
-duplicate them.  What the pilot shows qualitatively:
-
-1. **At the paper's cutoff the truncation floor masks the spectral order.**
-   The spectral curve is the most accurate at early τ, but at late τ it
-   flattens and ends up between TDVP and trapezoid; `p=4` and `p=5` are
-   indistinguishable at this cutoff.
-2. **With a tight truncation the spectral curve wins at late τ** — the
-   expected high-order behavior, at roughly twice the CPU time.
-3. **Trapezoid `n=4` is by far the cheapest per unit τ**, but its
-   time-discretization error plateaus.
-4. **TDVP with `Δτ=0.1`** is the best of the fixed-cutoff methods at late τ,
-   but its error is flat from τ≈4 onward (time-discretization floor).
-5. **`p=6` is not usable at N=16** with the current stage solve: it stalls at
-   the rank-1 initial-guess fixed point, while `p=4` and `p=5` converge.
-   At `N <= 12`, `p=6` works.
-
-The full driver (including the one-time TDVP subprocess, the exact reference
-at every τ and the `mps_to_vector` measurement) runs in ~15–20 min on this
-machine, under the 30 min budget.  The `time` column in the CSVs is
-stepper-only and excludes those costs, so the column sum is not the driver
-wall time.
-
-![Fig. 1 comparison for N=16](data/compare_N16.png)
-
-The plot script can be rerun separately:
+The plot script can be rerun standalone:
 
 ```bash
 .venv/bin/python test/fig/plot_compare.py test/fig/data 16 20
+```
+
+### Optional Cloud Offload via `google-colab-cli` (Memory $> 16\text{ GiB}$ / Background Sweeps)
+
+For CPU workloads exceeding local `16 GiB` RAM (up to `50 GiB`, e.g., $N \approx 20\text{--}60$ or high-`maxdim` sweeps), `x86_64`+`MKL` tests, or multi-parameter background sweeps to spare local workstation load, runs can be offloaded headlessly to Google Colab using [`googlecolab/google-colab-cli`](https://github.com/googlecolab/google-colab-cli) (installed locally via `uv tool install google-colab-cli`). Note that **Apple M4 is $\sim 2.7\times$ faster** per run than Colab High-RAM CPU (EPYC 7B12), and cold setup takes $\sim 1.8\text{ min}$, so keep single-shot $N \le 16$ runs local. Under **Google AI Pro** (`200 CU` observed), High-RAM CPU burns `0.26 CU/hr` (`0.08 CU/hr` Standard CPU; `1.15 CU/hr` `T4` GPU).
+
+> **Notes:**
+> - `--auth=oauth2` is the CLI default (Keychain-cached); global flags like `--auth` must precede the subcommand (`colab --auth=oauth2 new ...`).
+> - Never use `colab drivemount` from headless agents (it blocks on interactive browser consent); transfer code/results as tarballs via `colab upload` / `colab download`.
+> - Prefer `colab ssh -s <name> -- "<cmd>" </dev/null` for shell/Julia commands; if SSH hits 429 connection limits, fall back to `colab exec -s <name> --timeout 0` (the default `30s` idle timeout fails quiet Julia runs).
+
+```bash
+# 1. Provision a named 50 GiB high-memory CPU session
+colab new -s ite-bench --high-mem
+
+# 2. Package and upload code (avoids interactive drivemount)
+tar -czf /tmp/ite_bundle.tar.gz Project.toml Manifest.toml src test/mps_bench test/fig/compare_heisenberg.jl test/fig/plot_compare.py
+colab upload -s ite-bench /tmp/ite_bundle.tar.gz /content/ite_bundle.tar.gz
+
+# 3. Install exact Julia 1.13.2 and unpack (once per session)
+colab ssh -s ite-bench -- "mkdir -p /content/imaginary_time_evo && \
+  tar -xzf /content/ite_bundle.tar.gz -C /content/imaginary_time_evo && \
+  curl -fsSL https://install.julialang.org | sh -s -- -y --default-channel 1.13.2" </dev/null
+
+# 4. Instantiate, run benchmark + plotting, and download outputs
+colab ssh -s ite-bench -- "cd /content/imaginary_time_evo && \
+  ~/.juliaup/bin/julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()' && \
+  ~/.juliaup/bin/julia --project=. test/fig/compare_heisenberg.jl 16 20 8 /content/out && \
+  python3 test/fig/plot_compare.py /content/out 16 20 && \
+  tar -czf /content/out.tar.gz -C /content out" </dev/null
+colab download -s ite-bench /content/out.tar.gz ./colab_out.tar.gz
+
+# 5. Inspect compute-unit burn rate / balance and tear down the session when done
+colab usage
+colab stop -s ite-bench
+colab sessions
 ```

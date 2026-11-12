@@ -9,8 +9,9 @@ part of the production path.  Production code lives in
 |---|---|
 | [`itensor_symmetry.md`](itensor_symmetry.md) | investigation of QN / symmetry protection in ITensors and ITensorMPS (Index arrows, flux, block-sparse tensors, MPS, MPO, factorizations, fermions) |
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
-| `test_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
-| [`docs/custom_linsolver.md`](docs/custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
+| `test_custom_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
+| [`custom_linsolver.md`](custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
+| [`telum_migration_zh.md`](telum_migration_zh.md) | superseded Chinese first draft of the Telum.jl migration guide; the verified version is [`docs/telum_migration.md`](../docs/telum_migration.md) |
 
 ## Symmetry notes
 
@@ -31,7 +32,7 @@ the rules that matter for this project:
 
 The hand-written solver was removed from the production path to avoid
 duplicating the library (see
-[`docs/custom_linsolver.md`](docs/custom_linsolver.md) §11); it is kept here
+[`custom_linsolver.md`](custom_linsolver.md) §11); it is kept here
 because it exposes the local GMRES residual, the discarded weight and the
 matvec count, which `linsolve` does not return.
 
@@ -39,7 +40,7 @@ Run the verification from this folder:
 
 ```bash
 cd ref
-julia --project=.. test_linsolver.jl
+julia --project=.. test_custom_linsolver.jl
 ```
 
 Using the module from the project root:
@@ -56,7 +57,7 @@ x, ginfo = CustomLinsolver.gmres_solve(A, b; krylovdim = 10, maxiter = 1)
 
 ## Verification summary
 
-`test_linsolver.jl` checks, for the trapezoid settings of the paper
+`test_custom_linsolver.jl` checks, for the trapezoid settings of the paper
 (`maxdim = 64`, `cutoff = 1e-10`, one sweep, Krylov dimension 10):
 
 | check | result |

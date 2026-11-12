@@ -1,9 +1,8 @@
 # Global Knowledge Map (MOC)
 
-> **Vault scope.** 14 active project Markdown documents (this MOC excluded).
-> `test/cpp_dmrg/README.md` is a retired stub and is not indexed.  The
-> `.pytest_cache/`, `.obsidian/`, `.venv/` and `test/fig/data/` entries are
-> generated or tool-owned and are not notes.
+> **Vault scope.** Active project Markdown documents (this MOC excluded).
+> The `.pytest_cache/`, `.obsidian/`, `.venv/`, `test/fig/data/`, and `cluster_results/`
+> entries are generated, data-holding, or tool-owned.
 >
 > **Linking convention.** Wikilinks are vault-relative.  Every wikilink below
 > resolves to an existing file.  This file is the only index; topic notes carry
@@ -19,7 +18,8 @@
 | understand the trapezoid method | [`docs/trapezoid.md`](docs/trapezoid.md) |
 | understand the higher-order spectral method | [`docs/spectral.md`](docs/spectral.md) |
 | understand the explicit comparison method | [`docs/heun.md`](docs/heun.md) |
-| see the Fig. 1 pilot parameters and results | [`docs/benchmarks.md`](docs/benchmarks.md) |
+| see the benchmark index ($L = 16$ pilot & $L = 100$ paper scale) | [`docs/benchmarks.md`](docs/benchmarks.md) |
+| plan the migration to Telum.jl | [`docs/telum_migration.md`](docs/telum_migration.md) |
 | run or extend the benchmarks | [`test/README.md`](test/README.md) |
 | submit on the cluster | [`hpc/README.md`](hpc/README.md) |
 | inspect the historical solver / symmetry work | [`ref/README.md`](ref/README.md) |
@@ -33,6 +33,8 @@
   where planned work is recorded.
 - **Coding and layout rules** — [`AGENTS.md`](AGENTS.md): library-first rule,
   layout table, QN/dense conventions, benchmark tolerances.
+- **Telum.jl migration guide** — [`docs/telum_migration.md`](docs/telum_migration.md):
+  systematic method comparison, API mapping, linsolve adaptation plan, and roadmap.
 
 ### Methods
 
@@ -52,24 +54,33 @@
   commands, environment split.
 - **Small-system results** — [`test/mps_bench/README.md`](test/mps_bench/README.md):
   DMRG, trapezoid, Heun and spectral checks against dense ED.
-- **Fig. 1 pilot record** — [`docs/benchmarks.md`](docs/benchmarks.md): model,
-  exact reference, every parameter, the five final numbers, and the caveats.
-  This is the canonical description of the pilot; the test READMEs own the
-  commands and artifact list.
-- **Fig. 1 runner** — [`test/fig/README.md`](test/fig/README.md): the driver,
-  the TDVP subprocess, and the CSV/PNG/PDF artifacts.
+- **Benchmark index** — [`docs/benchmarks.md`](docs/benchmarks.md):
+  dual-tier benchmark architecture ($L = 16$ pilot vs $L = 100$ paper scale),
+  notation unification ($L$ vs $N$), cross-scale comparison table, and findings.
+- **Workstation pilot record ($L = 16$)** — [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md):
+  model, DMRG $E_0$, high-precision MPS reference trajectory, every numerical parameter,
+  the recorded CSV results for Fig. 1 and Fig. 2 ($L = 16$), and the caveats.
+- **Paper-scale benchmark record ($L = 100$)** — [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md):
+  production scale-out ($L=100, \tau_{\max}=1024, P=16$ for Fig. 1; $\tau_{\max}=20, P=8$ for Fig. 2),
+  exact theoretical thresholds, completed logs, and placeholders for pending HPC curves.
+- **Fig. 1 & Fig. 2 runner** — [`test/fig/README.md`](test/fig/README.md): the
+  unified driver (`compare_heisenberg.jl`), in-process TDVP, and the CSV/PNG/PDF
+  artifacts.
 
-### Execution
+### Execution and data
 
 - **HPC runbook** — [`hpc/README.md`](hpc/README.md): LMU `kng` paths, module
-  and environment setup, `pilot.sbatch` / `scan.sbatch`, validation gate, and
-  the missing checkpointing, run manifest and seeding.
+  and environment setup, `pilot.sbatch` / `scan.sbatch` / `paper.sbatch`, and
+  the validation gate.
+- **Cluster results** — `cluster_results/`: synchronized SLURM job outputs
+  (CSV metrics and generated figures) for paper-scale ($L = 100$) runs.
+- **Governance reports** — `reports/`: historical audits and canonical map.
 
 ### Reference and history
 
 - **Reference index** — [`ref/README.md`](ref/README.md): what is reference
   code, what is investigation, and why none of it is a second production path.
-- **Hand-written solver** — [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md):
+- **Hand-written solver** — [`ref/custom_linsolver.md`](ref/custom_linsolver.md):
   formulas and algorithm of the removed two-site DMRG-GMRES solver, plus the
   delegation history and the formula-level comparison with `ITensorMPS.linsolve`.
 - **QN / symmetry investigation** — [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md):
@@ -92,7 +103,7 @@
 - [`hpc/README.md`](hpc/README.md) <-> [`PROJECT.md`](PROJECT.md) §7 and
   [`test/fig/README.md`](test/fig/README.md): the runbook executes the plan and
   reproduces the pilot's artifacts.
-- [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md)
+- [`ref/custom_linsolver.md`](ref/custom_linsolver.md)
   <-> [`AGENTS.md`](AGENTS.md): the delegation section is the concrete
   enforcement of the library-first rule.
 - [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) <-> [`docs/trapezoid.md`](docs/trapezoid.md)
@@ -107,30 +118,32 @@
 | [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-11-03) | README, MOC, benchmarks, hpc |
 | [`AGENTS.md`](AGENTS.md) | coding and layout rules | current | README, MOC, ref |
 | [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; numbers pre-audit | README, MOC, spectral, heun, bench |
-| [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | prototype; dense-only | README, MOC, trapezoid, bench |
-| [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; numbers `REQUIRES RERUN` | README, MOC, trapezoid, test |
-| [`docs/benchmarks.md`](docs/benchmarks.md) | Fig. 1 pilot record | data frozen 2026-10-21 | README, MOC, PROJECT, test/fig |
+| [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`); dense-only | README, MOC, trapezoid, bench |
+| [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; Fig. 2 thresholds recorded | README, MOC, trapezoid, test |
+| [`docs/benchmarks.md`](docs/benchmarks.md) | Central benchmark index | current (dual-tier architecture) | README, MOC, PROJECT, test/fig |
+| [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md) | Fig. 1 & Fig. 2 workstation pilot record ($L = 16$) | data updated 2026-11-11 | benchmarks, MOC, test/fig |
+| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$) | data updated 2026-11-12 | benchmarks, MOC, hpc |
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |
-| [`test/fig/README.md`](test/fig/README.md) | Fig. 1 runner and artifacts | current | README, MOC, test, benchmarks |
-| [`hpc/README.md`](hpc/README.md) | cluster runbook | draft (2026-11-02) | README, MOC, PROJECT |
+| [`test/fig/README.md`](test/fig/README.md) | Fig. 1 & Fig. 2 runner and artifacts | current (2026-11-11) | README, MOC, test, benchmarks |
+| [`hpc/README.md`](hpc/README.md) | cluster runbook | current (2026-11-11) | README, MOC, PROJECT |
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
-| [`ref/docs/custom_linsolver.md`](ref/docs/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
+| [`ref/custom_linsolver.md`](ref/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
 | [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation | reference | ref, MOC, docs |
 
 ## Known documentation gaps
 
 These are content gaps, not a note-creation wishlist:
 
-1. `p = 6` at `N = 16`: the rank-1 fixed point is asserted in
-   `src/spectral.jl` and the READMEs, but no residual trace or CSV is stored.
-2. The Heun log-grid experiment never crosses `h_crit`; the failure is shown
-   only when every step is already above it.
+1. **Resolved (2026-11-11):** the `p = 6, 8` stage-DMRG rank-1 stall was
+   eliminated by Legendre-basis preconditioning (`S_leg = V \ S`) and a rank-2
+   Legendre–Euler initial guess (`src/spectral.jl`, `docs/spectral.md` §4.3).
+2. **Resolved (2026-11-11):** the Heun stability threshold crossings
+   ($\Delta\tau_{\mathrm{crit}} = 2/\Lambda$) are now located and stored in
+   `test/fig/data/compare_heun_thresholds.csv` (`compare_heisenberg.jl`).
 3. `test/mps_bench` results are printed only; there is no CSV or log artifact,
-   so the tables cannot be re-derived without a rerun.
-4. The TDVP CSV reuse in `compare_heisenberg.jl` does not record `N`, `maxdim`,
-   `cutoff` or `Δτ`, so a stale file can be silently accepted.
-5. No single CI entry point; verification is manual.
+   so those small-system tables cannot be re-derived without a rerun.
+4. No single CI entry point; verification is manual.
 
 ## Maintenance rules
 
