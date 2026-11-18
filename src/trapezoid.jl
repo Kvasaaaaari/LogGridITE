@@ -128,7 +128,7 @@ end
     trapezoid_step(H, ψ, Δτ; shift=0.0, maxdim=200, cutoff=1e-10,
                    nsweeps=1, krylovdim=10, gmres_maxiter=1, gmres_tol=1e-12,
                    alg="densitymatrix", add_alg=nothing,
-                   normalize_state=false, outputlevel=0)
+                   init_guess=:auto, normalize_state=false, outputlevel=0)
 
 Advance the MPS `ψ` by one implicit trapezoid step of imaginary time `Δτ`,
 
@@ -140,8 +140,11 @@ Steps:
 
 1. [`trapezoid_rhs`](@ref) forms `|b>` with the density-matrix MPO-MPS
    algorithm and compresses the direct sum.
-2. `|x>` is initialized to `|b>` -- the forward-Euler half-step used as the
-   initial guess in the paper.
+2. `|x>` initial guess (`init_guess`): `:rhs` uses `|b>` (forward-Euler
+   half-step); `:state` uses `|ψ>`; `:auto` (default) uses `|b>` when
+   `(Δτ/2) * abs(shift) <= 1.0` and switches to the uncontaminated `|ψ>` in
+   the stiff large-step regime (`(Δτ/2) * abs(shift) > 1.0`), avoiding
+   high-energy mode amplification in the initial guess.
 3. The linear system `(a0 I + a1 H)|x> = |b>` with `a0 = 1 - Δτ shift/2` and
    `a1 = Δτ/2` is solved by `ITensorMPS.linsolve`, the two-site DMRG-style
    solver with projected right-hand side and KrylovKit GMRES local solves
@@ -168,6 +171,7 @@ function trapezoid_step(
         gmres_tol::Real = 1e-12,
         alg::String = "densitymatrix",
         add_alg::Union{Nothing, String} = nothing,
+        init_guess::Symbol = :auto,
         normalize_state::Bool = false,
         outputlevel::Int = 0
     )
@@ -179,6 +183,14 @@ function trapezoid_step(
 
     b = trapezoid_rhs(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)
 
+    x0 = if init_guess === :state || (init_guess === :auto && c * abs(shift) > 1.0)
+        copy(ψ)
+    elseif init_guess === :rhs || init_guess === :auto
+        copy(b)
+    else
+        error("unknown init_guess = $init_guess (use :auto, :state, or :rhs)")
+    end
+
     # (1 - c*shift) I + c H = I + c (H - shift I)
     #
     # `linsolve` is the documented ITensorMPS solver for (a0 + a1*A)x = b:
@@ -186,7 +198,7 @@ function trapezoid_step(
     # GMRES local solves.  `verbosity = 0` suppresses KrylovKit's warnings
     # when a local GMRES cycle reaches its Krylov dimension before `tol`.
     x = ITensorMPS.linsolve(
-        H, b, copy(b), 1 - c * shift, c;
+        H, b, x0, 1 - c * shift, c;
         nsweeps,
         maxdim,
         cutoff,

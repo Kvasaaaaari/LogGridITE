@@ -261,9 +261,12 @@ The Legendre Vandermonde matrix $V$ is well conditioned ($\operatorname{cond}_2(
 
 Left-multiplying by $V^{-1}\otimes\hat I$ to form (6) in the consistent Legendre basis ($\tilde S = V^{-1} S$, $\mathrm{rhs} = \mathbf e_1\otimes|\psi_a\rangle$) and seeding `init` with the first-order Legendre–Euler approximation $|c_0\rangle \approx (1 + \tfrac{h}{2}s)|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$, $|c_1\rangle \approx \tfrac{h}{2}s|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$ completely eliminates the rank-1 stagnation: $p = 2, 4, 6, 8$ all converge smoothly with `nsweeps = 4, krylovdim = 20` `[IMPL]` [`src/spectral.jl:335-383`](../src/spectral.jl#L335-L383).
 
-### 4.4 Dense-only limitation
+### 4.4 $U(1)$ Quantum-Number Support and Stage Flux
 
-The stage site is a dense `Index(p, "Stage")` [`src/spectral.jl:340`](../src/spectral.jl#L340).  Because ITensors cannot mix dense and QN-conserving (block-sparse) indices in `combined_mpo`, `spectral_step` errors on `hasqns(H)` `[IMPL]` [`src/spectral.jl:330-333`](../src/spectral.jl#L330-L333); `trapezoid_step` covers QN runs.  Supporting QNs would require a zero-charge stage index `Index([QN() => p], "Stage")` and QN-flux-consistent MPO links (see [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md)) `[RECON]`.
+Both dense and QN-conserving (`hasqns(H) == true`) site indices are supported `[IMPL]` [`src/spectral.jl:188-209`](../src/spectral.jl#L188-L209), [`src/spectral.jl:449-466`](../src/spectral.jl#L449-L466). When `hasqns(H)` is true:
+
+- The auxiliary stage site carries zero quantum charge, `t = Index([QN() => p], "Stage"; dir = ITensors.Out)` (so every Legendre coefficient state $|c_\mu\rangle$ stays in the same global QN sector as $|\psi\rangle$), and `combined_mpo` prepends a `QN() => 1` identity channel on every MPO link `b[j]`.
+- `ITensorMPS.linsolve` and `apply(..., alg="densitymatrix")` preserve block-sparse QN symmetry end to end (validated in `test/mps_bench/spectral_heisenberg.jl` Test B2 and the $L=100$ campaign). See [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md) §8.1–§8.3 for the stage flux rules and why sequential BLAS/block-sparse outperforms `threaded_blocksparse` on 1D chains at $\chi \le 200$.
 
 ---
 
@@ -271,18 +274,26 @@ The stage site is a dense `Index(p, "Stage")` [`src/spectral.jl:340`](../src/spe
 
 ### 5.1 Operations in one call of `spectral_step` (Option 1)
 
-The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p-1} |\mu\rangle\otimes|c_\mu\rangle$ on $L+1$ sites `[stage, site 1, …, site L]`, where $\mu\in\{0,\dots,p-1\}$ maps to `m = 1:p` on the $p$-dimensional stage index $t$.  One call of `spectral_step` runs six steps `[RECON]`, `[IMPL]` [`src/spectral.jl:317-402`](../src/spectral.jl#L317-L402):
+The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p-1} |\mu\rangle\otimes|c_\mu\rangle$ on $L+1$ sites `[stage, site 1, …, site L]` (or solved block-by-block in $1\times 1$ / $2\times 2$ Schur blocks when `solver = :schur`), where $\mu\in\{0,\dots,p-1\}$ maps to `m = 1:p` on the stage index $t$.  One call of `spectral_step` runs six steps `[RECON]`, `[IMPL]` [`src/spectral.jl:433-582`](../src/spectral.jl#L433-L582):
 
 1. **A1 — quadrature and Legendre rule.**  `spectral_rule(p)` builds `(; x, w, V, S, S_leg)` via Golub–Welsch and (4) with $\tilde S = \mathtt{S\_leg} = V^{-1}S$, then forms $A = I_p - \tfrac h2 s\,\tilde S$ and $B = \tfrac h2\tilde S$ of (6).
-2. **A2 — stage MPO.**  `combined_mpo(H, t, A, B)` builds $\hat{\mathcal M} = A\otimes\hat I + B\otimes\hat H$ on the $L+1$ sites:
+2. **A2 — stage MPO.**  `combined_mpo(H, t, A, B)` builds $\hat{\mathcal M} = A\otimes\hat I + B\otimes\hat H$ on the $L+1$ sites (preserving QNs via zero-charge channels when `hasqns(H)`):
    - **stage site $M_0(t',t,b_0)$:** link $b_0$ has dimension **2**; channel $b_0=1$ carries $A$ (identity string) and channel $b_0=2$ carries $B$ ($\hat H$ string);
    - **first physical site $M_1(b_0,b_1,s_1',s_1)$:** link $b_1$ has dimension $D_1+1$ ($D_1=\operatorname{dim}(\operatorname{linkind}(\hat H,1))$); channel $1\to 1$ carries $\hat I$, while channel $2\to 2,\dots,D_1+1$ starts $H^{[1]}$;
    - **bulk sites $M_n(b_{n-1},b_n,s_n',s_n)$ ($2\le n\le L-1$):** link $b_n$ has dimension $D_n+1$; channel $1\to 1$ carries $\hat I$ and channels $2,\dots,D_n+1$ carry $H^{[n]}$;
    - **last site $M_L(b_{L-1},s_L',s_L)$:** closes both the $\hat I$ and $H^{[L]}$ channels.
-3. **A3 — right-hand side and Legendre–Euler initial guess.**  `_stage_mps(t, ψ, e1)` forms $|\Psi_0\rangle = |0\rangle\otimes|\psi_a\rangle$ ($\mathbf e_1 = (1,0,\dots,0)^T$) with stage–physical link dimension $1$.  For $p > 1$, `init` is seeded with the rank-2 first-order Legendre–Euler state $((1+cs)|0\rangle + cs|1\rangle)\otimes|\psi_a\rangle - c(|0\rangle+|1\rangle)\otimes\hat H|\psi_a\rangle$ ($c = h/2$) via `apply(H, ψ; alg="densitymatrix", maxdim, cutoff)` and `+(_stage_mps(t, ψ, v_ψ), _stage_mps(t, Hψ, v_H); alg="densitymatrix", maxdim, cutoff)` (`init = copy(rhs)` when $p=1$).
-4. **A4 — linear solve.**  `ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)` solves $\hat{\mathcal M}|\Psi\rangle = |\Psi_0\rangle$ (`a0 = 0.0, a1 = 1.0`, default `nsweeps = 4, krylovdim = 20`).
-5. **A5 — extract $|c_0\rangle$ and evaluate endpoint.**  `_coefficient(Ψ, t, 1)` shifts the orthogonality centre to site 1 (`orthogonalize!(Ψ, 1)`), slices $\mu=0$ (`m = 1`) via `T = Ψ[1] * onehot(t => 1)`, and contracts `first = T * Ψ[2]` to yield $|c_0\rangle$.  Then `apply(H, c0; alg="densitymatrix", maxdim, cutoff)` computes $\hat H|c_0\rangle$, and `+(...; alg="densitymatrix", maxdim, cutoff)` evaluates (10) (using the two-term sum `+(ψ, (-h)*Hc0)` when `shift == 0`).
-6. **A6 — optional normalisation.**  If `normalize_state = true`, call `normalize!(ψb)`.
+3. **A3 — right-hand side and stiffness-guarded initial guess (`init_guess`).**  `_stage_mps(t, ψ, e1)` forms $|\Psi_0\rangle = |0\rangle\otimes|\psi_a\rangle$ ($\mathbf e_1 = (1,0,\dots,0)^T$). `_resolve_init_mode` selects the effective guess `[IMPL]` [`src/spectral.jl:344-360`](../src/spectral.jl#L344-L360):
+   - `:euler` ($c|s| \le 1$ under `:auto`): rank-2 first-order Legendre–Euler state via `apply(H, ψ)` with step $c_{\text{eff}} = c = h/2$;
+   - `:rhs` (stiff evolved states $c|s| > 1, \chi > 1$ under `:auto`): uncontaminated `copy(rhs)` (`e_1 ⊗ |ψ_a⟩`), skipping `apply(H, ψ)` and avoiding $\mathcal{O}(c\Lambda)$ amplification of residual high-energy modes;
+   - `:damped` (stiff rank-1 states $\chi = 1$, avoiding rank-1 stagnation): damped Legendre–Euler guess with $c_{\text{eff}} = c / (1 + c|s|)$ (`c_eff * abs(s) < 1`).
+4. **A4 — linear solve (`solver = :coupled | :schur`).**
+   - `:coupled` (default): `ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)` solves the full $p\times p$ system $\hat{\mathcal M}|\Psi\rangle = |\Psi_0\rangle$ (`a0 = 0.0, a1 = 1.0`, default `nsweeps = 4, krylovdim = 20`).
+   - `:schur`: computes the Real Schur decomposition $\tilde S = Z T Z^T$ (`schur(rule.S_leg)`), transforms $\mathbf e_1 \to Z^T\mathbf e_1$, and back-substitutes `1×1` / `2×2` real diagonal blocks from $p$ down to $1$ so each `linsolve` operates on at most 2 coupled stage modes `[IMPL]` [`src/spectral.jl:497-560`](../src/spectral.jl#L497-L560).
+5. **A5 — endpoint update (`endpoint = :quadrature | :modal | :auto`).**  `_coefficient(Ψ, t, 1)` (or weighted sum across `Z[1, :]` in `:schur` mode) extracts $|c_0\rangle$:
+   - `:quadrature` (`_quadrature_endpoint`): evaluates $|\psi_b\rangle = |\psi_a\rangle + h s|c_0\rangle - h\hat H|c_0\rangle$ (`apply` + `+`);
+   - `:modal` (`_modal_endpoint`, or `sum_k w_out[k] y_k` for `:schur`): evaluates $|\psi(\tau(1))\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ directly without applying $\hat H$ or scaling $|c_0\rangle$ errors by $h$, preventing $\mathcal{O}(h\Lambda)$ error magnification when $\chi_{\text{stage}}$ hits `maxdim`;
+   - `:auto`: uses `:modal` when `chi_stage >= maxdim` or `(h/2)*|shift| > 15`, and `:quadrature` otherwise `[IMPL]` [`src/spectral.jl:494-496`](../src/spectral.jl#L494-L496).
+6. **A6 — optional normalisation.**  If `normalize_state = true`, call `normalize!(ψb)`. Both stage bond dimension (`info.maxlinkdim = chi_stage`) and physical endpoint bond dimension (`info.state_maxlinkdim = maxlinkdim(ψb)`) are returned.
 
 ### 5.2 Cost scaling
 
@@ -313,6 +324,8 @@ Option 2 avoids the stage site, but was rejected for two reasons `[RECON]`, `[IM
 | 8 | 4.6 | 8140 | 3040 |
 | 10 | 5.3 | $1.11\times 10^5$ | $3.8\times 10^4$ |
 
+An orthogonal alternative added as `solver = :schur` avoids both defects of Option 2: factorizing $\tilde S = Z T Z^T$ via real Schur decomposition yields an exact orthogonal change of basis ($\operatorname{cond}_2(Z) = 1$) and real quasi-upper-triangular $T$ with $1\times 1$ / $2\times 2$ diagonal blocks, keeping every intermediate MPS purely real with at most 2 coupled modes per `linsolve` block (`benchmarks_paper_L100.md` §2.4).
+
 ---
 
 ## 6. Implementation map
@@ -325,25 +338,27 @@ Option 2 avoids the stage site, but was rejected for two reasons `[RECON]`, `[IM
 | `gauss_legendre(p)` | [`src/spectral.jl:112-120`](../src/spectral.jl#L112-L120) | Golub–Welsch nodes/weights via `eigen(SymTridiagonal(zeros(p), β))` |
 | `_legendre_all(x, pmax)` | [`src/spectral.jl:123-133`](../src/spectral.jl#L123-L133) | three-term recurrence for $P_0(x),\dots,P_{p_{\max}}(x)$ |
 | `spectral_rule(p)` | [`src/spectral.jl:150-164`](../src/spectral.jl#L150-L164) | builds `(; x, w, V, S, S_leg)` on $[-1,1]$ using (4) and `S_leg = V \ S` (A1) |
-| `combined_mpo(H, t, A, B)` | [`src/spectral.jl:182-248`](../src/spectral.jl#L182-L248) | builds $A\otimes\hat I + B\otimes\hat H$ with bond dim $2$ then $D_j+1$ (A2) |
-| `_stage_mps(t, ψ, v)` | [`src/spectral.jl:255-267`](../src/spectral.jl#L255-L267) | builds $(\sum_m v_m|m\rangle)\otimes|\psi\rangle$ on $L+1$ sites (A3) |
-| `_coefficient(Ψ, t, m)` | [`src/spectral.jl:271-280`](../src/spectral.jl#L271-L280) | `orthogonalize!(Ψ, 1)`, `onehot(t => m)` slice, and link contraction (A5) |
-| `spectral_step` signature | [`src/spectral.jl:317-328`](../src/spectral.jl#L317-L328) | defaults `p=4`, `nsweeps=4`, `krylovdim=20`, `gmres_maxiter=1` |
-| guards (`L >= 2`, `!hasqns`) | [`src/spectral.jl:329-333`](../src/spectral.jl#L329-L333) | rejects 1-site chains and QN-conserving MPOs (§4.4) |
-| `A`, `B`, `M`, `rhs`, `init` assembly | [`src/spectral.jl:335-363`](../src/spectral.jl#L335-L363) | A1–A3 (preconditioned $A, B$, $\mathbf e_1\otimes|\psi_a\rangle$, and rank-2 Legendre–Euler `init`) |
-| `ITensorMPS.linsolve` call | [`src/spectral.jl:372-383`](../src/spectral.jl#L372-L383) | A4 with `a0 = 0.0`, `a1 = 1.0`, `tol = 1e-12` |
-| endpoint update (`c0`, `Hc0`, `ψb`) | [`src/spectral.jl:385-391`](../src/spectral.jl#L385-L391) | A5: `_coefficient(Ψ, t, 1)`, `apply`, and `+(...; alg="densitymatrix")` |
-| optional `normalize!` & return | [`src/spectral.jl:393-401`](../src/spectral.jl#L393-L401) | A6; returns `(; state, c0, info = (; p, nsweeps, maxlinkdim))` |
+| `combined_mpo(H, t, A, B)` | [`src/spectral.jl:182-262`](../src/spectral.jl#L182-L262) | builds $A\otimes\hat I + B\otimes\hat H$ with bond dim $2$ then $D_j+1$, dense & QN-safe (A2) |
+| `_stage_mps(t, ψ, v)` | [`src/spectral.jl:269-284`](../src/spectral.jl#L269-L284) | builds $(\sum_m v_m|m\rangle)\otimes|\psi\rangle$ on $L+1$ sites (A3) |
+| `_coefficient(Ψ, t, m)` | [`src/spectral.jl:288-297`](../src/spectral.jl#L288-L297) | `orthogonalize!(Ψ, 1)`, `onehot(dag(t) => m)` slice, and link contraction (A5) |
+| `_modal_endpoint(Ψ, t)` | [`src/spectral.jl:303-318`](../src/spectral.jl#L303-L318) | sums Legendre modes at $x=+1$ ($\sum_\mu |c_\mu\rangle$) without `apply(H, c0)` (A5) |
+| `_sum_weighted_mps` & `_quadrature_endpoint` | [`src/spectral.jl:320-340`](../src/spectral.jl#L320-L340) | weighted MPS sum for Schur reconstruction & quadrature endpoint helper |
+| `_resolve_init_mode` & `_build_block_init` | [`src/spectral.jl:344-386`](../src/spectral.jl#L344-L386) | `:auto` / `:euler` / `:rhs` / `:damped` initial-guess policy and block assembly (A3) |
+| `spectral_step` signature & guards | [`src/spectral.jl:433-460`](../src/spectral.jl#L433-L460) | defaults `p=4`, `nsweeps=4`, `krylovdim=20`, `init_guess=:auto`, `endpoint=:quadrature`, `solver=:coupled` |
+| `:coupled` path | [`src/spectral.jl:468-496`](../src/spectral.jl#L468-L496) | $p\times p$ stage MPO + `ITensorMPS.linsolve` + endpoint dispatch |
+| `:schur` path | [`src/spectral.jl:497-560`](../src/spectral.jl#L497-L560) | Real Schur $\tilde S = Z T Z^T$ with `1×1`/`2×2` block back-substitution |
+| `normalize!` & return | [`src/spectral.jl:562-582`](../src/spectral.jl#L562-L582) | A6; returns `(; state, c0, info = (; p, nsweeps, maxlinkdim, state_maxlinkdim))` |
 
 ### 6.2 Which library call does what
 
 | operation | call | note |
 |---|---|---|
 | Jacobi eigenproblem for Gauss nodes | `LinearAlgebra.eigen(SymTridiagonal(zeros(p), β))` | no Gauss–Legendre routine in stdlib / ITensors (`AGENTS.md` check) |
+| Real Schur block decoupling (`solver=:schur`) | `LinearAlgebra.schur(rule.S_leg)` | orthogonal real $Z$ ($\operatorname{cond}_2(Z)=1$) and quasi-upper-triangular $T$ |
 | stage linear system $\hat{\mathcal M}\lvert\Psi\rangle=\lvert\Psi_0\rangle$ | `ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)` | two-site DMRG sweeps + KrylovKit GMRES ([`trapezoid.md`](trapezoid.md) App. A) |
-| extract $\mu=0$ coefficient MPS | `orthogonalize!(Ψ, 1)` then `(Ψ[1] * onehot(t => 1)) * Ψ[2]` | exact tensor slice; no SVD or truncation |
-| $\hat H\lvert\psi_a\rangle$ (for `init`) and $\hat H\lvert c_0\rangle$ | `apply(H, ...; alg="densitymatrix", maxdim, cutoff)` | compressed MPO–MPS product |
-| endpoint sum (10) | `+(ψ, (h*shift)*c0, (-h)*Hc0; alg="densitymatrix", maxdim, cutoff)` | uses `alg="densitymatrix"` directly (two-term sum when `shift == 0`) |
+| extract $\mu=0$ or modal sum at $x=+1$ | `orthogonalize!(Ψ, 1)` + `(Ψ[1] * vec) * Ψ[2]` | exact site-1 tensor contraction; `_modal_endpoint` re-truncates at `(maxdim, cutoff)` |
+| $\hat H\lvert\psi_a\rangle$ (when Euler/damped) and $\hat H\lvert c_0\rangle$ | `apply(H, ...; alg="densitymatrix", maxdim, cutoff)` | compressed MPO–MPS product |
+| quadrature endpoint sum (10) | `+(ψ, (h*shift)*c0, (-h)*Hc0; alg="densitymatrix", maxdim, cutoff)` | uses `alg="densitymatrix"` directly (two-term sum when `shift == 0`) |
 
 ### 6.3 Minimal call
 
@@ -351,7 +366,7 @@ Option 2 avoids the stage site, but was rejected for two reasons `[RECON]`, `[IM
 using ITensors, ITensorMPS
 include("src/spectral.jl"); using .Spectral
 
-sites = siteinds("S=1/2", 10)          # dense indices required (!hasqns)
+sites = siteinds("S=1/2", 10; conserve_qns = true)  # or dense siteinds("S=1/2", 10)
 os = OpSum()
 for j in 1:9
     os += 0.5, "S+", j, "S-", j+1
@@ -383,12 +398,13 @@ Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) 
 | scheme has classical order $2p$ and $Q = 2A_{\mathrm{Gauss\ RK}}$ | §3.4 Eq. (8); audit recomputed order $4.86/4.93$ at $p=2$; numpy check $p\le 6$ | MATCH (formula level) |
 | MPS runs at `cutoff = 1e-10` display order $2p$ across $p=2,4,6,8$ | Test C/D in `spectral_heisenberg.jl` | **DRIFT** — masked by $\sim 10^{-5}$ truncation floor at `1e-10`; order appears at `1e-14` (print-only `[F5]`) |
 | $p=6, 8$ converge without rank-1 stagnation in Legendre mode basis $\tilde S = V^{-1}S$ | Test C/D in `spectral_heisenberg.jl` ($N=10$) and `compare_spectral_p{4,6}.csv` ($N=16$) | **RESOLVED** (2026-11-11; replaces `[F7]` rank-1 stall of unpreconditioned form) |
-| `spectral_step` rejects QN-conserving MPOs | `hasqns(H)` guard at [`src/spectral.jl:330`](../src/spectral.jl#L330) | MATCH `[IMPL]` |
+| QN-conserving (`conserve_qns = true`) support via zero-charge `Stage` index | Test B2 in `spectral_heisenberg.jl` (`\|ΔE\| = 3.95e-14`) & $L=100$ campaign | **RESOLVED** (2026-11-16; replaces dense-only limitation in §4.4) |
+| Stiff-step `init_guess` (`:auto`), modal `endpoint` (`:modal`/`auto`), and Real Schur `solver = :schur` | `spectral_heisenberg.jl 8 10 4` + $N=8,10,16$ pilots (`benchmarks_paper_L100.md` §2.4) | **IN PROGRESS** — locally verified; 4-arm $L=100$ cluster ablation queued (`2026-11-18`) |
 
 ### Caveats from the implementation
 
 1. **`combined_mpo` uses per-site physical dimensions and per-bond MPO link dimensions `[IMPL]`.**  In [`src/spectral.jl:182-248`](../src/spectral.jl#L182-L248), physical site loops use `1:dim(s[n])` and MPO bond loops use `1:dim(aH[n])` on each link, supporting arbitrary local Hilbert space dimension $d_n$ and spatially varying MPO bond dimensions $D_n$.
-2. **Two compressions happen at the endpoint (A5) `[IMPL]`.**  Slicing $|c_0\rangle$ from $|\Psi\rangle$ is exact, whereas computing $\hat H|c_0\rangle$ (`apply`) and forming $|\psi_b\rangle$ (`+` with `alg="densitymatrix"`) each truncate with `(maxdim, cutoff)`.
+2. **Truncation at the endpoint (A5) `[IMPL]`.**  With `endpoint = :quadrature`, slicing $|c_0\rangle$ from $|\Psi\rangle$ is exact, whereas computing $\hat H|c_0\rangle$ (`apply`) and forming $|\psi_b\rangle$ (`+` with `alg="densitymatrix"`) each truncate with `(maxdim, cutoff)`. With `endpoint = :modal`, `_modal_endpoint` contracts the zero-charge stage site directly and performs a single `truncate!(ψb; maxdim, cutoff)`.
 3. **What the paper leaves unspecified `[PAPER]`.**  The single paragraph in arXiv:2606.02930 does not state: (i) the stage order $p$ or panel count $P$ used for the spectral curve of Fig. 1, (ii) compression details for the stage solve and endpoint sum, or (iii) whether the dynamic energy shift $s = \langle\hat H\rangle$ and state normalisation are updated per panel (`spectral_step` accepts `shift` and `normalize_state` per panel, and the benchmarks pass the fixed ground-state shift `shift = E0`).
 
 ---
@@ -404,5 +420,5 @@ Base symbols ($\hat H, \hat H_s, s, \Lambda, P, L, m_K, \epsilon_{\mathrm{disc}}
 | Legendre matrices | — | $V_{i\mu}, S_{i\mu}, \tilde S = V^{-1}S$ | `rule.V`, `rule.S`, `rule.S_leg` | dimensionless on $[-1,1]$; $\tilde S$ is the integration matrix in the Legendre mode basis |
 | shifted stage blocks | — | $A = I_p-\tfrac h2 s\tilde S$, $B = \tfrac h2 \tilde S$ | `A`, `B` | clashes with Butcher matrix $A_{\mathrm{RK}}$; Butcher matrix is always subscripted |
 | nodal / RK matrices | — | $Q = SV^{-1} = 2A_{\mathrm{Gauss\ RK}}$ | not constructed | analysis only (§3.3–§3.4, §5.3) |
-| stage site index | — | $t$ (dim $p$) | `t = Index(p, "Stage")` | placed at site 1 of the $L+1$-site extended chain |
+| stage site index | — | $t$ (dim $p$) | `Index(p, "Stage")` or `Index([QN() => p], "Stage")` | placed at site 1 of the $L+1$-site extended chain (zero-charge QN block when `hasqns(H)`) |
 | stage MPS & MPO | — | $\lvert\Psi\rangle$, $\hat{\mathcal M}$ | `Ψ`, `M` | $L+1$ sites; $\operatorname{linkdim}(\hat{\mathcal M})\le D+1$ |

@@ -8,6 +8,7 @@ part of the production path.  Production code lives in
 | File | Contents |
 |---|---|
 | [`itensor_symmetry.md`](itensor_symmetry.md) | investigation of QN / symmetry protection in ITensors and ITensorMPS (Index arrows, flux, block-sparse tensors, MPS, MPO, factorizations, fermions) |
+| [`mps_solvers_and_stiffness.md`](mps_solvers_and_stiffness.md) | pedagogical & complexity analysis of MPS linear solvers (`linsolve`, Option 1 vs. multi-MPS decoupling), `nsweeps`/`krylovdim` sizing, stiffness traps, and bond-dimension ($\chi$) dynamics |
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
 | `test_custom_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
 | [`custom_linsolver.md`](custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |

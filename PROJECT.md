@@ -321,19 +321,20 @@ wall time. A number without an error bar or a reference is not a result.
 |---|---|
 | `PROJECT.md` | this plan; the single project-level instruction |
 | `000_Index_MOC.md` | the single map of notes; update it when a new canonical note is created |
-| `AGENTS.md` | coding rules, including library-first |
-| `src/` | production code; one file per method |
-| `docs/` | formula-level notes; one note per method, plus benchmark records |
-| `test/mps_bench/` | correctness and convergence benchmarks |
-| `test/fig/` | paper-figure drivers, raw data and plots |
+| `AGENTS.md` | coding, layout, and folder/naming conventions (including library-first and Phase 2–5 reserved marks/paths) |
+| `src/` | production code; one file per method (Phase 2 Telum migration staging in `src/telum/`) |
+| `docs/` | formula-level notes; one note per method, benchmark records, and `telum_migration.md` |
+| `test/mps_bench/` | correctness and convergence benchmarks (Phase 2 Telum benchmarks in `test/telum/`) |
+| `test/fig/` | paper-figure drivers, raw data (`data/`), and consolidated plots (`figures/`) |
 | `hpc/` | SLURM scripts and the cluster runbook |
-| `env/` | module and instantiate scripts for the cluster |
+| `env/` | cluster module and instantiate scripts (Phase 2 Telum environment in `env/telum/`) |
 | `cluster_results/` | synchronized SLURM job outputs (CSVs, plots) for paper-scale ($L = 100$) runs |
 | `reports/` | internal auditing, governance, and document migration records |
 | `ref/` | reference/experimental code and investigations; never a second production path |
 
 Rules:
 
+- Follow the folder layout, task-mark tokens, and file naming rules in [`AGENTS.md`](AGENTS.md).
 - No duplicate Markdown documents, generated document bundles or log files.
 - A new note is allowed only if it covers a genuinely new topic; add it to
   `000_Index_MOC.md` and link it from the relevant note.
@@ -469,10 +470,10 @@ planning document.
 The MOC is an index, not a plan.  If the vault grows, the only justified
 additions are:
 
-- `ref/zima2026-paper-map.md` — paper metadata, equation/figure map and
+- `ref/zima2026_paper_map.md` — paper metadata, equation/figure map and
   backlinks to the method notes (reference, not production).
-- `ref/docs/0001-delegate-linsolve.md` — decision record for replacing the
-  hand-written solver with `ITensorMPS.linsolve`.
+- ~~`ref/docs/0001-delegate-linsolve.md`~~ — delegation record already merged
+  into [`ref/custom_linsolver.md`](ref/custom_linsolver.md) §11.
 
 No top-level `Literature/`, `Concepts/` or `Decisions/` folders: the method
 notes carry the concepts, and the reference material stays under `ref/`.

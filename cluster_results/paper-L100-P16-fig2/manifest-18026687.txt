@@ -1,0 +1,9 @@
+host=met-cl-lx022.hpc.physik.uni-muenchen.de
+job=18026687 partition=cluster
+date=2026-11-17T01:50:37+01:00
+commit=unknown
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18026687:/project/theorie/z/Zhiyue.Chen/.julia:
+params=N=100 tau_max=1024 P=16 ITE_FIGS=2 ITE_RUN_TDVP=1 ITE_REF_MODE=hybrid ITE_CONSERVE_QNS=1 ITE_TRAPEZOID_NS=4,8,16 ITE_SPECTRAL_PS=4,6 ITE_SKIP_EXISTING=1

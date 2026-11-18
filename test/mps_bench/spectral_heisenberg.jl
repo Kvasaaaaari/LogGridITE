@@ -153,6 +153,24 @@ function main()
         norm(vb - ψd / norm(ψd)), maxlinkdim(rb.state)
     )
 
+    # ------------------------------------------------------------------
+    # Test B2: QN-conserving spectral_step (p = 4) vs dense run
+    # ------------------------------------------------------------------
+    sq = siteinds("S=1/2", N; conserve_qns = true)
+    Hq = heisenberg_mpo(sq)
+    ψq0 = neel_mps(sq)
+    rq = Spectral.spectral_step(
+        Hq, ψq0, h1; p = pcheck, shift = E0, maxdim = 400, cutoff = 0.0,
+        nsweeps, krylovdim
+    )
+    Eq = mps_energy(rq.state, Hq)
+    Ed = mps_energy(rb.state, H)
+    vq = mps_to_vector(MPS([dense(T) for T in rq.state])); vq ./= norm(vq)
+    @printf(
+        "  QN-conserving run : |ΔE| = %.2e, overlap vs dense = %.2e, χ_stage = %d, χ_state = %d\n\n",
+        abs(Eq - Ed), overlap_error(vq, vb), rq.info.maxlinkdim, rq.info.state_maxlinkdim
+    )
+
     # JIT warmup (not timed): the first calls of both steppers pay
     # compilation, which would otherwise dominate the timings below.
     Spectral.spectral_step(H, ψ0, 0.1; p = 2, shift = E0, maxdim = 50,

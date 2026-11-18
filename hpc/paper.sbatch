@@ -14,6 +14,27 @@
 #   # 4. Fig. 2 only (Heun blowup & log-grid TDVP):
 #   ITE_FIGS=2 sbatch --job-name=fig2 hpc/paper.sbatch
 #
+#   # 5. Parallel Spectral improvement arms on L=100 (shares $OUT + refs_cache_n4.jls):
+#   ITE_FIGS=1 ITE_TRAPEZOID_NS="0" ITE_SPECTRAL_PS="4" ITE_RUN_TDVP=0 \
+#     ITE_SPECTRAL_INIT=auto ITE_SPECTRAL_ENDPOINT=quadrature ITE_SPECTRAL_SOLVER=coupled \
+#     ITE_SPECTRAL_NSWEEPS=3 ITE_SPECTRAL_KRYLOVDIM=15 ITE_SPECTRAL_TAG=init \
+#     sbatch --job-name=fig1-spec-init hpc/paper.sbatch
+#
+#   ITE_FIGS=1 ITE_TRAPEZOID_NS="0" ITE_SPECTRAL_PS="4,6" ITE_RUN_TDVP=0 \
+#     ITE_SPECTRAL_INIT=auto ITE_SPECTRAL_ENDPOINT=modal ITE_SPECTRAL_SOLVER=coupled \
+#     ITE_SPECTRAL_NSWEEPS=3 ITE_SPECTRAL_KRYLOVDIM=15 ITE_SPECTRAL_TAG=modal \
+#     sbatch --job-name=fig1-spec-modal hpc/paper.sbatch
+#
+#   ITE_FIGS=1 ITE_TRAPEZOID_NS="0" ITE_SPECTRAL_PS="4" ITE_RUN_TDVP=0 \
+#     ITE_SPECTRAL_INIT=auto ITE_SPECTRAL_ENDPOINT=auto ITE_SPECTRAL_SOLVER=coupled \
+#     ITE_SPECTRAL_NSWEEPS=2 ITE_SPECTRAL_KRYLOVDIM=10 ITE_SPECTRAL_TAG=fast \
+#     sbatch --job-name=fig1-spec-fast hpc/paper.sbatch
+#
+#   ITE_FIGS=1 ITE_TRAPEZOID_NS="0" ITE_SPECTRAL_PS="4" ITE_RUN_TDVP=0 \
+#     ITE_SPECTRAL_INIT=auto ITE_SPECTRAL_ENDPOINT=modal ITE_SPECTRAL_SOLVER=schur \
+#     ITE_SPECTRAL_NSWEEPS=2 ITE_SPECTRAL_KRYLOVDIM=10 ITE_SPECTRAL_TAG=schur \
+#     sbatch --job-name=fig1-spec-schur hpc/paper.sbatch
+#
 #SBATCH --job-name=zima-paper
 #SBATCH --partition=cluster
 #SBATCH --nodes=1
@@ -33,18 +54,22 @@ ITE_RUN_TDVP="${ITE_RUN_TDVP:-1}"
 ITE_SKIP_EXISTING="${ITE_SKIP_EXISTING:-1}"
 ITE_TRAPEZOID_NS="${ITE_TRAPEZOID_NS:-4,8,16}"
 ITE_SPECTRAL_PS="${ITE_SPECTRAL_PS:-4,6}"
+ITE_SPECTRAL_NSWEEPS="${ITE_SPECTRAL_NSWEEPS:-3}"
+ITE_SPECTRAL_KRYLOVDIM="${ITE_SPECTRAL_KRYLOVDIM:-15}"
+ITE_SPECTRAL_INIT="${ITE_SPECTRAL_INIT:-auto}"
+ITE_SPECTRAL_ENDPOINT="${ITE_SPECTRAL_ENDPOINT:-auto}"
+ITE_SPECTRAL_SOLVER="${ITE_SPECTRAL_SOLVER:-coupled}"
+ITE_SPECTRAL_TAG="${ITE_SPECTRAL_TAG:-}"
 ITE_HEUN_NS="${ITE_HEUN_NS:-2,4,8,16}"
 ITE_TDVP_LOG_NS="${ITE_TDVP_LOG_NS:-2,4,8,16}"
+ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
-if [ "$ITE_FIGS" = "2" ]; then
-    # Fig. 2 demonstrates early-time threshold breakdown (tau <= 20)
-    TAU_MAX="${TAU_MAX:-20}"
-    P="${P:-8}"
-else
-    # Fig. 1 runs to tau_max = 1024 across P = 16 logarithmic panels
-    TAU_MAX="${TAU_MAX:-1024}"
-    P="${P:-16}"
-fi
+# Fig. 1 and Fig. 2 both use tau_max = 1024, P = 16 in Zima et al.
+TAU_MAX="${TAU_MAX:-1024}"
+P="${P:-16}"
+ITE_CONSERVE_QNS="${ITE_CONSERVE_QNS:-1}"
+ITE_BLAS_THREADS="${ITE_BLAS_THREADS:-1}"
+ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 
 REPO="${REPO:-$WORK/imaginary_time_evo}"
 RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
@@ -67,22 +92,40 @@ if [ -n "${SLURM_JOB_ID:-}" ]; then
     export JULIA_DEPOT_PATH="${JOB_DEPOT}:${JULIA_DEPOT_PATH}"
 fi
 
-export JULIA_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
-export OPENBLAS_NUM_THREADS=1
+if [ "$ITE_THREADED_BLOCKSPARSE" = "1" ]; then
+    export JULIA_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+else
+    export JULIA_NUM_THREADS=1
+fi
+export OPENBLAS_NUM_THREADS="${ITE_BLAS_THREADS}"
 export OMP_NUM_THREADS=1
+export ITE_CONSERVE_QNS="$ITE_CONSERVE_QNS"
+export ITE_BLAS_THREADS="$ITE_BLAS_THREADS"
+export ITE_THREADED_BLOCKSPARSE="$ITE_THREADED_BLOCKSPARSE"
 export ITE_FIGS="$ITE_FIGS"
 export ITE_REF_MODE="$ITE_REF_MODE"
 export ITE_RUN_TDVP="$ITE_RUN_TDVP"
 export ITE_SKIP_EXISTING="$ITE_SKIP_EXISTING"
 export ITE_TRAPEZOID_NS="$ITE_TRAPEZOID_NS"
 export ITE_SPECTRAL_PS="$ITE_SPECTRAL_PS"
+export ITE_SPECTRAL_NSWEEPS="$ITE_SPECTRAL_NSWEEPS"
+export ITE_SPECTRAL_KRYLOVDIM="$ITE_SPECTRAL_KRYLOVDIM"
+export ITE_SPECTRAL_INIT="$ITE_SPECTRAL_INIT"
+export ITE_SPECTRAL_ENDPOINT="$ITE_SPECTRAL_ENDPOINT"
+export ITE_SPECTRAL_SOLVER="$ITE_SPECTRAL_SOLVER"
+export ITE_SPECTRAL_TAG="$ITE_SPECTRAL_TAG"
 export ITE_HEUN_NS="$ITE_HEUN_NS"
 export ITE_TDVP_LOG_NS="$ITE_TDVP_LOG_NS"
+export ITE_TDVP_LOG_STOP_ERR="$ITE_TDVP_LOG_STOP_ERR"
 [ -n "${ITE_N_REF:-}" ] && export ITE_N_REF
 
 mkdir -p logs "$OUT"
 
-MANIFEST_FILE="$OUT/manifest-${SLURM_JOB_ID:-local}.txt"
+if [ -n "$ITE_SPECTRAL_TAG" ]; then
+    MANIFEST_FILE="$OUT/manifest-${ITE_SPECTRAL_TAG}-${SLURM_JOB_ID:-local}.txt"
+else
+    MANIFEST_FILE="$OUT/manifest-${SLURM_JOB_ID:-local}.txt"
+fi
 {
     echo "host=$(hostname)"
     echo "job=${SLURM_JOB_ID:-none} partition=${SLURM_JOB_PARTITION:-none}"
@@ -90,10 +133,12 @@ MANIFEST_FILE="$OUT/manifest-${SLURM_JOB_ID:-local}.txt"
     echo "commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)"
     echo "dirty=$(git status --porcelain 2>/dev/null | wc -l)"
     echo "julia=$(julia --version)"
-    echo "threads=$JULIA_NUM_THREADS blas=1"
+    echo "threads=$JULIA_NUM_THREADS blas=$OPENBLAS_NUM_THREADS conserve_qns=$ITE_CONSERVE_QNS"
     echo "depot=$JULIA_DEPOT_PATH"
-    echo "params=N=$N tau_max=$TAU_MAX P=$P ITE_FIGS=$ITE_FIGS ITE_RUN_TDVP=$ITE_RUN_TDVP ITE_REF_MODE=$ITE_REF_MODE ITE_TRAPEZOID_NS=$ITE_TRAPEZOID_NS ITE_SPECTRAL_PS=$ITE_SPECTRAL_PS ITE_SKIP_EXISTING=$ITE_SKIP_EXISTING"
+    echo "params=N=$N tau_max=$TAU_MAX P=$P ITE_FIGS=$ITE_FIGS ITE_RUN_TDVP=$ITE_RUN_TDVP ITE_REF_MODE=$ITE_REF_MODE ITE_CONSERVE_QNS=$ITE_CONSERVE_QNS ITE_TRAPEZOID_NS=$ITE_TRAPEZOID_NS ITE_SPECTRAL_PS=$ITE_SPECTRAL_PS ITE_SPECTRAL_NSWEEPS=$ITE_SPECTRAL_NSWEEPS ITE_SPECTRAL_KRYLOVDIM=$ITE_SPECTRAL_KRYLOVDIM ITE_SPECTRAL_INIT=$ITE_SPECTRAL_INIT ITE_SPECTRAL_ENDPOINT=$ITE_SPECTRAL_ENDPOINT ITE_SPECTRAL_SOLVER=$ITE_SPECTRAL_SOLVER ITE_SPECTRAL_TAG=$ITE_SPECTRAL_TAG ITE_SKIP_EXISTING=$ITE_SKIP_EXISTING"
 } | tee "$MANIFEST_FILE"
-cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
+if [ -z "$ITE_SPECTRAL_TAG" ]; then
+    cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
+fi
 
 julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"

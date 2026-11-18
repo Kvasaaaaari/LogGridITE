@@ -166,7 +166,30 @@ function main()
     Δτ_tdvp = parse(Float64, get(ENV, "ITE_DT_TDVP", "0.1"))
     τmax_tdvp = min(τmax, parse(Float64, get(ENV, "ITE_TAU_MAX_TDVP", "200.0")))
     tdvp_max_steps = parse(Int, get(ENV, "ITE_TDVP_MAX_STEPS", "20000"))
+    tdvp_log_stop_err = parse(Float64, get(ENV, "ITE_TDVP_LOG_STOP_ERR", "0.2"))
     run_tdvp = get(ENV, "ITE_RUN_TDVP", "1") != "0"
+
+    conserve_qns = get(ENV, "ITE_CONSERVE_QNS", "1") in ("1", "true", "yes")
+    use_threaded_bs = get(ENV, "ITE_THREADED_BLOCKSPARSE", "0") in ("1", "true", "yes")
+    blas_threads = parse(Int, get(ENV, "ITE_BLAS_THREADS", "1"))
+    BLAS.set_num_threads(blas_threads)
+    NDTensors.Strided.disable_threads()
+    if conserve_qns && use_threaded_bs && Threads.nthreads() > 1
+        ITensors.enable_threaded_blocksparse()
+    else
+        ITensors.disable_threaded_blocksparse()
+    end
+
+    trap_nsweeps = parse(Int, get(ENV, "ITE_TRAPEZOID_NSWEEPS", "2"))
+    spec_nsweeps = parse(Int, get(ENV, "ITE_SPECTRAL_NSWEEPS", "3"))
+    spec_krylovdim = parse(Int, get(ENV, "ITE_SPECTRAL_KRYLOVDIM", "15"))
+    spec_init_guess = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_INIT", "auto")))
+    spec_endpoint = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_ENDPOINT", "auto")))
+    spec_solver = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_SOLVER", "coupled")))
+    spec_tag = strip(get(ENV, "ITE_SPECTRAL_TAG", ""))
+    spec_csv_name(p::Int) = isempty(spec_tag) ?
+        "compare_spectral_p$(p).csv" :
+        "compare_spectral_$(spec_tag)_p$(p).csv"
 
     edges = [j == 0 ? 0.0 : τmax / 2.0^(P - j) for j in 0:P]
     widths = diff(edges)
@@ -175,17 +198,23 @@ function main()
     println("Heisenberg Imaginary-Time Evolution Benchmark (Fig. 1 & Fig. 2)")
     println("="^84)
     println("N                    = $N (OBC, spin-1/2 AFM Heisenberg, J = 1)")
+    println("conserve_qns         = $conserve_qns")
     println("τmax / P panels      = $τmax / $P")
     println("panel endpoints      = ", round.(edges, digits = 5))
     println("maxdim / cutoff      = $maxdim / $cutoff")
+    println("trapezoid sweeps     = $trap_nsweeps (normalize = true, init_guess = :auto)")
+    println("spectral config      = sweeps=$spec_nsweeps, krylov=$spec_krylovdim, init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver",
+            isempty(spec_tag) ? "" : ", tag=$spec_tag")
+    println("tdvp_log_stop_err    = $tdvp_log_stop_err")
     println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref)")
     println("overlap metric       = $metric (",
             metric === :paper ? "sqrt(1 - |<ψ|ψ_ref>|)" : "sqrt(1 - |<ψ|ψ_ref>|^2)", ")")
     println("ITensors / ITensorMPS= ", pkgversion(ITensors), " / ", pkgversion(ITensorMPS))
-    println("Julia / Threads      = ", VERSION, " / ", Threads.nthreads())
+    println("Julia / Threads/BLAS = ", VERSION, " / ", Threads.nthreads(), " / ", BLAS.get_num_threads(),
+            " (threaded_blocksparse=", ITensors.using_threaded_blocksparse(), ")")
     println()
 
-    sites = siteinds("S=1/2", N)
+    sites = siteinds("S=1/2", N; conserve_qns = conserve_qns)
     H = heisenberg_mpo(sites)
     ψ0 = neel_mps(sites)
 
@@ -260,7 +289,7 @@ function main()
             end
         end
         for p in spec_ps
-            cp = joinpath(outdir, "compare_spectral_p$(p).csv")
+            cp = joinpath(outdir, spec_csv_name(p))
             if !(skip_existing && csv_is_complete(cp; min_rows = P))
                 push!(need_spec, p)
             else
@@ -307,7 +336,10 @@ function main()
         # ------------------------------------------------------------------
         Trapezoid.trapezoid_step(H, ψ0, 0.05; shift = E0, maxdim = 32, cutoff = 1e-8)
         Spectral.spectral_step(H, ψ0, 0.05; p = 2, shift = E0, maxdim = 32,
-                               cutoff = 1e-8, nsweeps = 2, krylovdim = 10)
+                               cutoff = 1e-8, nsweeps = 2, krylovdim = 10,
+                               init_guess = spec_init_guess,
+                               endpoint = spec_endpoint,
+                               solver = spec_solver)
         Heun.heun_step(H, ψ0, 0.01; shift = E0, maxdim = 32, cutoff = 1e-8)
         tdvp(H, -0.05, ψ0; nsteps = 1, maxdim = 32, cutoff = 1e-8, normalize = true)
         println("(JIT warmup complete)\n")
@@ -336,10 +368,14 @@ function main()
             println("-"^84)
             try
                 raw_refs = open(deserialize, cache_to_load)
-                for (k, ψ_r) in raw_refs
-                    refs[k] = replace_siteinds(ψ_r, sites)
+                if !isempty(raw_refs) && hasqns(first(values(raw_refs))) != conserve_qns
+                    @warn "Cached reference ($cache_to_load) QN setting ($(hasqns(first(values(raw_refs))))) mismatches conserve_qns=$conserve_qns; recomputing."
+                else
+                    for (k, ψ_r) in raw_refs
+                        refs[k] = replace_siteinds(ψ_r, sites)
+                    end
+                    println("Loaded $(length(refs)) reference checkpoints from cache (siteinds aligned).\n")
                 end
-                println("Loaded $(length(refs)) reference checkpoints from cache (siteinds aligned).\n")
             catch e
                 @warn "Failed to deserialize reference cache ($cache_to_load); will recompute." exception = e
                 refs = Dict{Float64, MPS}()
@@ -409,7 +445,8 @@ function main()
                     te = @elapsed begin
                         ψ = Trapezoid.trapezoid_step(
                             H, ψ, dt;
-                            shift = E0, maxdim, cutoff, nsweeps = 1, krylovdim = 10
+                            shift = E0, maxdim, cutoff, nsweeps = trap_nsweeps, krylovdim = 10,
+                            normalize_state = true
                         ).state
                     end
                     τ += dt
@@ -433,31 +470,39 @@ function main()
             # 1B. Spectral (Gauss-Legendre collocation) with p = 4, 6 (1 solve / panel)
             for p in need_spec
                 println("-"^84)
-                println("Fig. 1 — Spectral Collocation, p = $p (1 linear system per panel)")
+                println("Fig. 1 — Spectral Collocation, p = $p (solver=$spec_solver, init=$spec_init_guess, endpoint=$spec_endpoint)")
                 println("-"^84)
                 ψ = copy(ψ0)
                 τ = 0.0
                 ttot = 0.0
                 rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
                 for (j, h) in enumerate(widths)
+                    local res
                     te = @elapsed begin
-                        ψ = Spectral.spectral_step(
+                        res = Spectral.spectral_step(
                             H, ψ, h;
                             p, shift = E0, maxdim, cutoff,
-                            nsweeps = 4, krylovdim = 20
-                        ).state
+                            nsweeps = spec_nsweeps, krylovdim = spec_krylovdim,
+                            init_guess = spec_init_guess,
+                            endpoint = spec_endpoint,
+                            solver = spec_solver,
+                            normalize_state = true
+                        )
+                        ψ = res.state
                     end
                     τ += h
                     ttot += te
+                    χ_stage = res.info.maxlinkdim
+                    χ_state = res.info.state_maxlinkdim
                     ψ_r = refs[tau_key(τ)]
                     err = overlap_error(ψ, ψ_r; metric)
                     E_cur = mps_energy(ψ, H)
-                    push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
-                    @printf("  panel %2d h=%8.4f τ=%9.4f t=%8.2fs χ=%3d E=%.10f err=%.2e\n",
-                            j, h, τ, ttot, maxlinkdim(ψ), E_cur, err)
+                    push!(rows, (τ, ttot, χ_stage, E_cur, err))
+                    @printf("  panel %2d h=%8.4f τ=%9.4f t=%8.2fs χ_stage=%3d (χ_state=%3d) E=%.10f err=%.2e\n",
+                            j, h, τ, ttot, χ_stage, χ_state, E_cur, err)
                     flush(stdout)
                 end
-                write_compare_csv(joinpath(outdir, "compare_spectral_p$(p).csv"), rows)
+                write_compare_csv(joinpath(outdir, spec_csv_name(p)), rows)
             end
 
             # 1C. Uniform-step 2-site TDVP (Δτ = 0.1) in-process via ITensorMPS.tdvp
@@ -601,10 +646,19 @@ function main()
                         err = overlap_error(ψ, ψ_r; metric)
                         E_cur = mps_energy(ψ, H)
                         push!(rows, (τ, ttot, maxlinkdim(ψ), E_cur, err))
-                        if k == nper
+                        hit_thresh = isfinite(tdvp_log_stop_err) && tdvp_log_stop_err > 0 &&
+                                     isfinite(err) && err > tdvp_log_stop_err
+                        if k == nper || hit_thresh
                             @printf("  panel %2d (step %3d) τ=%9.4f dt=%7.4f t=%7.2fs χ=%3d err=%.2e\n",
                                     j, length(rows), τ, dt, ttot, maxlinkdim(ψ), err)
                             flush(stdout)
+                        end
+                        if hit_thresh
+                            @printf("  [Log-grid TDVP n=%d exceeded error threshold %.2e at τ=%.4f (dt=%.4f, err=%.2e); stopping curve]\n",
+                                    nper, tdvp_log_stop_err, τ, dt, err)
+                            flush(stdout)
+                            failed = true
+                            break
                         end
                     end
                     failed && break

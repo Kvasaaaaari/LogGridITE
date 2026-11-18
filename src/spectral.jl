@@ -79,10 +79,10 @@
 # matrix of Q is ill-conditioned (cond ~ 8e3 at p=8) and the resulting
 # cancellation makes p>=8 unreliable.
 #
-# The stage formulation is dense-only in this version: the extra stage index
-# is a dense `Index(p)`, so mixing it with QN-conserving physical indices is
-# not supported.  The physical chain itself may be QN-free; the trapezoid
-# module covers the QN case.
+# Both dense and QN-conserving site indices are supported: when `hasqns(H)` is
+# true, the stage index `t` and the identity channel on the stage/extended MPO
+# links carry zero quantum charge (`QN()`), preserving exact Abelian block-sparse
+# structure throughout `ITensorMPS.linsolve` and `apply`.
 # ---------------------------------------------------------------------------
 module Spectral
 
@@ -185,60 +185,74 @@ function combined_mpo(H::MPO, t::Index, A::AbstractMatrix, B::AbstractMatrix)
     (size(A, 2) == p && size(B) == (p, p)) ||
         throw(DimensionMismatch("A and B must be p×p with p = dim(t) = $(dim(t))"))
     (dim(t) == p) || throw(DimensionMismatch("dim(t) must equal size(A,1)"))
+    hasqns(H) == hasqns(t) ||
+        throw(ArgumentError("H and stage index t must have matching QN symmetry"))
 
-    tp = t'
-    s = [siteind(H, j, plev = 0) for j in 1:L]
-    sp = [siteind(H, j, plev = 1) for j in 1:L]
-    aH = [linkind(H, j) for j in 1:(L - 1)]
-    b0 = Index(2, "Link,stage")                       # I / H channels
-    b = [Index(dim(aH[j]) + 1, "Link,spec,l=$j") for j in 1:(L - 1)]
+    use_qns = hasqns(H)
+    t_in = dag(t)
+    tp = prime(t)
+    s = [siteind(H, j; plev = 0) for j in 1:L]
+    sp = [siteind(H, j; plev = 1) for j in 1:L]
+    aH_r = [commonind(H[j], H[j + 1]) for j in 1:(L - 1)]
+    aH_l = [commonind(H[j + 1], H[j]) for j in 1:(L - 1)]
+
+    b0 = use_qns ? Index([QN() => 2], "Link,stage"; dir = ITensors.Out) : Index(2, "Link,stage")
+    b0_in = dag(b0)
+    b = if use_qns
+        [Index(vcat([QN() => 1], space(aH_r[j])), "Link,spec,l=$j"; dir = dir(aH_r[j])) for j in 1:(L - 1)]
+    else
+        [Index(dim(aH_r[j]) + 1, "Link,spec,l=$j") for j in 1:(L - 1)]
+    end
+    b_in = [dag(b[j]) for j in 1:(L - 1)]
+
+    make_tensor(inds...) = use_qns ? ITensor(QN(), inds...) : ITensor(0.0, inds...)
 
     # stage tensor: A on the identity channel, B on the H channel
-    M0 = ITensor(0.0, tp, t, b0)
+    M0 = make_tensor(tp, t_in, b0)
     for i in 1:p, j in 1:p
-        M0[tp => i, t => j, b0 => 1] = A[i, j]
-        M0[tp => i, t => j, b0 => 2] = B[i, j]
+        iszero(A[i, j]) || (M0[tp => i, t_in => j, b0 => 1] = A[i, j])
+        iszero(B[i, j]) || (M0[tp => i, t_in => j, b0 => 2] = B[i, j])
     end
 
     # first physical site: identity channel -> I, H channel -> H[1]
     d1 = dim(s[1])
-    D1 = dim(aH[1])
-    M1 = ITensor(0.0, b0, b[1], sp[1], s[1])
+    D1 = dim(aH_r[1])
+    M1 = make_tensor(b0_in, b[1], sp[1], s[1])
     for i in 1:d1
-        M1[b0 => 1, b[1] => 1, sp[1] => i, s[1] => i] = 1.0
+        M1[b0_in => 1, b[1] => 1, sp[1] => i, s[1] => i] = 1.0
     end
     for a in 1:D1, i in 1:d1, j in 1:d1
-        M1[b0 => 2, b[1] => 1 + a, sp[1] => i, s[1] => j] =
-            H[1][aH[1] => a, sp[1] => i, s[1] => j]
+        val = H[1][aH_r[1] => a, sp[1] => i, s[1] => j]
+        iszero(val) || (M1[b0_in => 2, b[1] => 1 + a, sp[1] => i, s[1] => j] = val)
     end
 
     # bulk physical sites
     Ms = ITensor[]
     for n in 2:(L - 1)
         dn = dim(s[n])
-        Dl = dim(aH[n - 1])
-        Dr = dim(aH[n])
-        Mn = ITensor(0.0, b[n - 1], b[n], sp[n], s[n])
+        Dl = dim(aH_l[n - 1])
+        Dr = dim(aH_r[n])
+        Mn = make_tensor(b_in[n - 1], b[n], sp[n], s[n])
         for i in 1:dn
-            Mn[b[n - 1] => 1, b[n] => 1, sp[n] => i, s[n] => i] = 1.0
+            Mn[b_in[n - 1] => 1, b[n] => 1, sp[n] => i, s[n] => i] = 1.0
         end
         for a in 1:Dl, a2 in 1:Dr, i in 1:dn, j in 1:dn
-            Mn[b[n - 1] => 1 + a, b[n] => 1 + a2, sp[n] => i, s[n] => j] =
-                H[n][aH[n - 1] => a, aH[n] => a2, sp[n] => i, s[n] => j]
+            val = H[n][aH_l[n - 1] => a, aH_r[n] => a2, sp[n] => i, s[n] => j]
+            iszero(val) || (Mn[b_in[n - 1] => 1 + a, b[n] => 1 + a2, sp[n] => i, s[n] => j] = val)
         end
         push!(Ms, Mn)
     end
 
     # last physical site: both channels close
     dL = dim(s[L])
-    DL = dim(aH[L - 1])
-    ML = ITensor(0.0, b[L - 1], sp[L], s[L])
+    DL = dim(aH_l[L - 1])
+    ML = make_tensor(b_in[L - 1], sp[L], s[L])
     for i in 1:dL
-        ML[b[L - 1] => 1, sp[L] => i, s[L] => i] = 1.0
+        ML[b_in[L - 1] => 1, sp[L] => i, s[L] => i] = 1.0
     end
     for a in 1:DL, i in 1:dL, j in 1:dL
-        ML[b[L - 1] => 1 + a, sp[L] => i, s[L] => j] =
-            H[L][aH[L - 1] => a, sp[L] => i, s[L] => j]
+        val = H[L][aH_l[L - 1] => a, sp[L] => i, s[L] => j]
+        iszero(val) || (ML[b_in[L - 1] => 1 + a, sp[L] => i, s[L] => j] = val)
     end
 
     tensors = ITensor[M0, M1]
@@ -253,12 +267,15 @@ end
 
 # MPS on [stage, physical...] with stage vector `v` and physical state ψ
 function _stage_mps(t::Index, ψ::MPS, v::AbstractVector)
-    l0 = Index(1, "Link,l=0")
-    r1 = ITensor(0.0, t, l0)
+    use_qns = hasqns(ψ)
+    hasqns(t) == use_qns ||
+        throw(ArgumentError("ψ and stage index t must have matching QN symmetry"))
+    l0 = use_qns ? Index([QN() => 1], "Link,l=0"; dir = ITensors.In) : Index(1, "Link,l=0")
+    r1 = use_qns ? ITensor(QN(), t, l0) : ITensor(0.0, t, l0)
     for m in 1:dim(t)
-        r1[t => m, l0 => 1] = v[m]
+        iszero(v[m]) || (r1[t => m, l0 => 1] = v[m])
     end
-    ψ1 = ψ[1] * onehot(l0 => 1)
+    ψ1 = ψ[1] * onehot(dag(l0) => 1)
     tensors = ITensor[r1, ψ1]
     for j in 2:length(ψ)
         push!(tensors, ψ[j])
@@ -270,13 +287,102 @@ end
 # orthogonality center)
 function _coefficient(Ψ::MPS, t::Index, m::Int)
     orthogonalize!(Ψ, 1)
-    T = Ψ[1] * onehot(t => m)   # leaves the stage-physical link
-    first = T * Ψ[2]            # contract the link, leaves s1, l1
+    T = Ψ[1] * onehot(dag(t) => m)   # leaves the stage-physical link
+    first = T * Ψ[2]                 # contract the link, leaves s1, l1
     tensors = ITensor[first]
     for j in 3:length(Ψ)
         push!(tensors, Ψ[j])
     end
     return MPS(tensors)
+end
+
+# physical MPS at the right panel endpoint x = +1 evaluated directly from the
+# Legendre expansion sum_{m=0}^{p-1} P_m(+1) |c_m> = sum_{m=0}^{p-1} |c_m>
+# without applying H or multiplying by h (avoids O(h Λ) amplification of MPS
+# bond-truncation errors on maxdim-saturated panels)
+function _modal_endpoint(Ψ::MPS, t::Index; maxdim::Int, cutoff::Real)
+    orthogonalize!(Ψ, 1)
+    ones_t = hasqns(Ψ) ? ITensor(QN(), dag(t)) : ITensor(0.0, dag(t))
+    for m in 1:dim(t)
+        ones_t[dag(t) => m] = 1.0
+    end
+    T = Ψ[1] * ones_t
+    first = T * Ψ[2]
+    tensors = ITensor[first]
+    for j in 3:length(Ψ)
+        push!(tensors, Ψ[j])
+    end
+    ψb = MPS(tensors)
+    truncate!(ψb; maxdim, cutoff)
+    return ψb
+end
+
+function _sum_weighted_mps(
+        terms::Vector{MPS}, coeffs::AbstractVector{<:Real};
+        maxdim::Int, cutoff::Real
+    )
+    scaled = MPS[c * m for (c, m) in zip(coeffs, terms) if abs(c) > 1e-15]
+    isempty(scaled) && return 0.0 * terms[1]
+    length(scaled) == 1 && return truncate!(copy(scaled[1]); maxdim, cutoff)
+    return +(scaled...; alg = "densitymatrix", maxdim, cutoff)
+end
+
+function _quadrature_endpoint(
+        H::MPO, ψ::MPS, c0::MPS, h::Real, shift::Real;
+        maxdim::Int, cutoff::Real
+    )
+    Hc0 = apply(H, c0; alg = "densitymatrix", maxdim, cutoff)
+    if shift == 0
+        return +(ψ, (-h) * Hc0; alg = "densitymatrix", maxdim, cutoff)
+    else
+        return +(ψ, (h * shift) * c0, (-h) * Hc0; alg = "densitymatrix", maxdim, cutoff)
+    end
+end
+
+# Effective initial-guess policy (`:auto`, `:euler`, `:rhs`, `:damped`) and
+# damped Euler step width `c_eff`.
+function _resolve_init_mode(
+        init_guess::Symbol, p::Int, c::Real, shift::Real, χ_in::Int
+    )
+    init_guess in (:auto, :euler, :rhs, :damped) ||
+        error("unknown init_guess = $init_guess (use :auto, :euler, :rhs, or :damped)")
+    p == 1 && return :rhs, 0.0
+    stiff = c * abs(shift) > 1.0
+    eff = if init_guess === :auto
+        stiff ? (χ_in == 1 ? :damped : :rhs) : :euler
+    elseif init_guess === :rhs && χ_in == 1
+        :damped
+    else
+        init_guess
+    end
+    c_eff = eff === :damped ? c / (1.0 + c * abs(shift)) : Float64(c)
+    return eff, c_eff
+end
+
+# Build initial guess for stage block (I_b - c*shift*T_blk)⊗I + c*T_blk⊗H
+function _build_block_init(
+        tb::Index, rhs_b::MPS, ψ::MPS, Hψ::Union{Nothing, MPS},
+        g_vec::AbstractVector, tg::AbstractVector,
+        eff_init::Symbol, c_eff::Real, shift::Real;
+        maxdim::Int, cutoff::Real, has_offdiag::Bool = false
+    )
+    eff_init === :rhs && return copy(rhs_b)
+    if !has_offdiag
+        v_ψ = g_vec .+ (c_eff * shift) .* tg
+        v_H = (-c_eff) .* tg
+        return +(
+            _stage_mps(tb, ψ, v_ψ),
+            _stage_mps(tb, Hψ, v_H);
+            alg = "densitymatrix", maxdim, cutoff,
+        )
+    else
+        return +(
+            rhs_b,
+            _stage_mps(tb, ψ, (c_eff * shift) .* tg),
+            _stage_mps(tb, Hψ, (-c_eff) .* tg);
+            alg = "densitymatrix", maxdim, cutoff,
+        )
+    end
 end
 
 # ===========================================================================
@@ -286,6 +392,7 @@ end
 """
     spectral_step(H, ψ, h; p=4, shift=0.0, maxdim=200, cutoff=1e-10,
                   nsweeps=4, krylovdim=20, gmres_maxiter=1,
+                  init_guess=:auto, endpoint=:quadrature, solver=:coupled,
                   normalize_state=false, outputlevel=0)
 
 Advance the MPS `ψ` over one panel `[a, a+h]` by `p`-stage Gauss-Legendre
@@ -296,22 +403,31 @@ collocation of
 using the Legendre-basis preconditioned stage system
 
     ((I_p - (h/2)s S_leg) ⊗ I + (h/2) S_leg ⊗ H) c = e_1 ⊗ |ψ_a> ,
-    |ψ_b> = |ψ_a> + h s |c_0> - h H |c_0> ,
 
-where `S_leg = V^{-1} S` and `e_1 = [1, 0, ..., 0]^T`.  Formulating both the
-bra and ket stage indices in the Legendre mode basis ensures that two-site
-DMRG bond truncation on the `(Stage, Site 1)` bond retains the dominant
-low-degree Legendre modes rather than mixing nodal rows with modal columns,
-and seeding `ITensorMPS.linsolve` with the first-order Legendre-Euler guess
-prevents rank-1 stagnation on initial product states for any `p` (including
-`p = 6, 8`).
+where `S_leg = V^{-1} S` and `e_1 = [1, 0, ..., 0]^T`.  Optional keyword
+controls:
+
+- `init_guess` (`:auto`, `:euler`, `:rhs`, `:damped`): `:auto` uses first-order
+  Legendre-Euler when `(h/2)*|shift| <= 1`, switches to `:rhs` (`e_1 ⊗ |ψ_a>`)
+  on evolved stiff states (`maxlinkdim(ψ) > 1`), and uses `:damped`
+  (`c_eff = c / (1 + c*|shift|)`) on stiff rank-1 states (`maxlinkdim(ψ) == 1`).
+- `endpoint` (`:quadrature`, `:modal`, `:auto`): `:quadrature` evaluates
+  `|ψ_a> + h*shift*|c_0> - h*H|c_0>`; `:modal` sums the solved Legendre
+  coefficients at `x = +1` (`sum_m |c_m>`) without applying `H` or scaling by
+  `h`; `:auto` selects `:modal` when `chi_stage >= maxdim` or `(h/2)*|shift| > 15`.
+- `solver` (`:coupled`, `:schur`): `:coupled` solves the full `p × p` stage
+  system in one `linsolve`; `:schur` applies the orthogonal Real Schur
+  decomposition `S_leg = Z T Z'` and back-substitutes the `1×1` / `2×2` real
+  diagonal blocks sequentially so each `linsolve` carries at most two modes.
 
 `p = 1` reduces to the implicit midpoint/trapezoid step.
 
-Returns `(; state, c0, info)` with `info = (; p, nsweeps, maxlinkdim)`.
+Returns `(; state, c0, info)` with `info = (; p, nsweeps, maxlinkdim, state_maxlinkdim)`,
+where `maxlinkdim` is the stage-MPS bond dimension inside `linsolve` and
+`state_maxlinkdim` is the bond dimension of the endpoint physical MPS `state`.
 
-Restrictions: dense site indices only (the stage index is a dense `Index(p)`;
-QN-conserving physical indices are not supported in this formulation), and
+Supports both dense and QN-conserving site indices (when `hasqns(H)` is true,
+uses a zero-charge stage index `Index([QN() => p], "Stage")`), with
 `length(H) >= 2`.
 """
 function spectral_step(
@@ -323,71 +439,135 @@ function spectral_step(
         nsweeps::Int = 4,
         krylovdim::Int = 20,
         gmres_maxiter::Int = 1,
+        init_guess::Symbol = :auto,
+        endpoint::Symbol = :quadrature,
+        solver::Symbol = :coupled,
         normalize_state::Bool = false,
         outputlevel::Int = 0
     )
     length(H) >= 2 || error("spectral_step requires at least 2 sites")
-    hasqns(H) && error(
-        "spectral_step currently supports dense site indices only; " *
-        "the extra stage index is dense.  Use trapezoid_step for QN runs."
-    )
+    hasqns(H) == hasqns(ψ) ||
+        error("H and ψ must both conserve QNs or both be dense")
+    endpoint in (:quadrature, :modal, :auto) ||
+        error("unknown endpoint = $endpoint (use :quadrature, :modal, or :auto)")
+    solver in (:coupled, :schur) ||
+        error("unknown solver = $solver (use :coupled or :schur)")
 
     rule = spectral_rule(p)
     c = h / 2
-    A = Matrix{Float64}(I, p, p) - c * shift * rule.S_leg
-    B = c * rule.S_leg
-
-    t = Index(p, "Stage")
-    M = combined_mpo(H, t, A, B)
-    e1 = zeros(p)
-    e1[1] = 1.0
-    rhs = _stage_mps(t, ψ, e1)
-
-    init = if p == 1
-        copy(rhs)
-    else
-        Hψ = apply(H, ψ; alg = "densitymatrix", maxdim, cutoff)
-        v_ψ = zeros(p)
-        v_ψ[1] = 1.0 + c * shift
-        v_ψ[2] = c * shift
-        v_H = zeros(p)
-        v_H[1] = -c
-        v_H[2] = -c
-        +(
-            _stage_mps(t, ψ, v_ψ),
-            _stage_mps(t, Hψ, v_H);
-            alg = "densitymatrix",
-            maxdim,
-            cutoff,
-        )
-    end
+    eff_init, c_eff = _resolve_init_mode(init_guess, p, c, shift, maxlinkdim(ψ))
+    Hψ = eff_init === :rhs ? nothing : apply(H, ψ; alg = "densitymatrix", maxdim, cutoff)
+    use_qns = hasqns(H)
 
     if outputlevel >= 1
         @printf(
-            "spectral panel: p=%d, h=%.6g, shift=%.6g, maxdim=%d, cutoff=%.1e\n",
-            p, h, shift, maxdim, cutoff
+            "spectral panel: p=%d, h=%.6g, shift=%.6g, maxdim=%d, cutoff=%.1e, init=%s, solver=%s\n",
+            p, h, shift, maxdim, cutoff, eff_init, solver
         )
     end
 
-    Ψ = ITensorMPS.linsolve(
-        M, rhs, init, 0.0, 1.0;
-        nsweeps,
-        maxdim,
-        cutoff,
-        updater_kwargs = (;
-            krylovdim,
-            maxiter = gmres_maxiter,
-            tol = 1e-12,
-            verbosity = 0,
-        )
-    )
+    local ψb::MPS
+    local c0::MPS
+    chi_stage = 0
 
-    c0 = _coefficient(Ψ, t, 1)
-    Hc0 = apply(H, c0; alg = "densitymatrix", maxdim, cutoff)
-    ψb = if shift == 0
-        +(ψ, (-h) * Hc0; alg = "densitymatrix", maxdim, cutoff)
+    if solver === :coupled
+        A = Matrix{Float64}(I, p, p) - c * shift * rule.S_leg
+        B = c * rule.S_leg
+        t = use_qns ? Index([QN() => p], "Stage"; dir = ITensors.Out) : Index(p, "Stage")
+        M = combined_mpo(H, t, A, B)
+        e1 = zeros(p)
+        e1[1] = 1.0
+        rhs = _stage_mps(t, ψ, e1)
+        tg = rule.S_leg[:, 1]
+        init = _build_block_init(
+            t, rhs, ψ, Hψ, e1, tg, eff_init, c_eff, shift;
+            maxdim, cutoff, has_offdiag = false
+        )
+
+        Ψ = ITensorMPS.linsolve(
+            M, rhs, init, 0.0, 1.0;
+            nsweeps,
+            maxdim,
+            cutoff,
+            updater_kwargs = (;
+                krylovdim,
+                maxiter = gmres_maxiter,
+                tol = 1e-12,
+                verbosity = 0,
+            )
+        )
+        chi_stage = maxlinkdim(Ψ)
+        c0 = _coefficient(Ψ, t, 1)
+        use_modal = (endpoint === :modal) || (endpoint === :auto && (chi_stage >= maxdim || c * abs(shift) > 15.0))
+        ψb = use_modal ? _modal_endpoint(Ψ, t; maxdim, cutoff) :
+                         _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
     else
-        +(ψ, (h * shift) * c0, (-h) * Hc0; alg = "densitymatrix", maxdim, cutoff)
+        Sch = schur(rule.S_leg)
+        Z, T = Sch.Z, Sch.T
+        g = Z' * vcat([1.0], zeros(p - 1))
+        y_blocks = Vector{MPS}(undef, p)
+        Hy_blocks = Vector{Union{Nothing, MPS}}(nothing, p)
+
+        idx = p
+        while idx >= 1
+            bsz = (idx >= 2 && abs(T[idx, idx - 1]) > 1e-14) ? 2 : 1
+            rng = (idx - bsz + 1):idx
+            T_blk = T[rng, rng]
+            A_b = Matrix{Float64}(I, bsz, bsz) - (c * shift) .* T_blk
+            B_b = c .* T_blk
+            tb = use_qns ? Index([QN() => bsz], "StageB"; dir = ITensors.Out) : Index(bsz, "StageB")
+            Mb = combined_mpo(H, tb, A_b, B_b)
+            rhs_b = _stage_mps(tb, ψ, g[rng])
+
+            has_offdiag = false
+            for k in (idx + 1):p
+                t_vec = @view T[rng, k]
+                if norm(t_vec) > 1e-15
+                    has_offdiag = true
+                    Hyk = isnothing(Hy_blocks[k]) ?
+                          (Hy_blocks[k] = apply(H, y_blocks[k]; alg = "densitymatrix", maxdim, cutoff)) :
+                          Hy_blocks[k]
+                    rhs_b = +(
+                        rhs_b,
+                        _stage_mps(tb, y_blocks[k], (c * shift) .* t_vec),
+                        _stage_mps(tb, Hyk, (-c) .* t_vec);
+                        alg = "densitymatrix", maxdim, cutoff,
+                    )
+                end
+            end
+
+            tg = T_blk * g[rng]
+            init_b = _build_block_init(
+                tb, rhs_b, ψ, Hψ, g[rng], tg, eff_init, c_eff, shift;
+                maxdim, cutoff, has_offdiag
+            )
+            Ψb = ITensorMPS.linsolve(
+                Mb, rhs_b, init_b, 0.0, 1.0;
+                nsweeps,
+                maxdim,
+                cutoff,
+                updater_kwargs = (;
+                    krylovdim,
+                    maxiter = gmres_maxiter,
+                    tol = 1e-12,
+                    verbosity = 0,
+                )
+            )
+            chi_stage = max(chi_stage, maxlinkdim(Ψb))
+            for (loc_i, glob_i) in enumerate(rng)
+                y_blocks[glob_i] = _coefficient(Ψb, tb, loc_i)
+            end
+            idx -= bsz
+        end
+
+        c0 = _sum_weighted_mps(y_blocks, @view(Z[1, :]); maxdim, cutoff)
+        use_modal = (endpoint === :modal) || (endpoint === :auto && (chi_stage >= maxdim || c * abs(shift) > 15.0))
+        if use_modal
+            w_out = Z' * ones(p)
+            ψb = _sum_weighted_mps(y_blocks, w_out; maxdim, cutoff)
+        else
+            ψb = _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
+        end
     end
 
     if normalize_state
@@ -395,10 +575,10 @@ function spectral_step(
     end
 
     if outputlevel >= 1
-        @printf("  -> maxlinkdim = %d\n", maxlinkdim(ψb))
+        @printf("  -> maxlinkdim = %d (stage = %d)\n", maxlinkdim(ψb), chi_stage)
     end
 
-    return (; state = ψb, c0, info = (; p, nsweeps, maxlinkdim = maxlinkdim(ψb)))
+    return (; state = ψb, c0, info = (; p, nsweeps, maxlinkdim = chi_stage, state_maxlinkdim = maxlinkdim(ψb)))
 end
 
 end # module Spectral

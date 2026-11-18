@@ -309,8 +309,8 @@ L = 8 with the known value −3.374932598688.
 
 | # | Decision | Options |
 |---|---|---|
-| 1 | Environment | separate Julia project for Telum (like the ITensorTDVP one) vs. URL/`develop` deps in this `Project.toml` (breaks the registry-only convention) |
-| 2 | Code location | `src/telum/` (production) vs. an experimental folder first; `AGENTS.md` layout table must be updated either way |
+| 1 | Environment | separate Julia project reserved at `env/telum/` (`MKL`, `HPTT_jll`, non-registry deps; keeps root `Project.toml` registry-only per [`AGENTS.md`](../AGENTS.md)) vs. `develop` deps in root `Project.toml` |
+| 2 | Code location | reserved [`AGENTS.md`](../AGENTS.md) paths: `src/telum/` (during M4–M6 migration gate, promoting to `src/` at M6 cutover) and `test/telum/` |
 | 3 | Local solver | KrylovKit + `VectorInterface` shim (preferred) vs. ported `gmres_solve` |
 | 4 | Initial state | dimer product state vs. S_tot = 0 projected Néel |
 | 5 | Truncation parameters | how ITensor `maxdim` maps to Telum `Nkeep` in reported comparisons |

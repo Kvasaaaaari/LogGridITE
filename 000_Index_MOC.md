@@ -31,8 +31,9 @@
 - **Project plan and status** — [`PROJECT.md`](PROJECT.md): purpose, baseline,
   work breakdown, HPC plan, milestones, risks, open decisions.  The only place
   where planned work is recorded.
-- **Coding and layout rules** — [`AGENTS.md`](AGENTS.md): library-first rule,
-  layout table, QN/dense conventions, benchmark tolerances.
+- **Coding, layout, and naming rules** — [`AGENTS.md`](AGENTS.md): library-first rule,
+  layout table (active + reserved Phase 2–5 paths), folder & naming conventions,
+  QN/dense conventions, benchmark tolerances.
 - **Telum.jl migration guide** — [`docs/telum_migration.md`](docs/telum_migration.md):
   systematic method comparison, API mapping, linsolve adaptation plan, and roadmap.
 
@@ -61,8 +62,8 @@
   model, DMRG $E_0$, high-precision MPS reference trajectory, every numerical parameter,
   the recorded CSV results for Fig. 1 and Fig. 2 ($L = 16$), and the caveats.
 - **Paper-scale benchmark record ($L = 100$)** — [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md):
-  production scale-out ($L=100, \tau_{\max}=1024, P=16$ for Fig. 1; $\tau_{\max}=20, P=8$ for Fig. 2),
-  exact theoretical thresholds, completed logs, and placeholders for pending HPC curves.
+  canonical $U(1)$ QN-conserving scale-out ($L=100, \tau_{\max}=1024, P=16$ for both Fig. 1 and Fig. 2),
+  exact theoretical thresholds, standalone and direct-overlay comparison figures, and links to the archived dense postmortem.
 - **Fig. 1 & Fig. 2 runner** — [`test/fig/README.md`](test/fig/README.md): the
   unified driver (`compare_heisenberg.jl`), in-process TDVP, and the CSV/PNG/PDF
   artifacts.
@@ -74,7 +75,9 @@
   the validation gate.
 - **Cluster results** — `cluster_results/`: synchronized SLURM job outputs
   (CSV metrics and generated figures) for paper-scale ($L = 100$) runs.
-- **Governance reports** — `reports/`: historical audits and canonical map.
+- **Governance & postmortem reports** — [`reports/README.md`](reports/README.md): dated
+  audit snapshots, canonical map (`audit-2026-11-02.md`, `canonical-map.md`),
+  and the archived dense $L=100$ postmortem (`paper-l100-dense-postmortem-2026-11-16.md`).
 
 ### Reference and history
 
@@ -85,6 +88,8 @@
   delegation history and the formula-level comparison with `ITensorMPS.linsolve`.
 - **QN / symmetry investigation** — [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md):
   arrow and flux rules behind the QN path and the dense-only spectral stage.
+- **Superseded Telum draft (Chinese)** — [`ref/telum_migration_zh.md`](ref/telum_migration_zh.md):
+  first Chinese draft; superseded by [`docs/telum_migration.md`](docs/telum_migration.md).
 
 ## Strong relationship chains
 
@@ -109,6 +114,8 @@
 - [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) <-> [`docs/trapezoid.md`](docs/trapezoid.md)
   and [`docs/spectral.md`](docs/spectral.md): the QN rules explain the
   density-matrix additions and the dense-only stage index.
+- [`docs/telum_migration.md`](docs/telum_migration.md) <-> [`AGENTS.md`](AGENTS.md):
+  migration plan and reserved Phase 2 namespaces (`src/telum/`, `env/telum/`, `test/telum/`).
 
 ## Document index
 
@@ -116,20 +123,23 @@
 |---|---|---|---|
 | [`README.md`](README.md) | entry point, environment, quick commands | current | MOC |
 | [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-11-03) | README, MOC, benchmarks, hpc |
-| [`AGENTS.md`](AGENTS.md) | coding and layout rules | current | README, MOC, ref |
+| [`AGENTS.md`](AGENTS.md) | coding, layout, and folder/naming rules | current | README, MOC, ref, telum_migration |
 | [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; numbers pre-audit | README, MOC, spectral, heun, bench |
 | [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`); dense-only | README, MOC, trapezoid, bench |
 | [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; Fig. 2 thresholds recorded | README, MOC, trapezoid, test |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Central benchmark index | current (dual-tier architecture) | README, MOC, PROJECT, test/fig |
 | [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md) | Fig. 1 & Fig. 2 workstation pilot record ($L = 16$) | data updated 2026-11-11 | benchmarks, MOC, test/fig |
-| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$) | data updated 2026-11-12 | benchmarks, MOC, hpc |
+| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | data updated 2026-11-17 | benchmarks, MOC, hpc, reports |
+| [`docs/telum_migration.md`](docs/telum_migration.md) | ITensor → Telum.jl porting guide | planning (unexecuted) | MOC, AGENTS |
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |
 | [`test/fig/README.md`](test/fig/README.md) | Fig. 1 & Fig. 2 runner and artifacts | current (2026-11-11) | README, MOC, test, benchmarks |
 | [`hpc/README.md`](hpc/README.md) | cluster runbook | current (2026-11-11) | README, MOC, PROJECT |
+| [`reports/README.md`](reports/README.md) | dated audit & canonical-map index | current (read-only archive) | MOC |
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
 | [`ref/custom_linsolver.md`](ref/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
 | [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation | reference | ref, MOC, docs |
+| [`ref/telum_migration_zh.md`](ref/telum_migration_zh.md) | superseded Chinese Telum draft | superseded | ref, telum_migration, MOC |
 
 ## Known documentation gaps
 
@@ -149,9 +159,11 @@ These are content gaps, not a note-creation wishlist:
 
 - One canonical note per topic; a new note needs a genuinely new topic and must
   be linked from this MOC and from at least one topic note.
-- The Fig. 1 result table lives in [`docs/benchmarks.md`](docs/benchmarks.md);
-  small-system tables live in [`test/mps_bench/README.md`](test/mps_bench/README.md).
-  Do not add a third copy.
-- The plan lives only in [`PROJECT.md`](PROJECT.md); the MOC is an index.
+- Benchmark tables live in [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md)
+  and [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) (indexed by
+  [`docs/benchmarks.md`](docs/benchmarks.md)); small-system tables live in
+  [`test/mps_bench/README.md`](test/mps_bench/README.md). Do not add duplicate copies.
+- The plan lives only in [`PROJECT.md`](PROJECT.md); layout and naming rules live
+  in [`AGENTS.md`](AGENTS.md); this MOC is the index.
 - Reference material lives under `ref/` and is marked non-production there.
 - Do not create new top-level folders for notes; use `docs/` or `ref/`.

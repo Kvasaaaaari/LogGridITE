@@ -99,7 +99,7 @@ def render_fig1(y_scale_time, out_stem, title_suffix=""):
             axin_zoom.plot(tau, t, ls, color=color, marker=marker, ms=2.5, lw=0.8, alpha=0.92)
             if "spectral" in fname or "trapezoid_n4" in fname:
                 spectral_curves.append((tau, t))
-        if y_scale_time == "linear" and "trapezoid" in fname:
+        if y_scale_time == "linear" and ("trapezoid" in fname or "spectral" in fname):
             _plot_last_decade_fit(ax1, tau, t)
 
         good = np.isfinite(err) & (err > 0)
@@ -145,12 +145,14 @@ def render_fig1(y_scale_time, out_stem, title_suffix=""):
     axin_chi.patch.set_alpha(0.95)
     axin_chi.grid(True, which="major", alpha=0.25)
 
-    # Lower inset: zoom of CPU time for Spectral & early Trapezoid + grey O(log τ) fits
+    # Lower inset: zoom of CPU time (< 200 s for paper scale, matching Zima et al. Fig. 1)
     if axin_zoom is not None:
-        zoom_hi = 1650.0 if max_t > 2000 else max(4.8, max_t * 0.36)
+        zoom_hi = 200.0 if max_t > 200 else max(4.8, max_t * 0.36)
         axin_zoom.set_xscale("log")
         axin_zoom.set_xlim(x_lo, x_hi)
         axin_zoom.set_ylim(-0.04 * zoom_hi, zoom_hi)
+        if zoom_hi == 200.0:
+            axin_zoom.set_yticks([0, 50, 100, 150, 200])
         axin_zoom.set_ylabel("CPU time (s)", fontsize=7.0, labelpad=1.5)
         axin_zoom.tick_params(labelsize=6.5, pad=1.5)
         axin_zoom.patch.set_alpha(0.95)
@@ -183,7 +185,6 @@ def render_fig1(y_scale_time, out_stem, title_suffix=""):
 
 loaded_fig1 = render_fig1("linear", f"fig1_compare_N{N}", r", $t\text{–}\log\tau$")
 if loaded_fig1:
-    render_fig1("log", f"fig1_loglog_N{N}", ", log-log ref.")
     print("Fig. 1 loaded:", ", ".join(loaded_fig1))
 
 
@@ -211,6 +212,8 @@ ax_tdvp = fig2.add_axes([0.14, 0.14, 0.82, 0.39], sharex=ax_heun)
 
 loaded_fig2 = []
 heun_err_vals, tdvp_err_vals, fig2_tau_vals = [], [], []
+tdvp_halt_points = []
+tdvp_log_stop_err = float(os.environ.get("ITE_TDVP_LOG_STOP_ERR", "0.2"))
 for nper, color, marker, ls in fig2_n_styles:
     # Top: Explicit Heun
     d_heun = load_csv(f"compare_heun_n{nper}.csv")
@@ -226,30 +229,47 @@ for nper, color, marker, ls in fig2_n_styles:
                 ms=3.5, lw=1.2, label=rf"$n={nper}$"
             )
 
-    # Bottom: Log-grid TDVP
+    # Bottom: Log-grid TDVP (stop at last step below breakdown threshold)
     d_tdvp = load_csv(f"compare_tdvp_log_n{nper}.csv")
     if d_tdvp is not None:
         loaded_fig2.append(f"compare_tdvp_log_n{nper}.csv")
         tau, err = d_tdvp["tau"], d_tdvp["err"]
         good = np.isfinite(err) & (err > 0)
         if np.any(good):
-            tdvp_err_vals.append(err[good])
-            fig2_tau_vals.append(tau[good])
+            tau_g, err_g = tau[good], err[good]
+            halted = False
+            if np.isfinite(tdvp_log_stop_err) and tdvp_log_stop_err > 0:
+                over = np.flatnonzero(err_g > tdvp_log_stop_err)
+                if over.size > 0:
+                    halted = True
+                    cut = int(over[0]) if int(over[0]) >= 1 else 1
+                    tau_g, err_g = tau_g[:cut], err_g[:cut]
+            tdvp_err_vals.append(err_g)
+            fig2_tau_vals.append(tau_g)
             ax_tdvp.plot(
-                tau[good], err[good], ls, color=color, marker=marker,
+                tau_g, err_g, ls, color=color, marker=marker,
                 ms=3.5, lw=1.2, label=rf"$n={nper}$"
             )
+            if halted:
+                tdvp_halt_points.append((float(tau_g[-1]), float(err_g[-1]), color, marker))
 
 if loaded_fig2:
     all_tau2 = np.concatenate(fig2_tau_vals) if fig2_tau_vals else np.array([1e-2, 20.0])
-    x2_lo = min(8e-3, float(all_tau2.min()) * 0.75)
-    x2_hi = max(25.0, float(all_tau2.max()) * 1.25)
+    if float(tau_max) >= 500:
+        x2_lo, x2_hi = 1e-2, 1e3
+    else:
+        x2_lo = min(8e-3, float(all_tau2.min()) * 0.75)
+        x2_hi = max(25.0, float(all_tau2.max()) * 1.25)
 
     ax_heun.set_xscale("log")
     ax_heun.set_yscale("log")
     ax_heun.set_xlim(x2_lo, x2_hi)
-    y_h_lo = min(2e-5, float(np.min(np.concatenate(heun_err_vals))) * 0.5) if heun_err_vals else 2e-5
-    ax_heun.set_ylim(y_h_lo, 4.5)
+    if float(tau_max) >= 500:
+        y_h_lo = 1e-6
+        ax_heun.set_ylim(y_h_lo, 2.0)
+    else:
+        y_h_lo = min(2e-5, float(np.min(np.concatenate(heun_err_vals))) * 0.5) if heun_err_vals else 2e-5
+        ax_heun.set_ylim(y_h_lo, 4.5)
     ax_heun.tick_params(axis="x", labelbottom=False)
     ax_heun.set_ylabel("Overlap error", fontsize=9.5)
     ax_heun.grid(True, which="major", alpha=0.25)
@@ -271,8 +291,16 @@ if loaded_fig2:
     ax_tdvp.set_xscale("log")
     ax_tdvp.set_yscale("log")
     ax_tdvp.set_xlim(x2_lo, x2_hi)
-    y_t_hi = max(3e-3, float(np.max(np.concatenate(tdvp_err_vals))) * 2.0) if tdvp_err_vals else 2.0
-    ax_tdvp.set_ylim(1e-6, y_t_hi)
+    y_t_lo = 1e-6
+    y_t_hi = max(3e-3, float(np.max(np.concatenate(tdvp_err_vals))) * 1.8) if tdvp_err_vals else 2.5e-3
+    ax_tdvp.set_ylim(y_t_lo, y_t_hi)
+    for tx, ty, color, marker in tdvp_halt_points:
+        ax_tdvp.plot([tx], [ty], linestyle="None", color=color, marker=marker, ms=6.8, zorder=5)
+        ax_tdvp.annotate(
+            "", xy=(tx, ty * 0.78), xytext=(tx, y_t_lo * 1.15),
+            arrowprops=dict(arrowstyle="-|>", color=color, lw=1.5, mutation_scale=11),
+            zorder=5,
+        )
     ax_tdvp.set_xlabel(r"$\tau$", fontsize=10)
     ax_tdvp.set_ylabel("Overlap error", fontsize=9.5)
     ax_tdvp.grid(True, which="major", alpha=0.25)
@@ -292,3 +320,208 @@ if loaded_fig2:
     print("Fig. 2 loaded:", ", ".join(loaded_fig2))
     print("wrote", out2_png)
 plt.close(fig2)
+
+
+# ============================================================================
+# DIRECT OVERLAY COMPARISONS AGAINST ZIMA ET AL. (arXiv:2606.02930) AT L = 100
+# ============================================================================
+def _pixel_box(W, H, x0, x1, y_top, y_bot):
+    """Convert image pixel box (origin top-left) to normalized figure [l, b, w, h]."""
+    return [x0 / W, (H - y_bot) / H, (x1 - x0) / W, (y_bot - y_top) / H]
+
+
+def _make_side_by_side(left_path, right_path, out_stem, title_left, title_right):
+    from PIL import Image
+    im_l = Image.open(left_path)
+    im_r = Image.open(right_path)
+    h_fig = max(5.6 * im_l.height / im_l.width, 5.6 * im_r.height / im_r.width)
+    fig, (axl, axr) = plt.subplots(1, 2, figsize=(11.5, h_fig))
+    axl.imshow(im_l)
+    axl.axis("off")
+    axl.set_title(title_left, fontsize=10.5, fontweight="bold", pad=8)
+    axr.imshow(im_r)
+    axr.axis("off")
+    axr.set_title(title_right, fontsize=10.5, fontweight="bold", pad=8)
+    plt.tight_layout(w_pad=1.5)
+    sbs_png = os.path.join(data_dir, f"{out_stem}.png")
+    sbs_pdf = os.path.join(data_dir, f"{out_stem}.pdf")
+    fig.savefig(sbs_png, dpi=180, bbox_inches="tight")
+    fig.savefig(sbs_pdf, bbox_inches="tight")
+    plt.close(fig)
+    print("wrote", sbs_png)
+
+
+ref_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "ref"))
+
+if str(N) == "100" and loaded_fig1:
+    crop1 = os.path.join(ref_dir, "zima2026_fig1_crop.png")
+    if os.path.isfile(crop1):
+        from PIL import Image
+        im1 = Image.open(crop1)
+        W1, H1 = im1.size  # 1097 x 1290
+        fig_ov1 = plt.figure(figsize=(6.4, 6.4 * H1 / W1))
+        ax_bg1 = fig_ov1.add_axes([0.0, 0.0, 1.0, 1.0])
+        ax_bg1.imshow(im1)
+        ax_bg1.axis("off")
+
+        x1_max = 10.0 ** (3.0 + (1038.5 - 1002.4) / 207.1)
+        xi1_max = 10.0 ** (3.0 + (571.5 - 559.5) / 70.5)
+
+        ax_t = fig_ov1.add_axes(_pixel_box(W1, H1, 174.0, 1038.5, 39.5, 653.5))
+        ax_chi = fig_ov1.add_axes(_pixel_box(W1, H1, 277.5, 571.5, 70.5, 279.0))
+        ax_zm = fig_ov1.add_axes(_pixel_box(W1, H1, 277.5, 571.5, 321.5, 530.5))
+        ax_err = fig_ov1.add_axes(_pixel_box(W1, H1, 174.0, 1038.5, 776.0, 1144.0))
+
+        for ax in (ax_t, ax_chi, ax_zm, ax_err):
+            ax.patch.set_alpha(0.0)
+            ax.set_axis_off()
+
+        ax_t.set_xscale("log"); ax_t.set_xlim(0.1, x1_max); ax_t.set_ylim(0.0, 5000.0)
+        ax_chi.set_xscale("log"); ax_chi.set_yscale("log"); ax_chi.set_xlim(0.1, xi1_max); ax_chi.set_ylim(4.97, 208.5)
+        ax_zm.set_xscale("log"); ax_zm.set_xlim(0.1, xi1_max); ax_zm.set_ylim(0.0, 200.0)
+        ax_err.set_xscale("log"); ax_err.set_yscale("log"); ax_err.set_xlim(0.1, x1_max); ax_err.set_ylim(1e-6, 1e-1)
+
+        for fname, label, color, marker, _, ms in fig1_series:
+            d = load_csv(fname)
+            if d is None and fname == "compare_trapezoid_n4.csv":
+                d = load_csv("compare_trapezoid.csv")
+            if d is None:
+                continue
+            tau, t, chi, err = d["tau"], d["time"], d["chi"], d["err"]
+            kw = dict(linestyle="--", color=color, marker=marker, mfc="none",
+                      mec=color, mew=1.0, lw=1.45, alpha=0.92, zorder=6)
+            ax_t.plot(tau, t, ms=ms * 0.9, label=f"QN {label}", **kw)
+            ax_chi.plot(tau, chi, ms=ms * 0.55, **kw)
+            ax_zm.plot(tau, t, ms=ms * 0.6, **kw)
+            good = np.isfinite(err) & (err > 0)
+            if np.any(good):
+                ax_err.plot(tau[good], err[good], ms=ms * 0.9, **kw)
+
+        ax_t.legend(
+            loc="lower right",
+            bbox_to_anchor=(0.985, 0.42),
+            fontsize=6.8,
+            title="Dashed / open: QN Repro\n(Solid / filled: Paper Fig. 1)",
+            title_fontsize=6.6,
+            frameon=True,
+            facecolor="white",
+            framealpha=0.90,
+        )
+        fig_ov1.suptitle(
+            r"Direct Overlay: Zima et al. Fig. 1 (Solid) vs. QN Reproduction (Dashed, $L=100$)",
+            fontsize=9.6,
+            fontweight="bold",
+            y=0.995,
+        )
+        ov1_png = os.path.join(data_dir, f"fig1_paper_vs_repro_N{N}.png")
+        ov1_pdf = os.path.join(data_dir, f"fig1_paper_vs_repro_N{N}.pdf")
+        fig_ov1.savefig(ov1_png, dpi=220, bbox_inches="tight")
+        fig_ov1.savefig(ov1_pdf, bbox_inches="tight")
+        plt.close(fig_ov1)
+        print("wrote", ov1_png)
+        _make_side_by_side(
+            crop1,
+            os.path.join(data_dir, f"fig1_compare_N{N}.png"),
+            f"fig1_side_by_side_N{N}",
+            "Original Paper (Zima et al. Fig. 1)",
+            f"Our QN Reproduction (L={N}, P=16, maxdim=200)",
+        )
+
+if str(N) == "100" and loaded_fig2 and float(tau_max) >= 500:
+    crop2 = os.path.join(ref_dir, "zima2026_fig2_crop.png")
+    if os.path.isfile(crop2):
+        from PIL import Image
+        im2 = Image.open(crop2)
+        W2, H2 = im2.size  # 1071 x 696
+        fig_ov2 = plt.figure(figsize=(6.4, 6.4 * H2 / W2))
+        ax_bg2 = fig_ov2.add_axes([0.0, 0.0, 1.0, 1.0])
+        ax_bg2.imshow(im2)
+        ax_bg2.axis("off")
+
+        ax_h2 = fig_ov2.add_axes(_pixel_box(W2, H2, 198.0, 1005.0, 32.5, 289.0))
+        ax_t2 = fig_ov2.add_axes(_pixel_box(W2, H2, 198.0, 1005.0, 289.0, 544.0))
+        for ax in (ax_h2, ax_t2):
+            ax.patch.set_alpha(0.0)
+            ax.set_axis_off()
+        ax_h2.set_xscale("log"); ax_h2.set_yscale("log")
+        ax_h2.set_xlim(1e-2, 1e3); ax_h2.set_ylim(8.675e-7, 1.869)
+        ax_t2.set_xscale("log"); ax_t2.set_yscale("log")
+        ax_t2.set_xlim(1e-2, 1e3); ax_t2.set_ylim(9.142e-7, 1.874e-3)
+
+        for nper, color, marker, _ in fig2_n_styles:
+            d_heun = load_csv(f"compare_heun_n{nper}.csv")
+            if d_heun is not None:
+                tau, err = d_heun["tau"], d_heun["err"]
+                good = np.isfinite(err) & (err > 0)
+                if np.any(good):
+                    ax_h2.plot(
+                        tau[good], err[good], "--", color=color, marker=marker,
+                        mfc="none", mec=color, mew=1.0, ms=3.4, lw=1.45, alpha=0.92,
+                        label=rf"QN $n={nper}$", zorder=6,
+                    )
+            if nper in tau_crit_map:
+                tc = tau_crit_map[nper]
+                ax_h2.annotate(
+                    "", xy=(tc, 8.675e-7 * 45.0), xytext=(tc, 8.675e-7 * 1.4),
+                    arrowprops=dict(arrowstyle="-|>", color=color, ls="--", lw=1.2, mutation_scale=9),
+                    zorder=6,
+                )
+
+            d_tdvp = load_csv(f"compare_tdvp_log_n{nper}.csv")
+            if d_tdvp is not None:
+                tau, err = d_tdvp["tau"], d_tdvp["err"]
+                good = np.isfinite(err) & (err > 0)
+                if np.any(good):
+                    tau_g, err_g = tau[good], err[good]
+                    halted = False
+                    if np.isfinite(tdvp_log_stop_err) and tdvp_log_stop_err > 0:
+                        over = np.flatnonzero(err_g > tdvp_log_stop_err)
+                        if over.size > 0:
+                            halted = True
+                            cut = int(over[0]) if int(over[0]) >= 1 else 1
+                            tau_g, err_g = tau_g[:cut], err_g[:cut]
+                    ax_t2.plot(
+                        tau_g, err_g, "--", color=color, marker=marker,
+                        mfc="none", mec=color, mew=1.0, ms=3.4, lw=1.45, alpha=0.92,
+                        zorder=6,
+                    )
+                    if halted:
+                        tx, ty = float(tau_g[-1]), float(err_g[-1])
+                        ax_t2.plot(
+                            [tx], [ty], linestyle="None", color=color, marker=marker,
+                            mfc="none", mec=color, mew=1.5, ms=7.0, zorder=7,
+                        )
+                        ax_t2.annotate(
+                            "", xy=(tx, ty * 0.72), xytext=(tx, 9.142e-7 * 1.4),
+                            arrowprops=dict(arrowstyle="-|>", color=color, ls="--", lw=1.2, mutation_scale=9),
+                            zorder=7,
+                        )
+
+        ax_h2.legend(
+            loc="upper left",
+            fontsize=6.5,
+            title="Dashed / open: QN Repro",
+            title_fontsize=6.3,
+            frameon=True,
+            facecolor="white",
+            framealpha=0.92,
+        )
+        fig_ov2.suptitle(
+            r"Direct Overlay: Zima et al. Fig. 2 (Solid) vs. QN Reproduction (Dashed, $L=100, P=16$)",
+            fontsize=9.4,
+            fontweight="bold",
+            y=0.995,
+        )
+        ov2_png = os.path.join(data_dir, f"fig2_paper_vs_repro_N{N}.png")
+        ov2_pdf = os.path.join(data_dir, f"fig2_paper_vs_repro_N{N}.pdf")
+        fig_ov2.savefig(ov2_png, dpi=220, bbox_inches="tight")
+        fig_ov2.savefig(ov2_pdf, bbox_inches="tight")
+        plt.close(fig_ov2)
+        print("wrote", ov2_png)
+        _make_side_by_side(
+            crop2,
+            out2_png,
+            f"fig2_side_by_side_N{N}",
+            "Original Paper (Zima et al. Fig. 2, P=16)",
+            f"Our QN Reproduction (L={N}, P=16, tau_max={tau_max})",
+        )

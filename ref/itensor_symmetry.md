@@ -3,8 +3,8 @@
 Investigation of how ITensor represents and protects internal symmetries
 (quantum-number conservation) in `Index`, `ITensor`, `MPS`, `MPO` and the
 solvers.  The goal is to know exactly which parts of the symmetry machinery
-the trapezoid code relies on, and which rules must be respected when writing
-new tensor-network code.
+the trapezoid and spectral code rely on, and which rules must be respected when
+writing new tensor-network code.
 
 Versions investigated (installed in this project):
 
@@ -578,7 +578,9 @@ To direct sum two indices, they must have the same direction.
 
 ---
 
-## 8. Consequences for the trapezoid code
+## 8. Consequences for the trapezoid and spectral code
+
+### 8.1 Trapezoid (`src/trapezoid.jl`) and custom solver (`ref/custom_linsolver.jl`)
 
 - `trapezoid_rhs` uses `apply(H, ψ; alg="densitymatrix")` (QN-safe) and
   `+(ψ₁, ψ₂; alg="densitymatrix", maxdim, cutoff)` for QN MPSs.
@@ -594,6 +596,69 @@ To direct sum two indices, they must have the same direction.
 - QN is exact: no truncation or gauge transformation can move amplitude
   between sectors.  A `cutoff`/`maxdim` truncation only removes entire blocks
   or reduces block dimensions.
+
+### 8.2 Spectral step (`src/spectral.jl`): zero-charge stage index and `combined_mpo`
+
+`spectral_step` supports both dense and QN-conserving (`hasqns(H) == hasqns(ψ)`)
+chains via a zero-charge stage site ([`src/spectral.jl:182-297, 357`](../src/spectral.jl#L182-L297)):
+
+- **Zero-charge stage index and links**: Because Legendre time-mode index
+  $\mu \in \{0,\dots,p-1\}$ carries no physical symmetry charge, `spectral_step`
+  constructs `t = Index([QN() => p], "Stage"; dir = ITensors.Out)` (note that
+  `In`/`Out` live in `ITensors` and are not top-level exported) and
+  `b0 = Index([QN() => 2], "Link,stage"; dir = ITensors.Out)`.
+- **Preserving MPO block layout in `combined_mpo`**: Each extended bond index is
+  built as `Index(vcat([QN() => 1], space(aH_r[j])), "Link,spec,l=$j"; dir = dir(aH_r[j]))`
+  using `aH_r[j] = commonind(H[j], H[j+1])` and `aH_l[j] = commonind(H[j+1], H[j])`.
+  Because `Index(::QNBlocks)` stores blocks in exact insertion order without merging
+  (`ITensors/src/qn/qnindex.jl:128-133`), the identity channel occupies index `1`
+  and `H` channel `a` occupies `1 + a`. Shared bonds use `dag(b0)` and `dag(b[j])`
+  so contraction arrows oppose.
+- **Zero-skipping `setindex!`**: Tensor constructors use `ITensor(QN(), inds...)`
+  and every scalar assignment from `A`, `B`, `H[n]`, or `v` is guarded with
+  `iszero(val) || ...` so `setindex!` never attempts to write into a
+  symmetry-forbidden block.
+- **Stage MPS construction, slicing, and addition**: `_stage_mps` uses
+  `l0 = Index([QN() => 1], "Link,l=0"; dir = ITensors.In)` and
+  `ψ[1] * onehot(dag(l0) => 1)`; `_coefficient` slices via `onehot(dag(t) => m)`
+  to oppose `t`'s `Out` arrow. Both the Legendre–Euler `init` and the endpoint
+  sum use `+(...; alg = "densitymatrix")`.
+- **Verified QN-vs-dense parity** (`Test B2` in
+  [`test/mps_bench/spectral_heisenberg.jl:156-172`](../test/mps_bench/spectral_heisenberg.jl#L156-L172),
+  $N = 8, p = 4, \mathrm{cutoff} = 0.0$): `|ΔE| = 4.40e-14`, overlap difference
+  $\sqrt{1 - |\langle\psi_{\mathrm{QN}}|\psi_{\mathrm{dense}}\rangle|^2} = 2.58\times 10^{-8}$
+  (infidelity $\sim 10^{-16}$), while block-sparse SVD structurally excludes zero
+  symmetry-forbidden singular values (`χ_stage = 28`, `χ_state = 70` vs. dense `128`).
+
+### 8.3 Block-sparse multithreading and `removeqns` gotchas
+
+- **Nested thread contention & small-block overhead (`χ ≤ 200`)**:
+  - Block-sparse multithreading (`ITensors.enable_threaded_blocksparse()`)
+    dispatches `Algorithm"threaded_threads"` / `Algorithm"threaded_folds"` in
+    `NDTensors` across QN blocks. On 1D chains at moderate bond dimensions
+    (`χ ≤ 200`, where individual $S^z$ sub-blocks have dimension $\chi_b \lesssim 50$),
+    per-contraction task synchronization and buffer overhead dominate and make
+    block-sparse threading **dramatically slower** than sequential QN execution.
+  - Measured directly on $N = 20$ (`BLAS = 1`, `Strided` disabled):
+    - `spectral_step` at $\chi = 51$: sequential QN **`0.808 s`** vs. threaded QN **`9.848 s`** (**12.2× slower**; dense `BLAS=1`: `0.347 s`, `BLAS=4`: `3.7 s`).
+    - `trapezoid_step` at $\chi = 150$: sequential QN **`0.423 s`** vs. threaded QN **`13.141 s`** (**31.1× slower**; dense `BLAS=1`: **`1.915 s`**, dense `BLAS=4`: `9.651 s`).
+  - Consequently, [`test/fig/compare_heisenberg.jl:171-180`](../test/fig/compare_heisenberg.jl#L171-L180)
+    keeps `threaded_blocksparse` **disabled by default** (`ITE_THREADED_BLOCKSPARSE=0`,
+    `ITE_BLAS_THREADS=1`, `NDTensors.Strided.disable_threads()`), where QN
+    block-sparsity alone is **4.5× faster than dense** at $\chi = 150$. If
+    `ITE_THREADED_BLOCKSPARSE=1` is explicitly enabled at large $\chi$,
+    `BLAS.set_num_threads(1)` and `NDTensors.Strided.disable_threads()` must be
+    set beforehand to avoid thread oversubscription.
+- **Incompatible serialization cache**: Deserializing a dense `refs_cache_n*.jls`
+  into a QN-enabled run fails because `replace_siteinds` only swaps site indices
+  while leaving dense link indices; `compare_heisenberg.jl` checks
+  `hasqns(first(values(raw_refs))) != conserve_qns` before reusing cached checkpoints.
+- **Upstream `ITensorMPS.removeqns` bug (v0.4.2)**: Calling `removeqns(::MPS)` hits
+  a namespace bug in `ITensorMPS/src/abstractmps.jl:2406`
+  (`removeqns(M::AbstractMPS) = map(removeqns, M; set_limits = false)` calls
+  `ITensorMPS.removeqns` instead of `ITensors.removeqns(::ITensor)`). Convert a QN
+  `MPS` to dense tensor-by-tensor via `MPS([dense(T) for T in ψ])`
+  (`ITensors.dense(T::ITensor)`, `ITensors/src/itensor.jl:643`).
 
 ---
 
@@ -635,6 +700,9 @@ To direct sum two indices, they must have the same direction.
 | `svd`, `factorize`, `qr` | block-sparse decompositions |
 | `combiner(inds::QNIndices)` | QN-aware index combination |
 | `enable_auto_fermion()`, `with_auto_fermion` | fermionic sign layer |
+| `dense(T)` | convert QN `ITensor` to dense storage (use per-tensor on QN `MPS`) |
+| `ITensors.enable_threaded_blocksparse()` | parallelize QN-block contractions across Julia threads |
+| `NDTensors.Strided.disable_threads()` | disable nested Strided.jl threads when block-sparse threading is enabled |
 
 ### Source map
 
@@ -647,6 +715,7 @@ To direct sum two indices, they must have the same direction.
 | contraction labels | `ITensors/src/indexset.jl` |
 | `setindex!` flux check, `combiner` | `ITensors/src/qn/qnitensor.jl` |
 | `SymmetryStyle` | `ITensors/src/symmetrystyle.jl` |
+| block-sparse threading | `ITensors/src/global_variables.jl`, `NDTensors/src/NDTensors.jl` |
 | `factorize`, `svd` | `ITensors/src/tensor_operations/matrix_decomposition.jl` |
 | block-sparse SVD/QR | `NDTensors/src/blocksparse/linearalgebra.jl` |
 | fermionic signs | `ITensors/src/fermions/fermions.jl` |

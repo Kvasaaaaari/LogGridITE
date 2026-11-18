@@ -30,18 +30,25 @@ Concretely:
 
 ## Layout
 
-| Path | Role |
-|---|---|
-| `src/trapezoid.jl` | production trapezoid step (Eq. 4 of Zima et al.); delegates the linear solve to `ITensorMPS.linsolve` |
-| `src/heun.jl` | explicit Heun (predictor–corrector) step; no linear solve, not A-stable |
-| `src/spectral.jl` | spectral (Gauss–Legendre collocation) step, the higher-order variant |
-| `test/` | benchmarks and dense-ED verification |
-| `docs/` | formula-level documentation, one note per method, plus the benchmark index (`docs/benchmarks.md`) |
-| `hpc/` | SLURM job scripts and the LMU `kng` runbook |
-| `env/` | cluster module and instantiate helpers |
-| `cluster_results/` | synchronized SLURM job output (CSV metrics, figures) for paper-scale ($L = 100$) runs |
-| `reports/` | internal auditing, governance, and document migration records |
-| `ref/` | reference code and investigation notes (custom solver, symmetry) |
+| Path | Role | Status |
+|---|---|---|
+| `src/trapezoid.jl` | production trapezoid step (Eq. 4 of Zima et al.); delegates to `ITensorMPS.linsolve` | active (Phase 1) |
+| `src/heun.jl` | explicit Heun (predictor–corrector) step; no linear solve, not A-stable | active (Phase 1) |
+| `src/spectral.jl` | spectral (Gauss–Legendre collocation) step, the higher-order variant | active (Phase 1) |
+| `src/telum/` | Telum.jl port (`trapezoid.jl`, `heun.jl`, `spectral.jl`, `adapter.jl`) during M4–M6 gate; promotes to `src/` at M6 cutover | reserved (Phase 2) |
+| `src/tantrg.jl`, `src/born.jl` | canonical production entry points for tanTRG (Phase 4) and Born sampling (Phase 5); `src/tdvp.jl` only if Phase 3 adopts TDVP | reserved (Phases 3–5) |
+| `test/mps_bench/` | small-system dense-ED & QN checks (`<method>_<model>.jl`) | active |
+| `test/fig/` | paper-figure drivers (`compare_<model>.jl`), raw CSVs (`data/`), and consolidated plots (`figures/`) | active |
+| `test/telum/` | Telum primitive, DMRG, and ITensor-oracle parity benchmarks | reserved (Phase 2) |
+| `docs/` | formula-level notes (`<method>.md`), benchmark hub/records (`benchmarks*.md`), migration guide (`telum_migration.md`) | active |
+| `hpc/` | SLURM job scripts and the LMU `kng` runbook | active |
+| `env/` | cluster module and instantiate helpers for the root ITensor environment | active |
+| `env/telum/` | isolated `Project.toml` / `Manifest.toml` / setup scripts for `Telum.jl` (`MKL`, `HPTT_jll`, non-registry deps) | reserved (Phase 2) |
+| `cluster_results/` | synchronized SLURM job output (CSV metrics, manifests, figures) for paper-scale ($L = 100$) runs | active |
+| `reports/` | dated audit snapshots and governance records (read-only historical inputs) | active |
+| `ref/` | reference/experimental code, superseded drafts (`*_zh.md`), and investigations (never a second live production path) | active |
+
+Do **not** create empty placeholder directories in git for unstarted phases (`src/telum/`, `test/telum/`, `env/telum/`, etc.); instantiate a reserved directory only when its first active file lands.
 
 Documentation entry point: [`README.md`](README.md) → [`000_Index_MOC.md`](000_Index_MOC.md);
 the plan and status live only in [`PROJECT.md`](PROJECT.md).
@@ -57,6 +64,58 @@ the plan and status live only in [`PROJECT.md`](PROJECT.md).
   full DMRG sweeps (forward + backward).
 - Benchmark results are checked against dense diagonalization for
   `L <= 12` (`N <= 12`).
+
+## Folder & Naming Conventions
+
+To prevent naming collisions across [`PROJECT.md`](PROJECT.md) Phases 2–5 (`Telum.jl`, `TDVP`, `tanTRG`, `Born sampling`) without breaking the Phase 1 (`zima2026-repro-v1`) ITensor baseline:
+
+### 1. Freeze vs. forward rule
+
+- **Phase 1 frozen baseline (`zima2026`):** Existing ITensor files (`src/{trapezoid,heun,spectral}.jl`, `test/mps_bench/*_heisenberg.jl`, `env/{init_modules,instantiate}.sh`, `hpc/{pilot,scan,paper}.sbatch`, and archived `cluster_results/paper-L100-*` / `fig*_N{16,100}` provenance names) stay intact until the `zima2026-repro-v1` tag and Phase 2.4 cutover.
+- **Phase 2+ additions:** Every new file, script, artifact, or benchmark directory must obey the zone case rules and task-mark grammar below.
+
+### 2. Case and separator rules by zone
+
+| Zone | Style | Example |
+|---|---|---|
+| Root governance | `UPPERCASE.md` (or `000_Index_MOC.md`) | `README.md`, `PROJECT.md`, `AGENTS.md` |
+| Code, tests, `docs/`, `ref/`, `env/` | `snake_case` + uppercase physical marks (`_L16`) | `telum_migration.md`, `benchmarks_pilot_L16.md` |
+| `reports/`, `cluster_results/` campaigns | `kebab-case` | `audit-2026-11-02.md`, `paper-L100-P8-fig2/` |
+
+### 3. Canonical task & dimension marks
+
+Use standardized tokens when disambiguating backend, task, physical model, scale, or status:
+
+| Token | Allowed values / format | Rule |
+|---|---|---|
+| `<backend>` | `itensor`, `telum` | Omit in single-path post-cutover `src/<method>.jl`; **required** whenever two backends coexist in `src/`, `test/`, `env/`, `hpc/`, or `cluster_results/` |
+| `<method>` / `<task>` | `trapezoid`, `spectral`, `heun`, `tdvp`, `tantrg`, `born`, `dmrg` | Primary algorithm or capability name |
+| `<model>` | `heisenberg`, `anderson`, `tfim`, ... | Required on test drivers, figure drivers, and multi-model HPC scripts |
+| `<scale>` | `L<L>`, `P<P>`, `chi<D>` | Always use **`L`** (never `N`) for chain length in all Phase 2+ filenames, figures, and docs |
+| `<status>` | `YYYY-MM-DD`, `_zh`, `-notdvp`, `-wip` | Date prefix/suffix for `reports/`; language tag only for non-canonical drafts in `ref/`; campaign qualifiers in `cluster_results/` |
+
+### 4. Zone-by-zone file naming templates
+
+- **`src/` (production modules):**
+  - Canonical active path: `src/<method>.jl` (e.g. `src/trapezoid.jl`, `src/tantrg.jl`, `src/born.jl`).
+  - Phase 2 migration gate (M4–M6): `src/telum/<method>.jl` and `src/telum/adapter.jl`; once M6 passes, promote Telum to `src/` and preserve ITensor at tag `zima2026-repro-v1` (never maintain two live production implementations of the same method).
+  - Phase 3 (`TDVP`) prototypes stay in `ref/` or `test/` until accepted; create `src/tdvp.jl` only if Phase 3 recommends production use.
+- **`test/` (verification & figures):**
+  - `test/mps_bench/<method>_<model>.jl` and `<model>_common.jl` (ITensor small-system & ED checks).
+  - `test/telum/<method>_<model>.jl` and `parity_<method>_<model>.jl` (Telum unit checks & ITensor-oracle cross-checks).
+  - `test/fig/compare_<model>.jl` + `plot_<campaign>.py`; new Phase 2+ outputs in `data/` and `figures/` use `<campaign>_<backend>_<model>_L<L>.csv/.png/.pdf` (leaving Phase 1 `fig*_N{16,100}` untouched for manifest parity).
+- **`docs/` (canonical English documentation):**
+  - Method notes: `docs/<method>.md` (`trapezoid.md`, `spectral.md`, `heun.md`, `tdvp.md`, `tantrg.md`, `born.md`).
+  - Benchmarks: `docs/benchmarks.md` (index) and `docs/benchmarks_<scope>_L<L>.md` (or `docs/benchmarks_<task>_<model>_L<L>.md` for Phase 3–5 campaigns).
+  - Architecture / migration plans: `docs/<topic>_<kind>.md` (e.g. `docs/telum_migration.md`). Every new note must be indexed in [`000_Index_MOC.md`](000_Index_MOC.md).
+- **`env/` & `hpc/`:**
+  - Root `env/{init_modules,instantiate}.sh` serves ITensor; `env/telum/` holds `Project.toml`, `Manifest.toml`, and `init_<target>.sh` (e.g. `init_colab_mkl.sh`, `init_kng.sh`).
+  - Phase 2+ SLURM scripts follow `hpc/<task>_<backend>[_<model>].sbatch` (e.g. `hpc/telum_heisenberg.sbatch`, `hpc/tantrg_heisenberg.sbatch`).
+- **`cluster_results/`:**
+  - Directory format: `cluster_results/<campaign>[-<backend>][-<model>]-L<L>-P<P>-<target>[-<qualifier>]/`, containing `compare_meta.csv`, `manifest*.txt`, and result CSVs/plots. Terminal SLURM stdout/stderr stay in `cluster_results/logs/` (gitignored).
+- **`ref/` & `reports/`:**
+  - `ref/`: experimental, exploratory, or superseded material (`<topic>.jl`, `test_<topic>.jl`, `<topic>[_<lang>].md`); mark non-production status at top of file.
+  - `reports/`: immutable snapshots (`audit-YYYY-MM-DD.md`, `<topic>-slug.md`); update `reports/README.md` when adding a report.
 
 ## Execution targets & Colab CLI (`google-colab-cli`)
 
