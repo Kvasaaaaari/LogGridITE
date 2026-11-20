@@ -286,9 +286,9 @@ The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p
    - `:euler` ($c|s| \le 1$ under `:auto`): rank-2 first-order Legendre–Euler state via `apply(H, ψ)` with step $c_{\text{eff}} = c = h/2$;
    - `:rhs` (stiff evolved states $c|s| > 1, \chi > 1$ under `:auto`): uncontaminated `copy(rhs)` (`e_1 ⊗ |ψ_a⟩`), skipping `apply(H, ψ)` and avoiding $\mathcal{O}(c\Lambda)$ amplification of residual high-energy modes;
    - `:damped` (stiff rank-1 states $\chi = 1$, avoiding rank-1 stagnation): damped Legendre–Euler guess with $c_{\text{eff}} = c / (1 + c|s|)$ (`c_eff * abs(s) < 1`).
-4. **A4 — linear solve (`solver = :coupled | :schur`).**
-   - `:coupled` (default): `ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)` solves the full $p\times p$ system $\hat{\mathcal M}|\Psi\rangle = |\Psi_0\rangle$ (`a0 = 0.0, a1 = 1.0`, default `nsweeps = 4, krylovdim = 20`).
-   - `:schur`: computes the Real Schur decomposition $\tilde S = Z T Z^T$ (`schur(rule.S_leg)`), transforms $\mathbf e_1 \to Z^T\mathbf e_1$, and back-substitutes `1×1` / `2×2` real diagonal blocks from $p$ down to $1$ `[IMPL]` [`src/spectral.jl:514-578`](../src/spectral.jl#L514-L578).
+4. **A4 — linear solve (`solver = :coupled | :schur`, `_solve_stage_system`).**  `_solve_stage_system` [`src/spectral.jl:406-445`](../src/spectral.jl#L406-L445) drives two-site DMRG-GMRES (`ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)`) with configurable `gmres_tol` (default `1e-12`; `1e-6` removes local KrylovKit over-solving without loss of global accuracy), optional relaxed first-sweep tolerance `tol_sweep1` (e.g. `1e-4`), and optional `nsweeps_1site` 1-site DMRG polishing sweeps (`maxdim = Inf` inside `linsolve(..., nsite = 1)` at fixed bond structure):
+   - `:coupled` (default): solves the full $p\times p$ system $\hat{\mathcal M}|\Psi\rangle = |\Psi_0\rangle$ (`a0 = 0.0, a1 = 1.0`, default `nsweeps = 4, nsweeps_1site = 0, krylovdim = 20`).
+   - `:schur`: computes the Real Schur decomposition $\tilde S = Z T Z^T$ (`schur(rule.S_leg)`), transforms $\mathbf e_1 \to Z^T\mathbf e_1$, and back-substitutes `1×1` / `2×2` real diagonal blocks from $p$ down to $1$ `[IMPL]` [`src/spectral.jl:562-622`](../src/spectral.jl#L562-L622).
 5. **A5 — endpoint update (`endpoint = :quadrature | :modal | :auto`).**  `_coefficient(Ψ, t, 1)` (or weighted sum across `Z[1, :]` in `:schur` mode) extracts $|c_0\rangle$:
    - `:quadrature` (`_quadrature_endpoint`): evaluates $|\psi_b\rangle = |\psi_a\rangle + h s|c_0\rangle - h\hat H|c_0\rangle$ (`apply` + `+`);
    - `:modal` (`_modal_endpoint`, or `sum_k w_out[k] y_k` for `:schur`): evaluates $|\psi(\tau(1))\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ directly without applying $\hat H$ or scaling $|c_0\rangle$ errors by $h$, preventing $\mathcal{O}(h\Lambda)$ error magnification on `maxdim`-truncated panels;
@@ -324,7 +324,7 @@ Option 2 avoids the stage site, but was rejected for two reasons `[RECON]`, `[IM
 | 8 | 4.6 | 8140 | 3040 |
 | 10 | 5.3 | $1.11\times 10^5$ | $3.8\times 10^4$ |
 
-An orthogonal alternative evaluated as `solver = :schur` avoids both defects of Option 2 in exact arithmetic: factorizing $\tilde S = Z T Z^T$ via real Schur decomposition yields an orthogonal change of basis ($\operatorname{cond}_2(Z) = 1$) and real quasi-upper-triangular $T$ with $1\times 1$ / $2\times 2$ diagonal blocks. However, the $L = 100$ cluster ablation ([`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4) **falsified `:schur` in compressed MPS**: subtracting upper-triangular block couplings $-c T_{12}(\hat H - s\hat I)|y_2\rangle$ via `apply(H, y_k)` re-introduces $\mathcal{O}(c\Lambda)$ cancellation noise into block RHS vectors (`err = 6.80e-2` at $\tau = 1$, `χ_state = 200`, `558.52 s`), making `solver = :coupled` with `endpoint = :modal` / `:auto` strictly superior (`437.95 s`, `err <= 4.57e-3` at $p = 6$; `218.72 s` at $p = 4$).
+An orthogonal alternative evaluated as `solver = :schur` avoids both defects of Option 2 in exact arithmetic: factorizing $\tilde S = Z T Z^T$ via real Schur decomposition yields an orthogonal change of basis ($\operatorname{cond}_2(Z) = 1$) and real quasi-upper-triangular $T$ with $1\times 1$ / $2\times 2$ diagonal blocks. However, the $L = 100$ cluster ablation ([`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4) **falsified `:schur` in compressed MPS**: subtracting upper-triangular block couplings $-c T_{12}(\hat H - s\hat I)|y_2\rangle$ via `apply(H, y_k)` re-introduces $\mathcal{O}(c\Lambda)$ cancellation noise into block RHS vectors (`err = 6.80e-2` at $\tau = 1$, `χ_state = 200`, `558.52 s`), making `solver = :coupled` with `endpoint = :modal` / `:auto` strictly superior (`437.95 s` in R1 `modal`; improved in Round 2 to `309.27 s` in `modal-tol6`, `220.96 s` with `peak χ_stage = 145` in `modal-hyb` at $p = 6$, and `181.11 s` in `fast-v2` at $p = 4$).
 
 ---
 
@@ -345,10 +345,11 @@ An orthogonal alternative evaluated as `solver = :schur` avoids both defects of 
 | `_sum_weighted_mps` & `_quadrature_endpoint` | [`src/spectral.jl:320-340`](../src/spectral.jl#L320-L340) | weighted MPS sum for Schur reconstruction & quadrature endpoint helper |
 | `_resolve_init_mode` | [`src/spectral.jl:344-360`](../src/spectral.jl#L344-L360) | `:auto` / `:euler` / `:rhs` / `:damped` initial-guess policy (A3) |
 | `_use_modal_endpoint` & `_build_block_init` | [`src/spectral.jl:368-402`](../src/spectral.jl#L368-L402) | adaptive `:modal`/`:quadrature` dispatch and stage block init assembly |
-| `spectral_step` signature & guards | [`src/spectral.jl:451-478`](../src/spectral.jl#L451-L478) | defaults `p=4`, `nsweeps=4`, `krylovdim=20`, `init_guess=:auto`, `endpoint=:quadrature`, `solver=:coupled` |
-| `:coupled` path | [`src/spectral.jl:486-513`](../src/spectral.jl#L486-L513) | $p\times p$ stage MPO + `ITensorMPS.linsolve` + endpoint dispatch |
-| `:schur` path (experimental) | [`src/spectral.jl:514-578`](../src/spectral.jl#L514-L578) | Real Schur $\tilde S = Z T Z^T$ with `1×1`/`2×2` block back-substitution |
-| `normalize!` & return | [`src/spectral.jl:580-600`](../src/spectral.jl#L580-L600) | A6; returns `(; state, c0, info = (; p, nsweeps, maxlinkdim, state_maxlinkdim))` |
+| `_solve_stage_system` | [`src/spectral.jl:406-445`](../src/spectral.jl#L406-L445) | 2-site `linsolve` + optional `tol_sweep1` relaxation + `nsweeps_1site` 1-site polishing (A4) |
+| `spectral_step` signature & guards | [`src/spectral.jl:499-529`](../src/spectral.jl#L499-L529) | defaults `p=4`, `nsweeps=4`, `nsweeps_1site=0`, `krylovdim=20`, `gmres_tol=1e-12`, `init_guess=:auto`, `endpoint=:quadrature`, `solver=:coupled` |
+| `:coupled` path | [`src/spectral.jl:537-561`](../src/spectral.jl#L537-L561) | $p\times p$ stage MPO + `_solve_stage_system` + endpoint dispatch |
+| `:schur` path (experimental) | [`src/spectral.jl:562-622`](../src/spectral.jl#L562-L622) | Real Schur $\tilde S = Z T Z^T$ with `1×1`/`2×2` block back-substitution |
+| `normalize!` & return | [`src/spectral.jl:624-637`](../src/spectral.jl#L624-L637) | A6; returns `(; state, c0, info = (; p, nsweeps, maxlinkdim, state_maxlinkdim))` |
 
 ### 6.2 Which library call does what
 
@@ -400,7 +401,7 @@ Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) 
 | MPS runs at `cutoff = 1e-10` display order $2p$ across $p=2,4,6,8$ | Test C/D in `spectral_heisenberg.jl` | **DRIFT** — masked by $\sim 10^{-5}$ truncation floor at `1e-10`; order appears at `1e-14` (print-only `[F5]`) |
 | $p=6, 8$ converge without rank-1 stagnation in Legendre mode basis $\tilde S = V^{-1}S$ | Test C/D in `spectral_heisenberg.jl` ($N=10$) and `compare_spectral_p{4,6}.csv` ($N=16$) | **RESOLVED** (2026-11-11; replaces `[F7]` rank-1 stall of unpreconditioned form) |
 | QN-conserving (`conserve_qns = true`) support via zero-charge `Stage` index | Test B2 in `spectral_heisenberg.jl` (`\|ΔE\| = 3.95e-14`) & $L=100$ campaign | **RESOLVED** (2026-11-16; replaces dense-only limitation in §4.4) |
-| Stiff-step `init_guess` (`:auto`), modal `endpoint` (`:modal`/`auto`), and Real Schur `solver = :schur` | 4-arm $L=100$ cluster ablation (`18043159–18043162`) + refined `_use_modal_endpoint` ([`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4) | **RESOLVED** (`2026-11-18`) — `modal p=6` gives `peak χ_stage=161`, `err<=4.57e-3` (`438.0 s`); `fast p=4` runs in `218.7 s`; `:schur` falsified |
+| Stiff-step `init_guess` (`:auto`), modal `endpoint` (`:modal`/`auto`), Real Schur `:schur`, and GMRES tolerance / hybrid `2s+1s` sweeps | Two-round $L=100$ cluster ablation (`18043159–18043162`, `18087299–18087302`; [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4) | **RESOLVED** (`2026-11-20`) — `modal-tol6` `309.3 s` (identical error); `modal-hyb` `221.0 s` / `peak χ=145`; `fast-v2` `181.1 s`; `:schur` falsified |
 
 ### Caveats from the implementation
 

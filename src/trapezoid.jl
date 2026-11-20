@@ -66,12 +66,13 @@ and compressing the sum back to bond dimension `maxdim` / discarded weight
 
 `shift` implements the spectral shift `H -> H - shift*I`.  The paper shifts
 the Hamiltonian so that the ground-state energy is zero; for the
-antiferromagnetic Heisenberg model (`H` negative definite) this shift is
-essential for the conditioning of `I + Δτ/2 H`, and the benchmark uses
-`shift = E0`.  For the Anderson/METTS calculations the paper instead
-normalizes the state and updates the shift by the energy of the new state
-after each step (Appendix D); passing that energy as `shift` here implements
-the same procedure.
+antiferromagnetic Heisenberg model (`H` negative definite) pre-shifting the
+MPO (`H_s = H - E0 * I` with `shift = 0.0`) is strongly preferred—especially
+for QN-conserving MPSs—because both `apply(H, ψ)` and incoherent
+`densitymatrix` addition (`ρ1 + ρ2`) otherwise lose dynamic range when
+`c * |shift| >> 1`.  When `shift != 0` on the `"densitymatrix"` addition
+path, `add_cutoff` is tightened inversely with `(1 + c*shift)^2 ||ψ||^2 +
+c^2 ||Hψ||^2` to prevent `Tr(ρ1 + ρ2)` from inflating the truncation floor.
 
 Keywords:
 
@@ -89,7 +90,7 @@ Keywords:
 
 See also [`trapezoid_step`](@ref).
 """
-function trapezoid_rhs(
+function _trapezoid_rhs_with_norm(
         H::MPO, ψ::MPS, Δτ::Real;
         shift::Real = 0.0,
         maxdim::Int = 200,
@@ -99,6 +100,7 @@ function trapezoid_rhs(
     )
     c = Δτ / 2
     Hψ = apply(H, ψ; alg, maxdim, cutoff)
+    Hψ_norm = norm(Hψ)
     ψscaled = (1 + c * shift) * ψ
 
     # ITensorMPS's `directsum` requires matching index directions and is not
@@ -109,15 +111,36 @@ function trapezoid_rhs(
         add_alg = hasqns(ψ) ? "densitymatrix" : "directsum"
     end
 
-    if add_alg == "directsum"
+    rhs = if add_alg == "directsum"
         # direct sum of bond spaces, then compression
         b = +(ψscaled, (-c) * Hψ; alg = "directsum")
-        return truncate(b; maxdim, cutoff)
+        truncate(b; maxdim, cutoff)
     elseif add_alg == "densitymatrix"
-        return +(ψscaled, (-c) * Hψ; alg = "densitymatrix", maxdim, cutoff)
+        add_cutoff = if shift == 0.0
+            cutoff
+        else
+            # Counteract incoherent Tr(ρ_ψ + ρ_Hψ) ≈ 2 (c*shift)^2 inflation.
+            trace_scale = (1 + c * shift)^2 * real(inner(ψ, ψ)) + (c * Hψ_norm)^2
+            max(1e-15, Float64(cutoff) / max(1.0, trace_scale))
+        end
+        +(ψscaled, (-c) * Hψ; alg = "densitymatrix", maxdim, cutoff = add_cutoff)
     else
         error("unknown add_alg = $add_alg (use \"directsum\" or \"densitymatrix\")")
     end
+    return (; rhs, Hψ_norm)
+end
+
+function trapezoid_rhs(
+        H::MPO, ψ::MPS, Δτ::Real;
+        shift::Real = 0.0,
+        maxdim::Int = 200,
+        cutoff::Real = 1e-10,
+        alg::String = "densitymatrix",
+        add_alg::Union{Nothing, String} = nothing
+    )
+    return _trapezoid_rhs_with_norm(
+        H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg
+    ).rhs
 end
 
 # ===========================================================================
@@ -142,8 +165,9 @@ Steps:
    algorithm and compresses the direct sum.
 2. `|x>` initial guess (`init_guess`): `:rhs` uses `|b>` (forward-Euler
    half-step); `:state` uses `|ψ>`; `:auto` (default) uses `|b>` when
-   `(Δτ/2) * abs(shift) <= 1.0` and switches to the uncontaminated `|ψ>` in
-   the stiff large-step regime (`(Δτ/2) * abs(shift) > 1.0`), avoiding
+   `(Δτ/2) * abs(shift) <= 1.0` (if `shift != 0`), or when the shifted-MPO
+   relative Euler perturbation `(Δτ/2) * ||H ψ|| / ||ψ|| <= 0.5` (if
+   `shift == 0`), and falls back to uncontaminated `|ψ>` otherwise to avoid
    high-energy mode amplification in the initial guess.
 3. The linear system `(a0 I + a1 H)|x> = |b>` with `a0 = 1 - Δτ shift/2` and
    `a1 = Δτ/2` is solved by `ITensorMPS.linsolve`, the two-site DMRG-style
@@ -181,12 +205,20 @@ function trapezoid_step(
         @printf("trapezoid step: Δτ = %.6g, shift = %.6g\n", Δτ, shift)
     end
 
-    b = trapezoid_rhs(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)
+    b, Hψ_norm = _trapezoid_rhs_with_norm(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)
 
-    x0 = if init_guess === :state || (init_guess === :auto && c * abs(shift) > 1.0)
+    x0 = if init_guess === :state
         copy(ψ)
-    elseif init_guess === :rhs || init_guess === :auto
+    elseif init_guess === :rhs
         copy(b)
+    elseif init_guess === :auto
+        use_state = if shift != 0.0
+            c * abs(shift) > 1.0
+        else
+            nψ = norm(ψ)
+            (nψ > 0 ? c * Hψ_norm / nψ : Inf) > 0.5
+        end
+        use_state ? copy(ψ) : copy(b)
     else
         error("unknown init_guess = $init_guess (use :auto, :state, or :rhs)")
     end

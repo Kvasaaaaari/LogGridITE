@@ -89,7 +89,7 @@
 - **MPS solvers, stiffness & $\chi$ dynamics** — [`ref/mps_solvers_and_stiffness.md`](ref/mps_solvers_and_stiffness.md):
   error budgeting (`nsweeps`, `krylovdim`), multi-MPS decoupling tradeoffs, stiffness traps, and bond-dimension growth/collapse mechanisms.
 - **QN / symmetry investigation** — [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md):
-  arrow and flux rules behind the QN path and the dense-only spectral stage.
+  arrow and flux rules behind the QN path and the zero-charge QN spectral stage.
 
 ## Strong relationship chains
 
@@ -125,11 +125,11 @@
 | [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-11-03) | README, MOC, benchmarks, hpc |
 | [`AGENTS.md`](AGENTS.md) | coding, layout, and folder/naming rules | current | README, MOC, ref, telum_migration |
 | [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; numbers pre-audit | README, MOC, spectral, heun, bench |
-| [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`, dense & QN); 2026-11-18 ablation resolved | README, MOC, trapezoid, bench |
+| [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`, dense & QN); 2026-11-20 Two-Round ablation resolved | README, MOC, trapezoid, bench |
 | [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; Fig. 2 thresholds recorded | README, MOC, trapezoid, test |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Central benchmark index | current (dual-tier architecture) | README, MOC, PROJECT, test/fig |
 | [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md) | Fig. 1 & Fig. 2 workstation pilot record ($L = 16$) | **deprecated** (superseded dense pilot) | benchmarks, MOC, test/fig |
-| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | data updated 2026-11-18 | benchmarks, MOC, hpc, reports |
+| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | data updated 2026-11-20 | benchmarks, MOC, hpc, reports |
 | [`docs/telum_migration.md`](docs/telum_migration.md) | ITensor → Telum.jl porting guide | planning (unexecuted) | MOC, AGENTS |
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |

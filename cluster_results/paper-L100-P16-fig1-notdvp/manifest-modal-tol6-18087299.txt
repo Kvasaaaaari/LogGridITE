@@ -1,0 +1,9 @@
+host=th-cl-rome08n4.hpc.physik.uni-muenchen.de
+job=18087299 partition=cluster
+date=2026-11-20T13:39:37+01:00
+commit=0886f33902e2395a39fcd765a1e73faafd31d76b
+dirty=13
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18087299:/project/theorie/z/Zhiyue.Chen/.julia:
+params=N=100 tau_max=1024 P=16 ITE_FIGS=1 ITE_RUN_TDVP=0 ITE_REF_MODE=hybrid ITE_CONSERVE_QNS=1 ITE_TRAPEZOID_NS=0 ITE_SPECTRAL_PS=6 ITE_SPECTRAL_NSWEEPS=3+0s1 ITE_SPECTRAL_KRYLOVDIM=15 ITE_SPECTRAL_TOL=1e-6 ITE_SPECTRAL_TOL_SWEEP1= ITE_SPECTRAL_INIT=auto ITE_SPECTRAL_ENDPOINT=modal ITE_SPECTRAL_SOLVER=coupled ITE_SPECTRAL_TAG=modal-tol6 ITE_SKIP_EXISTING=1

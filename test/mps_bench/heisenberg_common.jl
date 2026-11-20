@@ -9,13 +9,21 @@ using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf: @printf
 
-function heisenberg_mpo(sites)
+function heisenberg_mpo(sites; shift::Real = 0.0)
     N = length(sites)
     os = OpSum()
     for j in 1:(N - 1)
         os += 0.5, "S+", j, "S-", j + 1
         os += 0.5, "S-", j, "S+", j + 1
         os += 1.0, "Sz", j, "Sz", j + 1
+    end
+    if shift != 0.0
+        # Distribute -shift * I uniformly across onsite terms so bond dimension
+        # stays D_H = 5 and QN symmetry is preserved without global cancellation.
+        per_site = -Float64(shift) / N
+        for j in 1:N
+            os += per_site, "Id", j
+        end
     end
     return MPO(os, sites)
 end

@@ -535,18 +535,24 @@ if str(N) == "100":
         "compare_spectral_modal_p6.csv",
         "compare_spectral_fast_p4.csv",
         "compare_spectral_schur_p4.csv",
+        "compare_spectral_modal-tol6_p6.csv",
+        "compare_spectral_modal-hyb_p6.csv",
+        "compare_spectral_fast-v2_p4.csv",
     ]
     if any(os.path.isfile(os.path.join(data_dir, f)) for f in ablation_files):
         ablation_series = [
-            ("compare_trapezoid_n4.csv",       r"Trapezoid ($n=4$)",                         "#1f77b4", "^", "--", 1.25, 0.75, 4.0),
-            ("compare_spectral_p4.csv",        r"Baseline $p=4$ (euler + quad, 3/15)",       "#d62728", "o", ":",  1.30, 0.85, 3.8),
-            ("compare_spectral_p6.csv",        r"Baseline $p=6$ (euler + quad, 3/15)",       "#9467bd", "v", ":",  1.30, 0.85, 3.8),
-            ("compare_spectral_init_p4.csv",   r"Arm 1: init ($p=4$, auto + quad, 3/15)",    "#ff7f0e", "s", "--", 1.35, 0.90, 3.8),
-            ("compare_spectral_modal_p6.csv",  r"Arm 2: modal ($p=6$, auto + modal, 3/15)",  "#2ca02c", "D", "-",  1.60, 1.00, 4.2),
-            ("compare_spectral_fast_p4.csv",   r"Arm 3: fast ($p=4$, auto + auto, 2/10)",    "#e31a1c", "o", "-",  1.60, 1.00, 4.0),
-            ("compare_spectral_schur_p4.csv",  r"Arm 4: schur ($p=4$, schur + modal, 2/10)", "#8c564b", "x", "-.", 1.35, 0.90, 4.2),
+            ("compare_trapezoid_n4.csv",        r"Trapezoid ($n=4$, 414s)",                         "#1f77b4", "^", "--", 1.20, 0.70, 3.6),
+            ("compare_spectral_p4.csv",         r"Base $p=4$ (euler+quad, 641s)",                   "#d62728", "o", ":",  1.15, 0.70, 3.3),
+            ("compare_spectral_p6.csv",         r"Base $p=6$ (euler+quad, 569s)",                   "#9467bd", "v", ":",  1.15, 0.70, 3.3),
+            ("compare_spectral_init_p4.csv",    r"R1 init ($p=4$, auto+quad, 530s)",                "#ff7f0e", "s", "--", 1.20, 0.80, 3.4),
+            ("compare_spectral_schur_p4.csv",   r"R1 schur ($p=4$, schur+modal, 559s)",             "#8c564b", "x", "-.", 1.15, 0.75, 3.8),
+            ("compare_spectral_modal_p6.csv",   r"R1 modal ($p=6$, 3x2s tol=1e-12, 438s)",          "#2ca02c", "D", "--", 1.35, 0.85, 3.6),
+            ("compare_spectral_modal-tol6_p6.csv", r"R2 modal-tol6 ($p=6$, 3x2s tol=1e-6, 309s)",   "#17becf", "P", "-",  1.50, 0.95, 4.0),
+            ("compare_spectral_modal-hyb_p6.csv",  r"R2 modal-hyb ($p=6$, 2x2s+1x1s, 221s)",        "#006d2c", "D", "-",  1.70, 1.00, 4.2),
+            ("compare_spectral_fast_p4.csv",    r"R1 fast ($p=4$, auto>15, 219s)",                  "#fb9a99", "o", "--", 1.25, 0.80, 3.4),
+            ("compare_spectral_fast-v2_p4.csv", r"R2 fast-v2 ($p=4$, auto>100 tol=1e-6, 181s)",     "#e31a1c", "o", "-",  1.70, 1.00, 4.0),
         ]
-        fig_ab, (ax_t, ax_c, ax_e) = plt.subplots(3, 1, figsize=(6.4, 7.2), sharex=True)
+        fig_ab, (ax_t, ax_c, ax_e) = plt.subplots(3, 1, figsize=(6.6, 7.6), sharex=True)
         for fname, lbl, color, marker, ls, lw, alpha, ms in ablation_series:
             d = load_csv(fname)
             if d is None:
@@ -569,7 +575,7 @@ if str(N) == "100":
         ax_t.set_xlim(2.5e-2, 1.3e3)
         ax_t.set_ylabel("CPU time (s)", fontsize=9.5)
         ax_t.grid(True, which="major", alpha=0.25)
-        ax_t.legend(loc="upper left", fontsize=7.0, ncol=1, frameon=True, framealpha=0.92)
+        ax_t.legend(loc="upper left", fontsize=6.1, ncol=2, frameon=True, framealpha=0.92, columnspacing=0.9)
 
         ax_c.set_xscale("log")
         ax_c.set_yscale("log")

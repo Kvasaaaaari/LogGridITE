@@ -85,12 +85,16 @@ function advance_ref_interval(
     elseif ref_mode === :hybrid || ref_mode === :spectral
         res = Spectral.spectral_step(
             H, ψ, dτ;
-            p = 4,
+            p = 6,
             shift = E0,
             maxdim = maxdim_ref,
             cutoff = cutoff_ref,
             nsweeps = 4,
             krylovdim = 20,
+            gmres_tol = 1e-9,
+            init_guess = :auto,
+            endpoint = :auto,
+            solver = :coupled,
             normalize_state = true,
         )
         return res.state
@@ -181,6 +185,14 @@ function main()
     end
 
     trap_nsweeps = parse(Int, get(ENV, "ITE_TRAPEZOID_NSWEEPS", "2"))
+    trap_krylovdim = parse(Int, get(ENV, "ITE_TRAPEZOID_KRYLOVDIM", "10"))
+    trap_tol = parse(Float64, get(ENV, "ITE_TRAPEZOID_TOL", "1e-12"))
+    trap_init_guess = Symbol(lowercase(get(ENV, "ITE_TRAPEZOID_INIT", "auto")))
+    trap_shifted_mpo = get(ENV, "ITE_TRAPEZOID_SHIFTED_MPO", "1") in ("1", "true", "yes")
+    trap_tag = strip(get(ENV, "ITE_TRAPEZOID_TAG", ""))
+    trap_csv_name(nper::Int) = isempty(trap_tag) ?
+        "compare_trapezoid_n$(nper).csv" :
+        "compare_trapezoid_$(trap_tag)_n$(nper).csv"
     spec_nsweeps = parse(Int, get(ENV, "ITE_SPECTRAL_NSWEEPS", "3"))
     spec_nsweeps_1site = parse(Int, get(ENV, "ITE_SPECTRAL_NSWEEPS_1SITE", "0"))
     spec_krylovdim = parse(Int, get(ENV, "ITE_SPECTRAL_KRYLOVDIM", "15"))
@@ -206,7 +218,8 @@ function main()
     println("τmax / P panels      = $τmax / $P")
     println("panel endpoints      = ", round.(edges, digits = 5))
     println("maxdim / cutoff      = $maxdim / $cutoff")
-    println("trapezoid sweeps     = $trap_nsweeps (normalize = true, init_guess = :auto)")
+    println("trapezoid config     = sweeps=$trap_nsweeps, krylov=$trap_krylovdim, tol=$trap_tol, init=$trap_init_guess, shifted_mpo=$trap_shifted_mpo, normalize=true",
+            isempty(trap_tag) ? "" : ", tag=$trap_tag")
     println("spectral config      = sweeps=$spec_nsweeps+$spec_nsweeps_1site(1s), krylov=$spec_krylovdim, tol=$spec_tol",
             isnothing(spec_tol_sweep1) ? "" : " (sw1=$spec_tol_sweep1)",
             ", init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver",
@@ -240,7 +253,10 @@ function main()
     Δτ_crit = 2.0 / Λ
     @printf("DMRG E0              = %.12f (χ_gs = %d, %.2fs)\n", E0, maxlinkdim(ψ_gs), t_dmrg)
     @printf("Exact E_max          = %.12f\n", Emax)
-    @printf("Spectral width Λ     = %.12f -> Heun Δτ_crit = 2/Λ = %.8f\n\n", Λ, Δτ_crit)
+    @printf("Spectral width Λ     = %.12f -> Heun Δτ_crit = 2/Λ = %.8f\n", Λ, Δτ_crit)
+    H_s = heisenberg_mpo(sites; shift = E0)
+    @printf("shifted MPO H_s      : maxlinkdim = %d, <ψ_gs|H_s|ψ_gs> = %.2e\n\n",
+            maxlinkdim(H_s), mps_energy(ψ_gs, H_s))
 
     # Write metadata for plotting scripts (including Fig. 2 stability thresholds)
     # Use atomic write via PID-tagged temporary file so concurrent jobs sharing outdir do not collide
@@ -286,7 +302,7 @@ function main()
 
     if run_figs in ("both", "1", "fig1")
         for nper in trap_ns
-            p = joinpath(outdir, "compare_trapezoid_n$(nper).csv")
+            p = joinpath(outdir, trap_csv_name(nper))
             if !(skip_existing && csv_is_complete(p; min_rows = P))
                 push!(need_trap, nper)
             else
@@ -340,7 +356,13 @@ function main()
         # ------------------------------------------------------------------
         # 3. JIT warmup (untimed)
         # ------------------------------------------------------------------
-        Trapezoid.trapezoid_step(H, ψ0, 0.05; shift = E0, maxdim = 32, cutoff = 1e-8)
+        Trapezoid.trapezoid_step(
+            H_s, ψ0, 0.05;
+            shift = 0.0, maxdim = 32, cutoff = 1e-8,
+            nsweeps = trap_nsweeps, krylovdim = trap_krylovdim,
+            gmres_tol = trap_tol, init_guess = trap_init_guess,
+            normalize_state = true
+        )
         Spectral.spectral_step(H, ψ0, 0.05; p = 2, shift = E0, maxdim = 32,
                                cutoff = 1e-8, nsweeps = 2,
                                nsweeps_1site = spec_nsweeps_1site,
@@ -364,7 +386,7 @@ function main()
         refs = Dict{Float64, MPS}()
         cache_to_load = ""
         for cand_n in (16, 8, 4)
-            cand_path = joinpath(outdir, "refs_cache_n$(cand_n).jls")
+            cand_path = joinpath(outdir, "refs_cache_v2_n$(cand_n).jls")
             if cand_n >= n_ref && isfile(cand_path)
                 cache_to_load = cand_path
                 break
@@ -424,8 +446,8 @@ function main()
             end
             println()
 
-            cache_save_path = joinpath(outdir, "refs_cache_n$(n_ref).jls")
-            cache_tmp_path = joinpath(outdir, "refs_cache_n$(n_ref).tmp.$(getpid()).jls")
+            cache_save_path = joinpath(outdir, "refs_cache_v2_n$(n_ref).jls")
+            cache_tmp_path = joinpath(outdir, "refs_cache_v2_n$(n_ref).tmp.$(getpid()).jls")
             try
                 open(io -> serialize(io, refs), cache_tmp_path, "w")
                 mv(cache_tmp_path, cache_save_path; force = true)
@@ -443,8 +465,10 @@ function main()
             # 1A. Trapezoid rule
             for nper in need_trap
                 println("-"^84)
-                println("Fig. 1 — Implicit Trapezoid, n = $nper substeps per panel")
+                println("Fig. 1 — Implicit Trapezoid, n = $nper substeps per panel (shifted_mpo=$trap_shifted_mpo, init=$trap_init_guess, sw=$trap_nsweeps, kr=$trap_krylovdim, tol=$trap_tol)")
                 println("-"^84)
+                H_trap = trap_shifted_mpo ? H_s : H
+                shift_trap = trap_shifted_mpo ? 0.0 : E0
                 ψ = copy(ψ0)
                 τ = 0.0
                 ttot = 0.0
@@ -453,8 +477,13 @@ function main()
                     dt = h / nper
                     te = @elapsed begin
                         ψ = Trapezoid.trapezoid_step(
-                            H, ψ, dt;
-                            shift = E0, maxdim, cutoff, nsweeps = trap_nsweeps, krylovdim = 10,
+                            H_trap, ψ, dt;
+                            shift = shift_trap,
+                            maxdim, cutoff,
+                            nsweeps = trap_nsweeps,
+                            krylovdim = trap_krylovdim,
+                            gmres_tol = trap_tol,
+                            init_guess = trap_init_guess,
                             normalize_state = true
                         ).state
                     end
@@ -470,8 +499,8 @@ function main()
                         flush(stdout)
                     end
                 end
-                write_compare_csv(joinpath(outdir, "compare_trapezoid_n$(nper).csv"), rows)
-                if nper == 4
+                write_compare_csv(joinpath(outdir, trap_csv_name(nper)), rows)
+                if nper == 4 && isempty(trap_tag)
                     write_compare_csv(joinpath(outdir, "compare_trapezoid.csv"), rows)
                 end
             end
