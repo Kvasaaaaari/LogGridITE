@@ -64,112 +64,16 @@ the plan and status live only in [`PROJECT.md`](PROJECT.md).
   full DMRG sweeps (forward + backward).
 - Benchmark results are checked against dense diagonalization for
   `L <= 12` (`N <= 12`).
+- **Execution routing**: run `L <= 16` / ED checks locally on Apple M4 (`16 GiB`) and paper-scale (`L = 100`) or Phase 2 `x86_64+MKL` workloads on LMU `kng` SLURM (`hpc/`); optional Colab offload instructions are archived in [`test/fig/README.md`](test/fig/README.md).
 
 ## Folder & Naming Conventions
 
-To prevent naming collisions across [`PROJECT.md`](PROJECT.md) Phases 2–5 (`Telum.jl`, `TDVP`, `tanTRG`, `Born sampling`) without breaking the Phase 1 (`zima2026-repro-v1`) ITensor baseline:
-
-### 1. Freeze vs. forward rule
-
-- **Phase 1 frozen baseline (`zima2026`):** Existing ITensor files (`src/{trapezoid,heun,spectral}.jl`, `test/mps_bench/*_heisenberg.jl`, `env/{init_modules,instantiate}.sh`, `hpc/{pilot,scan,paper}.sbatch`, and archived `cluster_results/paper-L100-*` / `fig*_N{16,100}` provenance names) stay intact until the `zima2026-repro-v1` tag and Phase 2.4 cutover.
-- **Phase 2+ additions:** Every new file, script, artifact, or benchmark directory must obey the zone case rules and task-mark grammar below.
-
-### 2. Case and separator rules by zone
-
-| Zone | Style | Example |
-|---|---|---|
-| Root governance | `UPPERCASE.md` (or `000_Index_MOC.md`) | `README.md`, `PROJECT.md`, `AGENTS.md` |
-| Code, tests, `docs/`, `ref/`, `env/` | `snake_case` + uppercase physical marks (`_L16`) | `telum_migration.md`, `benchmarks_pilot_L16.md` |
-| `reports/`, `cluster_results/` campaigns | `kebab-case` | `audit-2026-11-02.md`, `paper-L100-P8-fig2/` |
-
-### 3. Canonical task & dimension marks
-
-Use standardized tokens when disambiguating backend, task, physical model, scale, or status:
-
-| Token | Allowed values / format | Rule |
-|---|---|---|
-| `<backend>` | `itensor`, `telum` | Omit in single-path post-cutover `src/<method>.jl`; **required** whenever two backends coexist in `src/`, `test/`, `env/`, `hpc/`, or `cluster_results/` |
-| `<method>` / `<task>` | `trapezoid`, `spectral`, `heun`, `tdvp`, `tantrg`, `born`, `dmrg` | Primary algorithm or capability name |
-| `<model>` | `heisenberg`, `anderson`, `tfim`, ... | Required on test drivers, figure drivers, and multi-model HPC scripts |
-| `<scale>` | `L<L>`, `P<P>`, `chi<D>` | Always use **`L`** (never `N`) for chain length in all Phase 2+ filenames, figures, and docs |
-| `<status>` | `YYYY-MM-DD`, `_zh`, `-notdvp`, `-wip` | Date prefix/suffix for `reports/`; language tag only for non-canonical drafts in `ref/`; campaign qualifiers in `cluster_results/` |
-
-### 4. Zone-by-zone file naming templates
-
-- **`src/` (production modules):**
-  - Canonical active path: `src/<method>.jl` (e.g. `src/trapezoid.jl`, `src/tantrg.jl`, `src/born.jl`).
-  - Phase 2 migration gate (M4–M6): `src/telum/<method>.jl` and `src/telum/adapter.jl`; once M6 passes, promote Telum to `src/` and preserve ITensor at tag `zima2026-repro-v1` (never maintain two live production implementations of the same method).
-  - Phase 3 (`TDVP`) prototypes stay in `ref/` or `test/` until accepted; create `src/tdvp.jl` only if Phase 3 recommends production use.
-- **`test/` (verification & figures):**
-  - `test/mps_bench/<method>_<model>.jl` and `<model>_common.jl` (ITensor small-system & ED checks).
-  - `test/telum/<method>_<model>.jl` and `parity_<method>_<model>.jl` (Telum unit checks & ITensor-oracle cross-checks).
-  - `test/fig/compare_<model>.jl` + `plot_<campaign>.py`; new Phase 2+ outputs in `data/` and `figures/` use `<campaign>_<backend>_<model>_L<L>.csv/.png/.pdf` (leaving Phase 1 `fig*_N{16,100}` untouched for manifest parity).
-- **`docs/` (canonical English documentation):**
-  - Method notes: `docs/<method>.md` (`trapezoid.md`, `spectral.md`, `heun.md`, `tdvp.md`, `tantrg.md`, `born.md`).
-  - Benchmarks: `docs/benchmarks.md` (index) and `docs/benchmarks_<scope>_L<L>.md` (or `docs/benchmarks_<task>_<model>_L<L>.md` for Phase 3–5 campaigns).
-  - Architecture / migration plans: `docs/<topic>_<kind>.md` (e.g. `docs/telum_migration.md`). Every new note must be indexed in [`000_Index_MOC.md`](000_Index_MOC.md).
-- **`env/` & `hpc/`:**
-  - Root `env/{init_modules,instantiate}.sh` serves ITensor; `env/telum/` holds `Project.toml`, `Manifest.toml`, and `init_<target>.sh` (e.g. `init_colab_mkl.sh`, `init_kng.sh`).
-  - Phase 2+ SLURM scripts follow `hpc/<task>_<backend>[_<model>].sbatch` (e.g. `hpc/telum_heisenberg.sbatch`, `hpc/tantrg_heisenberg.sbatch`).
-- **`cluster_results/`:**
-  - Directory format: `cluster_results/<campaign>[-<backend>][-<model>]-L<L>-P<P>-<target>[-<qualifier>]/`, containing `compare_meta.csv`, `manifest*.txt`, and result CSVs/plots. Terminal SLURM stdout/stderr stay in `cluster_results/logs/` (gitignored).
-- **`ref/` & `reports/`:**
-  - `ref/`: experimental, exploratory, or superseded material (`<topic>.jl`, `test_<topic>.jl`, `<topic>[_<lang>].md`); mark non-production status at top of file.
-  - `reports/`: immutable snapshots (`audit-YYYY-MM-DD.md`, `<topic>-slug.md`); update `reports/README.md` when adding a report.
-
-## Execution targets & Colab CLI (`google-colab-cli`)
-
-Choose execution targets based on **memory, architecture (`MKL`), GPU suitability,
-and queue latency** (calibrated against Apple M4 16 GiB vs. Colab EPYC 7B12
-50 GiB on `test/mps_bench/spectral_heisenberg.jl 10 10 4`: M4 is ~2.7x faster
-in both JIT/loading and MPS contractions, and Colab adds ~107 s cold setup):
-
-- **Local workstation (Apple M4, 16 GiB RAM) — default**: All `L <= 12` dense-ED
-  checks, single-shot `L = 16` pilots (`test/fig/compare_heisenberg.jl`), and any
-  CPU run fitting comfortably in `16 GiB` RAM. Do **not** offload small/medium
-  CPU jobs to Colab expecting a speedup.
-- **Colab CPU (`google-colab-cli`) — use for**:
-  1. **Memory > 16 GiB (up to 50 GiB)** without SLURM queue latency (`--high-mem`,
-     `0.26 CU/hr`): intermediate `L ≈ 20–60` / high-`maxdim` sweeps, dense
-     spectral stage solves, and Phase 4 `tanTRG` (MPDO/purification) prototypes
-     whose memory exceeds local RAM.
-  2. **Interactive `x86_64-linux-gnu` + `MKL` sandbox**: Phase 2 `Telum.jl`
-     capability audits and smoke tests (`Telum.jl` hard-depends on `MKL` /
-     `HPTT_jll`, whereas the local Mac is `aarch64-darwin`).
-  3. **Background / multi-session CPU sweeps**: offloading 10–60 min parameter
-     scans to spare local CPU/thermal load. (Standard CPU `12 GiB` / 2 vCPUs at
-     `0.08 CU/hr` has less RAM than the workstation; prefer `--high-mem` for
-     heavy Julia/MPS runs.)
-- **Colab CUDA GPU (`--gpu T4` verified available at `1.15 CU/hr`)**:
-  - **Not useful** for current small-$\chi$ 1D Heisenberg runs ($\chi \le 200$,
-    launch-latency bound) or `Telum.jl` (`MKL` CPU-only).
-  - **Potentially useful** only for dense `ITensors`/`NDTensorsCUDAExt` runs
-    with large bond dimensions ($\chi \gtrsim 300\text{--}500+$, e.g., high-$\chi$
-    `tanTRG` in Phase 4, 2D-mapped/long-range MPOs, or batched Born-sampling
-    contractions in Phase 5). Build `combined_mpo` (`src/spectral.jl`) on CPU
-    before moving tensors with `cu(...)` (scalar indexing fails on `CuArray`),
-    and test `CUDA.jl` in a separate environment/branch unless explicitly added
-    to `Project.toml`.
-- **LMU `kng` HPC (`hpc/`)**: Paper-scale (`L = 100`) and multi-hour batch runs.
-
-Operational rules for agents invoking `colab` (`google-colab-cli` v0.8.0):
-
-1. **Session lifecycle & cost hygiene**: Always pass `-s <name>` to `colab new`
-   (e.g. `colab new -s ite-bench --high-mem`). Reuse a warm session across
-   related runs to amortize the ~1.8 min Julia setup. Always run
-   `colab stop -s <name>` when done and verify with `colab sessions` and
-   `colab usage`.
-2. **Auth & flag placement**: Default auth is `--auth=oauth2` (cached in the
-   macOS Keychain; `gcloud`/ADC is not configured). Global flags (`--auth`,
-   `--config`) must precede the subcommand (`colab --auth=oauth2 new ...`).
-3. **Non-interactive commands only**: Never invoke `colab drivemount`,
-   `colab auth`, `colab repl`, or bare `colab ssh` from an agent (they block on
-   TTY/browser prompts). Transfer code and results as tarballs via
-   `colab upload` / `colab download`.
-4. **Remote shell & Julia commands**: Prefer
-   `colab ssh -s <name> -- "<cmd>" </dev/null` (uses `~/.ssh/id_ed25519`); if SSH
-   hits concurrent-session limits (429), fall back to
-   `colab exec -s <name> --timeout 0` (the default `30s` idle timeout fails quiet
-   Julia builds/runs). Pin `--default-channel 1.13.2` with `juliaup` for exact
-   patch parity (bare `1.13` installs `1.13.3`), and use bash builtin `time`
-   (the Colab container has no `/usr/bin/time`).
+- **Freeze vs. forward rule:** Phase 1 (`zima2026`) files stay intact until tag `zima2026-repro-v1` and Phase 2.4 cutover. All Phase 2+ additions must follow the zone rules below and pass `uv run python test/check_repo_hygiene.py` before finishing structure/doc edits.
+- **Zone styles:** root governance = `UPPERCASE.md` (`README.md`, `PROJECT.md`, `AGENTS.md`, `000_Index_MOC.md`); code, tests, `docs/`, `ref/`, `env/` = `snake_case` + uppercase `_L<L>` (`telum_migration.md`, `benchmarks_paper_L100.md`); `reports/` & `cluster_results/` = `kebab-case` (`paper-L100-P8-fig2-dense/`).
+- **Task & dimension marks:** `<backend>` (`itensor` | `telum`, required whenever two backends coexist), `<method>` (`trapezoid` | `spectral` | `heun` | `tdvp` | `tantrg` | `born` | `dmrg`), `<model>` (`heisenberg` | `anderson` | `tfim`), `<scale>` (always `L<L>`, `P<P>`, `chi<D>` — never `N`), `<status>` (`YYYY-MM-DD`, `-notdvp`, `-dense`).
+- **Templates:**
+  - `src/`: `<method>.jl` (Phase 2 coexistence in `src/telum/<method>.jl`, promoted at M6 cutover; Phase 3 TDVP prototypes stay in `ref/`/`test/` unless adopted).
+  - `test/`: `test/mps_bench/<method>_<model>.jl`; Phase 2 in `test/telum/<method>_<model>.jl`; `test/fig/data/` holds CSVs only, `test/fig/figures/` holds plots (`<campaign>_<backend>_<model>_L<L>.png/.pdf`).
+  - `docs/`: `<method>.md`, `benchmarks.md` (index), `benchmarks_<scope>_L<L>.md`, `<topic>_<kind>.md` — all indexed in [`000_Index_MOC.md`](000_Index_MOC.md).
+  - `env/` & `hpc/`: `env/telum/` for isolated MKL/Telum `Project.toml`; `hpc/<task>_<backend>[_<model>].sbatch`.
+  - `cluster_results/`, `ref/`, `reports/`: `cluster_results/<campaign>[-<backend>][-<model>]-L<L>-P<P>-<target>[-<qualifier>]/` (with `compare_meta.csv` & `manifest*.txt`; `logs/` gitignored); `ref/` for non-production code/notes only; `reports/` for immutable dated snapshots registered in `reports/README.md`.

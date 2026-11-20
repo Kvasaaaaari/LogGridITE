@@ -359,6 +359,22 @@ function _resolve_init_mode(
     return eff, c_eff
 end
 
+# Endpoint selection policy (`:quadrature`, `:modal`, `:auto`):
+# - For `p >= 6`, modal evaluation already preserves low error once stiff
+#   (`c * abs(shift) > 1.0`) while eliminating `chi_stage = maxdim` saturation.
+# - For `p <= 5`, order-2p quadrature remains far more accurate on un-saturated
+#   panels (e.g. τ <= 2 at L=100), switching to `:modal` only once stage bond
+#   dimension hits `maxdim` or extreme stiff scaling `c * abs(shift) > 100.0`.
+function _use_modal_endpoint(
+        endpoint::Symbol, p::Int, chi_stage::Int, maxdim::Int, c::Real, shift::Real
+    )
+    endpoint === :modal && return true
+    endpoint === :quadrature && return false
+    return (p >= 6 && c * abs(shift) > 1.0) ||
+           chi_stage >= maxdim ||
+           c * abs(shift) > 100.0
+end
+
 # Build initial guess for stage block (I_b - c*shift*T_blk)⊗I + c*T_blk⊗H
 function _build_block_init(
         tb::Index, rhs_b::MPS, ψ::MPS, Hψ::Union{Nothing, MPS},
@@ -385,13 +401,57 @@ function _build_block_init(
     end
 end
 
+# Solve `(0 + 1*M) Ψ = rhs` with two-site sweeps (optional coarse sweep-1
+# tolerance) followed by optional trailing one-site polish sweeps.
+function _solve_stage_system(
+        M::MPO, rhs::MPS, init::MPS;
+        nsweeps::Int,
+        nsweeps_1site::Int,
+        maxdim::Int,
+        cutoff::Real,
+        krylovdim::Int,
+        gmres_maxiter::Int,
+        gmres_tol::Real,
+        tol_sweep1::Union{Nothing, Real}
+    )
+    run_linsolve(cur, nsw, ns, tl) = ITensorMPS.linsolve(
+        M, rhs, cur, 0.0, 1.0;
+        nsweeps = nsw,
+        nsite = ns,
+        maxdim,
+        cutoff,
+        updater_kwargs = (;
+            krylovdim,
+            maxiter = gmres_maxiter,
+            tol = tl,
+            verbosity = 0,
+        )
+    )
+    if isnothing(tol_sweep1) && nsweeps_1site == 0
+        return run_linsolve(init, nsweeps, 2, gmres_tol)
+    end
+    Ψ = copy(init)
+    if nsweeps >= 1
+        tol1 = isnothing(tol_sweep1) ? gmres_tol : tol_sweep1
+        Ψ = run_linsolve(Ψ, 1, 2, tol1)
+    end
+    if nsweeps > 1
+        Ψ = run_linsolve(Ψ, nsweeps - 1, 2, gmres_tol)
+    end
+    if nsweeps_1site > 0
+        Ψ = run_linsolve(Ψ, nsweeps_1site, 1, gmres_tol)
+    end
+    return Ψ
+end
+
 # ===========================================================================
 # The spectral step
 # ===========================================================================
 
 """
     spectral_step(H, ψ, h; p=4, shift=0.0, maxdim=200, cutoff=1e-10,
-                  nsweeps=4, krylovdim=20, gmres_maxiter=1,
+                  nsweeps=4, nsweeps_1site=0, krylovdim=20, gmres_maxiter=1,
+                  gmres_tol=1e-12, tol_sweep1=nothing,
                   init_guess=:auto, endpoint=:quadrature, solver=:coupled,
                   normalize_state=false, outputlevel=0)
 
@@ -407,6 +467,10 @@ using the Legendre-basis preconditioned stage system
 where `S_leg = V^{-1} S` and `e_1 = [1, 0, ..., 0]^T`.  Optional keyword
 controls:
 
+- `gmres_tol`, `tol_sweep1`, `nsweeps_1site`: local KrylovKit GMRES tolerance
+  (default `1e-12`), optional looser tolerance on sweep 1 (`tol_sweep1`), and
+  optional trailing 1-site (`nsite = 1`) polish sweeps after the `nsweeps`
+  2-site sweeps.
 - `init_guess` (`:auto`, `:euler`, `:rhs`, `:damped`): `:auto` uses first-order
   Legendre-Euler when `(h/2)*|shift| <= 1`, switches to `:rhs` (`e_1 ⊗ |ψ_a>`)
   on evolved stiff states (`maxlinkdim(ψ) > 1`), and uses `:damped`
@@ -414,7 +478,9 @@ controls:
 - `endpoint` (`:quadrature`, `:modal`, `:auto`): `:quadrature` evaluates
   `|ψ_a> + h*shift*|c_0> - h*H|c_0>`; `:modal` sums the solved Legendre
   coefficients at `x = +1` (`sum_m |c_m>`) without applying `H` or scaling by
-  `h`; `:auto` selects `:modal` when `chi_stage >= maxdim` or `(h/2)*|shift| > 15`.
+  `h`; `:auto` selects `:modal` when `(p >= 6 && (h/2)*|shift| > 1)`,
+  `chi_stage >= maxdim`, or `(h/2)*|shift| > 100`, keeping order-`2p`
+  quadrature on un-truncated low-`p` panels.
 - `solver` (`:coupled`, `:schur`): `:coupled` solves the full `p × p` stage
   system in one `linsolve`; `:schur` applies the orthogonal Real Schur
   decomposition `S_leg = Z T Z'` and back-substitutes the `1×1` / `2×2` real
@@ -437,8 +503,11 @@ function spectral_step(
         maxdim::Int = 200,
         cutoff::Real = 1e-10,
         nsweeps::Int = 4,
+        nsweeps_1site::Int = 0,
         krylovdim::Int = 20,
         gmres_maxiter::Int = 1,
+        gmres_tol::Real = 1e-12,
+        tol_sweep1::Union{Nothing, Real} = nothing,
         init_guess::Symbol = :auto,
         endpoint::Symbol = :quadrature,
         solver::Symbol = :coupled,
@@ -484,21 +553,14 @@ function spectral_step(
             maxdim, cutoff, has_offdiag = false
         )
 
-        Ψ = ITensorMPS.linsolve(
-            M, rhs, init, 0.0, 1.0;
-            nsweeps,
-            maxdim,
-            cutoff,
-            updater_kwargs = (;
-                krylovdim,
-                maxiter = gmres_maxiter,
-                tol = 1e-12,
-                verbosity = 0,
-            )
+        Ψ = _solve_stage_system(
+            M, rhs, init;
+            nsweeps, nsweeps_1site, maxdim, cutoff,
+            krylovdim, gmres_maxiter, gmres_tol, tol_sweep1
         )
         chi_stage = maxlinkdim(Ψ)
         c0 = _coefficient(Ψ, t, 1)
-        use_modal = (endpoint === :modal) || (endpoint === :auto && (chi_stage >= maxdim || c * abs(shift) > 15.0))
+        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, shift)
         ψb = use_modal ? _modal_endpoint(Ψ, t; maxdim, cutoff) :
                          _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
     else
@@ -541,17 +603,10 @@ function spectral_step(
                 tb, rhs_b, ψ, Hψ, g[rng], tg, eff_init, c_eff, shift;
                 maxdim, cutoff, has_offdiag
             )
-            Ψb = ITensorMPS.linsolve(
-                Mb, rhs_b, init_b, 0.0, 1.0;
-                nsweeps,
-                maxdim,
-                cutoff,
-                updater_kwargs = (;
-                    krylovdim,
-                    maxiter = gmres_maxiter,
-                    tol = 1e-12,
-                    verbosity = 0,
-                )
+            Ψb = _solve_stage_system(
+                Mb, rhs_b, init_b;
+                nsweeps, nsweeps_1site, maxdim, cutoff,
+                krylovdim, gmres_maxiter, gmres_tol, tol_sweep1
             )
             chi_stage = max(chi_stage, maxlinkdim(Ψb))
             for (loc_i, glob_i) in enumerate(rng)
@@ -561,7 +616,7 @@ function spectral_step(
         end
 
         c0 = _sum_weighted_mps(y_blocks, @view(Z[1, :]); maxdim, cutoff)
-        use_modal = (endpoint === :modal) || (endpoint === :auto && (chi_stage >= maxdim || c * abs(shift) > 15.0))
+        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, shift)
         if use_modal
             w_out = Z' * ones(p)
             ψb = _sum_weighted_mps(y_blocks, w_out; maxdim, cutoff)

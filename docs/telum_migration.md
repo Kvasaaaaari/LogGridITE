@@ -2,9 +2,8 @@
 
 **Status:** planning document, verified against the sources on 2026-11-12;
 **no code has been ported and no tests have been run.**
-The superseded Chinese first draft is kept in
-[`ref/telum_migration_zh.md`](../ref/telum_migration_zh.md); §8 lists what
-was corrected.
+The superseded Chinese first draft (`ref/telum_migration_zh.md`) has been removed
+(preserved in git history); §8 lists what was corrected relative to it.
 
 **Sources checked**
 

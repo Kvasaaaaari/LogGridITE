@@ -1,4 +1,9 @@
-# Benchmarks: Fig. 1 & Fig. 2 Workstation Pilot Record ($L = 16$)
+# Benchmarks: Fig. 1 & Fig. 2 Workstation Pilot Record ($L = 16$) — [DEPRECATED]
+
+> [!WARNING]
+> **Status: Deprecated / Obsolete Pilot Benchmark Method**  
+> This $L = 16$ dense-tensor (`conserve_qns = false`, $P = 8, \tau_{\max} = 20$) workstation pilot is an **obsolete Phase 1 baseline** and is retained for historical reference only.  
+> Production benchmarking has moved to the $U(1)$ quantum-number-conserving paper-scale suite ([`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md)) combined with small-chain dense-ED unit tests ([`test/mps_bench/README.md`](../test/mps_bench/README.md)). Do not use this pilot configuration as a reference baseline for new work.
 
 The canonical verification record for the workstation Fig. 1 and Fig. 2
 pilot reproduction (`test/fig/compare_heisenberg.jl`): the model, the MPS reference
@@ -157,9 +162,9 @@ Key observations from Fig. 1:
   achieving $\sim 10^{-5}$ error on the early panels before saturating at the
   `cutoff = 1e-10` MPS compression floor ($\sim 3.9\times 10^{-4}$ at $\tau = 20$).
 
-![Fig. 1 — Main t-log(tau) & Overlap Error ($L=16, \tau_{\max}=20$)](../test/fig/data/fig1_compare_N16.png)
+![Fig. 1 — Main t-log(tau) & Overlap Error ($L=16, \tau_{\max}=20$)](../test/fig/figures/fig1_compare_N16.png)
 
-- Artifact paths: [`fig1_compare_N16.png`](../test/fig/data/fig1_compare_N16.png) / [`fig1_compare_N16.pdf`](../test/fig/data/fig1_compare_N16.pdf) | Log-log ref: [`fig1_loglog_N16.png`](../test/fig/data/fig1_loglog_N16.png) / [`fig1_loglog_N16.pdf`](../test/fig/data/fig1_loglog_N16.pdf)
+- Artifact paths: [`fig1_compare_N16.png`](../test/fig/figures/fig1_compare_N16.png) / [`fig1_compare_N16.pdf`](../test/fig/figures/fig1_compare_N16.pdf) | Log-log ref: [`fig1_loglog_N16.png`](../test/fig/figures/fig1_loglog_N16.png) / [`fig1_loglog_N16.pdf`](../test/fig/figures/fig1_loglog_N16.pdf)
 
 ### 5.2 Fig. 2 results: Explicit Heun instability vs. Log-Grid TDVP
 
@@ -181,9 +186,9 @@ Key observations from Fig. 2:
   though the paper notes that TDVP suffers from basis-projection errors on
   harder problems (e.g. Anderson impurity models).
 
-![Fig. 2 — Explicit Heun & Log-Grid TDVP ($L=16, \tau_{\max}=20$)](../test/fig/data/fig2_compare_N16.png)
+![Fig. 2 — Explicit Heun & Log-Grid TDVP ($L=16, \tau_{\max}=20$)](../test/fig/figures/fig2_compare_N16.png)
 
-- Artifact paths: [`fig2_compare_N16.png`](../test/fig/data/fig2_compare_N16.png) / [`fig2_compare_N16.pdf`](../test/fig/data/fig2_compare_N16.pdf)
+- Artifact paths: [`fig2_compare_N16.png`](../test/fig/figures/fig2_compare_N16.png) / [`fig2_compare_N16.pdf`](../test/fig/figures/fig2_compare_N16.pdf)
 
 ---
 
@@ -200,15 +205,15 @@ Consolidated figures for both $L=16$ and $L=100$ are mirrored in [`test/fig/figu
 | Artifact | Rows | Meaning |
 |---|---|---|
 | `test/fig/data/compare_meta.csv` | 1 | run metadata (`N, tau_max, P, E0, Emax, Lambda, dtau_crit, cutoff, maxdim, ref_mode, metric`) |
-| `test/fig/data/compare_trapezoid_n{4,8,16}.csv` | 32, 64, 128 | one row per trapezoid substep (`compare_trapezoid.csv` aliases `n=4`) |
+| `test/fig/data/compare_trapezoid_n{4,8,16}.csv` | 32, 64, 128 | one row per trapezoid substep |
 | `test/fig/data/compare_spectral_p{4,6}.csv` | 8, 8 | one row per panel |
 | `test/fig/data/compare_tdvp.csv` | 45 | Uniform TDVP ($\Delta\tau = 0.1$) at reference checkpoints |
 | `test/fig/data/compare_heun_n{2,4,8,16}.csv` | 12, 25, 59, 123 | Explicit Heun steps up to blow-up |
 | `test/fig/data/compare_heun_thresholds.csv` | 4 | $\Delta\tau_{\mathrm{crit}}$ and first crossing time $\tau_{\mathrm{crit}}$ for $n \in \{2,4,8,16\}$ |
 | `test/fig/data/compare_tdvp_log_n{2,4,8,16}.csv` | 16, 32, 64, 128 | Log-grid 2-site TDVP steps |
-| `test/fig/data/fig1_compare_N16.png/.pdf` | — | Fig. 1 two-panel plot ($t\text{–}\log\tau$ CPU time + $\chi_{\max}$/zoom insets; overlap error vs $\tau$) |
-| `test/fig/data/fig1_loglog_N16.png/.pdf` | — | Fig. 1 auxiliary log-log CPU time & overlap error reference |
-| `test/fig/data/fig2_compare_N16.png/.pdf` | — | Fig. 2 two-panel plot (Explicit Heun + $\tau_{\mathrm{crit}}$ arrows; Log-grid TDVP) |
+| `test/fig/figures/fig1_compare_N16.png/.pdf` | — | Fig. 1 two-panel plot ($t\text{–}\log\tau$ CPU time + $\chi_{\max}$/zoom insets; overlap error vs $\tau$) |
+| `test/fig/figures/fig1_loglog_N16.png/.pdf` | — | Fig. 1 auxiliary log-log CPU time & overlap error reference |
+| `test/fig/figures/fig2_compare_N16.png/.pdf` | — | Fig. 2 two-panel plot (Explicit Heun + $\tau_{\mathrm{crit}}$ arrows; Log-grid TDVP) |
 
 ---
 

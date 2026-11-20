@@ -1,4 +1,5 @@
 #!/bin/bash -l
+# [DEPRECATED — Obsolete Phase 1 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
 # Single-node pilot: one (N, tau_max, P) point of the Fig. 1 driver.
 #
 #   cd $WORK/zima/imaginary_time_evo

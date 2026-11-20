@@ -426,8 +426,8 @@ cutoff_ref = 1e-12`) on the MPS manifold, and TDVP runs in-process via
 `ITensorMPS.tdvp`.  Outputs:
 
 ```
-test/fig/data/fig1_compare_N16.png, .pdf
-test/fig/data/fig2_compare_N16.png, .pdf
+test/fig/figures/fig1_compare_N16.png, .pdf
+test/fig/figures/fig2_compare_N16.png, .pdf
 test/fig/data/compare_N16.png, .pdf
 test/fig/data/*.csv
 ```

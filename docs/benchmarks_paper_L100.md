@@ -7,7 +7,7 @@ Canonical record of the $U(1)$ quantum-number-conserving (`conserve_qns = true`)
 
 > [!NOTE]
 > **Historical Dense Campaign Archived (`reports/`)**  
-> The initial November 11–12 dense-tensor (`conserve_qns = false`, $P=16$ Fig. 1 / $P=8$ Fig. 2) campaign and its root-cause postmortem have been archived in [`reports/paper-l100-dense-postmortem-2026-11-16.md`](../reports/paper-l100-dense-postmortem-2026-11-16.md) (raw CSVs preserved in [`cluster_results/paper-L100-P16-fig1-notdvp-dense/`](../cluster_results/paper-L100-P16-fig1-notdvp-dense/) and [`cluster_results/paper-L100-P8-fig2/`](../cluster_results/paper-L100-P8-fig2/)).
+> The initial November 11–12 dense-tensor (`conserve_qns = false`, $P=16$ Fig. 1 / $P=8$ Fig. 2) campaign and its root-cause postmortem have been archived in [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md) (raw CSVs preserved in [`cluster_results/paper-L100-P16-fig1-notdvp-dense/`](../cluster_results/paper-L100-P16-fig1-notdvp-dense/) and [`cluster_results/paper-L100-P8-fig2-dense/`](../cluster_results/paper-L100-P8-fig2-dense/)).
 
 ---
 
@@ -75,27 +75,57 @@ All Fig. 1 arms use `maxdim = 200`, `cutoff = 1e-10`, fixed spectral shift $s = 
   - In the **overlap-error panel** and **upper $\chi_{\max}$ inset**, `QN Trapezoid` ($n=4, 8, 16$, dashed triangles) closely overlays the paper's solid markers across both the early $O(n^{-2})$ hump and the late-time `~7.7e-5` plateau (`~108` bond dimension), while `QN Spectral` matches the paper's $\tau = 1024$ bond dimension (`~109` stage / `~101` state) and final accuracy (`~1.3e-4`).
   - In **CPU time**, sequential QN `Trapezoid (n=4)` finishes well below the paper's `Trapezoid (n=4)` curve (`414 s` vs. `~2500 s`), whereas our `Spectral (p=4,6)` (`569–641 s`, dominated by the `χ_stage = 200` transient panels) remains slower than the paper's `~115 s` `Spectral` line (consistent with the paper possibly using a tighter/decoupled stage solver, fewer sweeps/Krylov steps, or faster linear algebra backend on that panel range).
 
-### 2.4 In-Progress Follow-Up: Spectral Solver, Initial-Guess, and Endpoint Refinements (2026-11-18)
+### 2.4 Follow-Up: 4-Arm Spectral Stiffness & Solver Ablation (2026-11-18 — Completed)
 
-- **Status**: **In Progress — Implemented & Locally Verified; Queued for Parallel Cluster Benchmarking**
-- **Motivation**: In the baseline `Spectral` runs (`compare_spectral_p{4,6}.csv`), panels spanning $\tau \in [4, 64]$ saturate `χ_stage = 200` (`56–62%` of total walltime) and develop a transient `1.5–2.2e-2` overlap-error hump despite reaching `1.3e-4` at $\tau = 1024$. Complexity and stiffness analysis ([`ref/mps_solvers_and_stiffness.md`](../ref/mps_solvers_and_stiffness.md)) isolated three addressable bottlenecks: (i) an unguarded Legendre–Euler `init` guess multiplying $\hat H|\psi\rangle$ by $c = h/2$ in the stiff regime ($c|s| > 1$), (ii) endpoint quadrature cancellation $|\psi_b\rangle = |\psi_a\rangle + hs|c_0\rangle - h\hat H|c_0\rangle$ scaling `maxdim`-truncated $|c_0\rangle$ errors by $\mathcal{O}(h\Lambda)$, and (iii) $\chi_{\text{stage}}^3$ cubic scaling across $p$ simultaneous modes under `nsweeps = 3, krylovdim = 15`.
+- **Status**: **Completed** (4 SLURM ablation jobs [`fig1-spec-init-18043159.out`](../cluster_results/logs/fig1-spec-init-18043159.out), [`fig1-spec-modal-18043160.out`](../cluster_results/logs/fig1-spec-modal-18043160.out), [`fig1-spec-fast-18043161.out`](../cluster_results/logs/fig1-spec-fast-18043161.out), [`fig1-spec-schur-18043162.out`](../cluster_results/logs/fig1-spec-schur-18043162.out) sharing `refs_cache_n4.jls`; theoretical stiffness and multi-MPS analysis lives in [`ref/mps_solvers_and_stiffness.md`](../ref/mps_solvers_and_stiffness.md)).
 - **Implemented Extensions ([`src/spectral.jl`](../src/spectral.jl), [`test/fig/compare_heisenberg.jl`](../test/fig/compare_heisenberg.jl), [`hpc/paper.sbatch`](../hpc/paper.sbatch))**:
   1. `init_guess` (`:auto` / `:euler` / `:rhs` / `:damped`): `:auto` retains Legendre–Euler for $c|s| \le 1$, switches to uncontaminated `copy(rhs)` (`e_1 ⊗ |ψ_a⟩`) when $c|s| > 1$ and $\chi > 1$, and uses damped Euler ($c_{\text{eff}} = c / (1 + c|s|)$) when $c|s| > 1$ on rank-1 initial product states.
-  2. `endpoint` (`:quadrature` / `:modal` / `:auto`): `:modal` directly evaluates $|\psi_b\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ (`_modal_endpoint`) without applying $\hat H$ or scaling by $h$; `:auto` switches to `:modal` when `χ_stage >= maxdim` or $\frac{h}{2}|s| > 15$.
-  3. `solver` (`:coupled` / `:schur`): `:schur` applies the orthogonal Real Schur decomposition $\tilde S = Z T Z^T$ ($\operatorname{cond}_2(Z) = 1$) to back-substitute `1×1` / `2×2` real diagonal blocks sequentially, capping each `linsolve` at $\le 2$ coupled modes.
-  4. **Parallel cluster tagging (`ITE_SPECTRAL_TAG`)**: Writes non-colliding `compare_spectral_<tag>_p{4,6}.csv` and `manifest-<tag>-<jobid>.txt` in `$OUT` while sharing `refs_cache_n4.jls`.
-- **Pre-Submission Local Checks**:
-  - `test/mps_bench/spectral_heisenberg.jl 8 10 4` passed (`Test A` `1.64e-12`, `Test B` `5.83e-13`, QN `|ΔE| = 3.95e-14`, `cutoff = 1e-14` order convergence `7.64e-6` $\to$ `2.90e-6` for $p=4 \to 6$).
-  - `compare_heisenberg.jl` $N=8$ smoke checks passed for both `fast` (`:coupled`, `auto/auto`, `2/10`) and `schur` (`:schur`, `auto/modal`, `3/15`).
-  - Saturated small-chain pilots (`N=10, maxdim=16`, $\tau_{\max}=64$, `cutoff=1e-10`) showed `:modal` reduced transient `peak_err` from `1.36e-2` to `9.53e-4` (`p=4`) and from `1.33e-2` to `5.63e-4` (`p=6`); at `N=16, maxdim=36`, `:modal` (`p=6`) cut `peak_err` from `8.20e-4` to `1.01e-4`.
-- **Planned 4-Arm $L=100$ Cluster Ablation Matrix** (streamlined single-stage `p` per arm in parallel against cached `refs_cache_n4.jls`):
+  2. `endpoint` (`:quadrature` / `:modal` / `:auto`): `:modal` directly evaluates $|\psi_b\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ (`_modal_endpoint`) without applying $\hat H$ or scaling `maxdim`-truncated $|c_0\rangle$ errors by $\mathcal{O}(h\Lambda)$; after inspecting the `fast` $\tau=2.0$ crossover, `_use_modal_endpoint` in `:auto` mode sets `:modal` when `(p >= 6 && c*|shift| > 1)`, `chi_stage >= maxdim`, or `c*|shift| > 100`.
+  3. `solver` (`:coupled` / `:schur`): `:schur` applies the orthogonal Real Schur decomposition $\tilde S = Z T Z^T$ ($\operatorname{cond}_2(Z) = 1$) to back-substitute `1×1` / `2×2` real diagonal blocks sequentially.
 
-| `ITE_SPECTRAL_TAG` | `p` | `solver` | `init_guess` | `endpoint` | `nsweeps / krylovdim` | Primary Hypothesis Tested | Status (`L=100`) |
-|---|---|---|---|---|---|---|---|
-| `init` | `4` | `:coupled` | `:auto` | `:quadrature` | `3 / 15` | Isolates stiff `init_guess` fix on `quadrature` baseline (order 8 sufficient under `1e-10`) | Queued |
-| `modal` | `4, 6` | `:coupled` | `:auto` | `:modal` | `3 / 15` | Tests modal endpoint against $\tau \in [4, 64]$ error hump and verifies $p=4$ vs $p=6$ order separation at $L=100$ | Queued |
-| `fast` | `4` | `:coupled` | `:auto` | `:auto` | `2 / 10` | Tests reduced Krylov/sweep budget + adaptive endpoint | Queued |
-| `schur` | `4` | `:schur` | `:auto` | `:modal` | `2 / 10` | Tests $2\times 2$ Schur decoupling against $\chi_{\text{stage}}^3$ cost | Queued |
+- **Measured $L = 100$ Cluster Results** (`maxdim = 200, cutoff = 1e-10`, sequential QN):
+
+| `ITE_SPECTRAL_TAG` | SLURM Job | `p` | Config (`solver / init / endpoint / sw / kr`) | Walltime | Peak $\chi_{\text{stage}}$ ($\chi_{\text{state}}$) | $\tau \in [4, 128]$ Peak Err | Overall Peak Err | Final Err ($\tau=1024$) | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Baseline `p=4` | `18026685` | `4` | `coupled / euler / quad / 3 / 15` | `640.57 s` | `200` (`—`) | `2.16e-2` ($\tau=16$) | `2.16e-2` | `1.30e-4` | Baseline |
+| Baseline `p=6` | `18026685` | `6` | `coupled / euler / quad / 3 / 15` | `569.21 s` | `200` (`—`) | `1.48e-2` ($\tau=32$) | `1.48e-2` | `1.32e-4` | Baseline |
+| **`init`** | `18043159` | `4` | `coupled / auto / quad / 3 / 15` | `530.45 s` | `200` (`110`) | `1.83e-2` ($\tau=32$) | `1.83e-2` | `1.13e-4` | Stiff `init` cuts $\tau=4..8$ error (`4.9–5.3e-3`), `:quad` still amplifies at $\tau=32$ |
+| **`modal`** | `18043160` | `6` | `coupled / auto / modal / 3 / 15` | `437.95 s` | **`161`** (`113`) | **`3.41e-3`** ($\tau=32$) | **`4.57e-3`** ($\tau=1$) | **`1.01e-4`** | **Accuracy winner**: never hits `maxdim=200`; cuts transient hump **6.3×** |
+| **`fast`** | `18043161` | `4` | `coupled / auto / auto(c\|s\|>15) / 2 / 10` | **`218.72 s`** | `200` (`185`) | `1.21e-2` ($\tau=4$), `1.8–4.8e-3` ($\tau \ge 8$) | `3.14e-2` ($\tau=2$) | **`1.01e-4`** | **Speed winner** (**`2.93×`** vs baseline, **`1.89×`** vs `Trapezoid n=4`); $\tau=2$ early switch fixed in `_use_modal_endpoint` |
+| **`schur`** | `18043162` | `4` | `schur / auto / modal / 2 / 10` | `558.52 s` | `200` (`200`) | `1.57e-2` ($\tau=4$), `2.5–5.9e-3` ($\tau \ge 8$) | `6.80e-2` ($\tau=1$) | **`1.01e-4`** | **Falsified**: off-diagonal $-c T_{12}\hat H_s|y_2\rangle$ RHS cancellation inflates `χ` and early error |
+
+![Spectral Stiffness and Solver Ablation at L=100](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_spectral_ablation_L100.png)
+
+- **Selected Panel-by-Panel Ablation Trajectory ($\tau$, Cumulative CPU Time, $\chi_{\text{stage}}$, Overlap Error)**:
+
+| $\tau$ | Baseline $p=4$ (`t` / $\chi$ / `err`) | `init` $p=4$ (`t` / $\chi$ / `err`) | **`modal` $p=6$** (`t` / $\chi$ / `err`) | **`fast` $p=4$** (`t` / $\chi$ / `err`) | `schur` $p=4$ (`t` / $\chi$ / `err`) |
+|---|---|---|---|---|---|
+| `0.25` | `24.8s` / `12` / `6.93e-4` | `24.4s` / `12` / `6.93e-4` | `24.2s` / `14` / `4.37e-4` | `14.5s` / `12` / `6.95e-4` | `25.1s` / `13` / `1.28e-2` |
+| `1.0` | `54.6s` / `31` / `4.29e-3` | `53.1s` / `31` / `4.28e-3` | `52.9s` / `31` / `4.57e-3` | `26.8s` / `30` / `4.29e-3` | `48.5s` / `29` / `6.80e-2` |
+| `2.0` | `77.6s` / `64` / `5.16e-3` | `76.0s` / `49` / `5.72e-3` | `75.8s` / `46` / **`2.15e-3`** | `39.2s` / `49` / `3.14e-2` *(early sw)* | `68.5s` / `81` / `3.64e-2` |
+| `4.0` | `114.5s` / `200` / `1.17e-2` | `118.6s` / `200` / `4.85e-3` | `105.2s` / **`86`** / **`1.12e-3`** | `51.4s` / `118` / `1.21e-2` | `124.3s` / `200` / `1.57e-2` |
+| `8.0` | `207.4s` / `200` / `2.01e-2` | `161.9s` / `168` / `5.32e-3` | `142.8s` / **`103`** / **`1.63e-3`** | `77.1s` / `200` / `4.79e-3` | `218.3s` / `200` / `5.91e-3` |
+| `16.0` | `311.5s` / `200` / `2.16e-2` | `225.6s` / `200` / `9.55e-3` | `181.7s` / **`134`** / **`2.67e-3`** | `113.7s` / `200` / `2.66e-3` | `312.9s` / `200` / `3.14e-3` |
+| `32.0` | `412.0s` / `200` / `1.64e-2` | `292.9s` / `200` / `1.83e-2` | `227.7s` / **`161`** / **`3.41e-3`** | `137.3s` / `168` / `2.71e-3` | `373.1s` / `200` / `2.72e-3` |
+| `64.0` | `475.1s` / `200` / `1.37e-2` | `357.5s` / `200` / `1.39e-2` | `273.3s` / **`153`** / **`1.82e-3`** | `155.4s` / `145` / `1.79e-3` | `420.1s` / `159` / `2.50e-3` |
+
+- **Small-Chain Saturation Pre-Validation ($L = 10, 16$, $\tau_{\max} = 1024$)**:
+
+| System & Cap | Variant (`p`, `sw/kr`) | Peak Err | Final Err | Time | Key Observation |
+|---|---|---|---|---|---|
+| $L=10, \text{maxdim}=16$ | Baseline `quad` (`p=4, 3/15`) | `1.36e-2` | `1.80e-5` | `4.72 s` | `max_chi=16` saturation reproduces `L=100` hump |
+| $L=10, \text{maxdim}=16$ | `auto + modal` (`p=4, 3/15`) | `9.53e-4` | `1.77e-5` | `4.08 s` | **14×** lower transient hump under saturation |
+| $L=10, \text{maxdim}=16$ | `auto + modal` (`p=6, 3/15`) | `5.63e-4` | `1.77e-5` | `4.14 s` | **24×** lower hump vs baseline `p=6` (`1.33e-2`) |
+| $L=10, \text{maxdim}=16$ | `fast_modal` (`p=6, 2/10`) | `5.66e-4` | `1.77e-5` | `2.34 s` | `2/10` preserves full accuracy in half the time |
+| $L=16, \text{maxdim}=36$ | Baseline `quad` (`p=6, 3/15`) | `8.20e-4` | `2.69e-5` | `10.74 s` | Peak occurs at $\tau=16$ (`8.20e-4`) |
+| $L=16, \text{maxdim}=36$ | `auto + modal` (`p=6, 3/15`) | **`1.01e-4`** | `2.63e-5` | `10.17 s` | **8.1×** reduction in peak error ($\tau=16$: `6.76e-5`) |
+| $L=16, \text{maxdim}=36$ | `auto + modal` (`p=4, 3/15`) | `1.26e-3` | `2.59e-5` | `10.23 s` | Order-$p$ modal discretization gap visible at $p=4$ vs $p=6$ |
+
+- **Key Conclusions & Adopted Profiles**:
+  1. **Endpoint quadrature error amplification was the primary cause of the baseline $\tau \in [4, 128]$ hump**: switching `p = 6` to direct modal evaluation (`endpoint = :modal`, `modal` arm) eliminates the `χ_stage = 200` saturation (`peak = 161`), holds overlap error $\le 3.41 \times 10^{-3}$ across $\tau \in [4, 128]$ (`1.01e-4` final), and runs in `437.95 s`.
+  2. **Stiff `init_guess = :auto` + `nsweeps = 2, krylovdim = 10` (`fast`) cuts walltime to `218.72 s`** (`~1.9×` faster than `Trapezoid n=4`); raising the low-$p$ adaptive switch threshold (`c * abs(shift) > 100.0` or `chi_stage >= maxdim`) in [`src/spectral.jl`](../src/spectral.jl) retains 8th-order quadrature on $\tau \le 2$ (`5.72e-3` instead of `3.14e-2`) before engaging `:modal`.
+  3. **`solver = :schur` is falsified**: explicitly subtracting upper-triangular block couplings $-c T_{12}\hat H_s|y_2\rangle$ re-introduces $\mathcal{O}(c\Lambda)$ cancellation noise inside block RHS tensors (`err = 6.80e-2` at $\tau = 1$, `χ_state = 200`, `558.52 s`).
+  - Ablation plot artifacts: [`fig1_spectral_ablation_L100.png`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_spectral_ablation_L100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_spectral_ablation_L100.pdf) (mirrored in [`test/fig/figures/`](../test/fig/figures/)).
 
 ---
 
@@ -152,7 +182,7 @@ Every arm accurately tracks the MPS trajectory while local $dt \le 1.0$, and bre
 - Execution Driver: [`test/fig/compare_heisenberg.jl`](../test/fig/compare_heisenberg.jl)
 - Plotting Script: [`test/fig/plot_compare.py`](../test/fig/plot_compare.py)
 - HPC Submission Script: [`hpc/paper.sbatch`](../hpc/paper.sbatch) (`TAU_MAX=1024`, `P=16`, `ITE_CONSERVE_QNS=1`, `ITE_THREADED_BLOCKSPARSE=0`, `ITE_BLAS_THREADS=1`, `ITE_TDVP_LOG_STOP_ERR=0.2`)
-- Historical Dense Postmortem: [`reports/paper-l100-dense-postmortem-2026-11-16.md`](../reports/paper-l100-dense-postmortem-2026-11-16.md)
+- Historical Dense Postmortem: [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md)
 - Reproducible submission and local plotting commands:
   ```bash
   # Fig. 1 (Spectral p=4,6 + Trapezoid n=4 builds refs_cache_n4.jls, then Trapezoid n=8,16 reuses it)

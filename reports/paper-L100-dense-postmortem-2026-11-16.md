@@ -13,7 +13,7 @@
 - **DMRG baseline**: $E_0 = -44.127739567990$ ($\chi_{\text{gs}} = 200$, $141.28\text{ s}$), $E_{\max} = +24.75$, $\Lambda = 68.877739567990$, $\Delta\tau_{\text{crit}} = 2/\Lambda = 0.029036957388$.
 - **Archived data directories**:
   - Fig. 1 (`P = 16, τ_max = 1024`): [`cluster_results/paper-L100-P16-fig1-notdvp-dense/`](../cluster_results/paper-L100-P16-fig1-notdvp-dense/)
-  - Fig. 2 (`P = 8, τ_max = 20`): [`cluster_results/paper-L100-P8-fig2/`](../cluster_results/paper-L100-P8-fig2/)
+  - Fig. 2 (`P = 8, τ_max = 20`): [`cluster_results/paper-L100-P8-fig2-dense/`](../cluster_results/paper-L100-P8-fig2-dense/)
   - Raw SLURM logs: [`cluster_results/logs/fig1-spectral-17925918.out`](../cluster_results/logs/fig1-spectral-17925918.out), [`fig1-trap16-17925967.out`](../cluster_results/logs/fig1-trap16-17925967.out), [`fig1-trap16-17929578.out`](../cluster_results/logs/fig1-trap16-17929578.out)
 
 ---
@@ -42,7 +42,7 @@
 | $n = 8$ | $h_j / 8$ | $\tau = 0.3516$ (Panel 4, $dt = 0.0391 > 0.0290$) | Pre-collapse oscillations, blowup $\to 1.0$ at $\tau \sim 2.0$ |
 | $n = 16$ | $h_j / 16$ | $\tau = 0.6641$ (Panel 5, $dt = 0.0391 > 0.0290$) | Pre-collapse oscillations, blowup $\to 1.0$ at $\tau \sim 3.75$ |
 
-![Archived Dense Fig. 2 Side-by-Side Comparison](../cluster_results/paper-L100-P8-fig2/fig2_paper_vs_repro_N100.png)
+![Archived Dense Fig. 2 Side-by-Side Comparison](../cluster_results/paper-L100-P8-fig2-dense/fig2_paper_vs_repro_N100.png)
 
 ---
 

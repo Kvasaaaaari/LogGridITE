@@ -43,8 +43,8 @@
   Eq. (4) of Zima et al., shift `H -> H - E0`, density-matrix RHS, delegated
   `ITensorMPS.linsolve`, QN path, verification table.
 - **Spectral Gauss–Legendre** (extension) — [`docs/spectral.md`](docs/spectral.md):
-  order-`2p` collocation on each panel, stage site and combined MPO, `p = 1`
-  reduction to trapezoid, dense-only limitation.
+  order-`2p` collocation on each panel, zero-charge `Stage` index (dense & QN),
+  `init_guess = :auto` + modal `endpoint` options, `p = 1` reduction to trapezoid.
 - **Explicit Heun** (comparison arm) — [`docs/heun.md`](docs/heun.md):
   predictor–corrector, `R(z) = 1 - z + z^2/2`, `h <= 2/λ_max`, not A-stable;
   the log-grid failure experiment and its caveats.
@@ -58,9 +58,9 @@
 - **Benchmark index** — [`docs/benchmarks.md`](docs/benchmarks.md):
   dual-tier benchmark architecture ($L = 16$ pilot vs $L = 100$ paper scale),
   notation unification ($L$ vs $N$), cross-scale comparison table, and findings.
-- **Workstation pilot record ($L = 16$)** — [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md):
-  model, DMRG $E_0$, high-precision MPS reference trajectory, every numerical parameter,
-  the recorded CSV results for Fig. 1 and Fig. 2 ($L = 16$), and the caveats.
+- **Workstation pilot record ($L = 16$, Deprecated)** — [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md):
+  obsolete Phase 1 dense pilot ($L = 16, P = 8$); superseded by the $U(1)$ QN
+  paper-scale suite and `test/mps_bench/` ED checks.
 - **Paper-scale benchmark record ($L = 100$)** — [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md):
   canonical $U(1)$ QN-conserving scale-out ($L=100, \tau_{\max}=1024, P=16$ for both Fig. 1 and Fig. 2),
   exact theoretical thresholds, standalone and direct-overlay comparison figures, and links to the archived dense postmortem.
@@ -77,7 +77,7 @@
   (CSV metrics and generated figures) for paper-scale ($L = 100$) runs.
 - **Governance & postmortem reports** — [`reports/README.md`](reports/README.md): dated
   audit snapshots, canonical map (`audit-2026-11-02.md`, `canonical-map.md`),
-  and the archived dense $L=100$ postmortem (`paper-l100-dense-postmortem-2026-11-16.md`).
+  and archived dense $L=100$ postmortem (`paper-L100-dense-postmortem-2026-11-16.md`).
 
 ### Reference and history
 
@@ -86,10 +86,10 @@
 - **Hand-written solver** — [`ref/custom_linsolver.md`](ref/custom_linsolver.md):
   formulas and algorithm of the removed two-site DMRG-GMRES solver, plus the
   delegation history and the formula-level comparison with `ITensorMPS.linsolve`.
+- **MPS solvers, stiffness & $\chi$ dynamics** — [`ref/mps_solvers_and_stiffness.md`](ref/mps_solvers_and_stiffness.md):
+  error budgeting (`nsweeps`, `krylovdim`), multi-MPS decoupling tradeoffs, stiffness traps, and bond-dimension growth/collapse mechanisms.
 - **QN / symmetry investigation** — [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md):
   arrow and flux rules behind the QN path and the dense-only spectral stage.
-- **Superseded Telum draft (Chinese)** — [`ref/telum_migration_zh.md`](ref/telum_migration_zh.md):
-  first Chinese draft; superseded by [`docs/telum_migration.md`](docs/telum_migration.md).
 
 ## Strong relationship chains
 
@@ -113,7 +113,7 @@
   enforcement of the library-first rule.
 - [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) <-> [`docs/trapezoid.md`](docs/trapezoid.md)
   and [`docs/spectral.md`](docs/spectral.md): the QN rules explain the
-  density-matrix additions and the dense-only stage index.
+  density-matrix additions and zero-charge `Stage` index.
 - [`docs/telum_migration.md`](docs/telum_migration.md) <-> [`AGENTS.md`](AGENTS.md):
   migration plan and reserved Phase 2 namespaces (`src/telum/`, `env/telum/`, `test/telum/`).
 
@@ -125,11 +125,11 @@
 | [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-11-03) | README, MOC, benchmarks, hpc |
 | [`AGENTS.md`](AGENTS.md) | coding, layout, and folder/naming rules | current | README, MOC, ref, telum_migration |
 | [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; numbers pre-audit | README, MOC, spectral, heun, bench |
-| [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`); dense-only | README, MOC, trapezoid, bench |
+| [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`, dense & QN); 2026-11-18 ablation resolved | README, MOC, trapezoid, bench |
 | [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; Fig. 2 thresholds recorded | README, MOC, trapezoid, test |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Central benchmark index | current (dual-tier architecture) | README, MOC, PROJECT, test/fig |
-| [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md) | Fig. 1 & Fig. 2 workstation pilot record ($L = 16$) | data updated 2026-11-11 | benchmarks, MOC, test/fig |
-| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | data updated 2026-11-17 | benchmarks, MOC, hpc, reports |
+| [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md) | Fig. 1 & Fig. 2 workstation pilot record ($L = 16$) | **deprecated** (superseded dense pilot) | benchmarks, MOC, test/fig |
+| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | data updated 2026-11-18 | benchmarks, MOC, hpc, reports |
 | [`docs/telum_migration.md`](docs/telum_migration.md) | ITensor → Telum.jl porting guide | planning (unexecuted) | MOC, AGENTS |
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |
@@ -139,7 +139,7 @@
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
 | [`ref/custom_linsolver.md`](ref/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
 | [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation | reference | ref, MOC, docs |
-| [`ref/telum_migration_zh.md`](ref/telum_migration_zh.md) | superseded Chinese Telum draft | superseded | ref, telum_migration, MOC |
+| [`ref/mps_solvers_and_stiffness.md`](ref/mps_solvers_and_stiffness.md) | solver sizing, stiffness & bond-dim dynamics | reference | ref, MOC, docs |
 
 ## Known documentation gaps
 

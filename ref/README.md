@@ -12,7 +12,6 @@ part of the production path.  Production code lives in
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
 | `test_custom_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
 | [`custom_linsolver.md`](custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
-| [`telum_migration_zh.md`](telum_migration_zh.md) | superseded Chinese first draft of the Telum.jl migration guide; the verified version is [`docs/telum_migration.md`](../docs/telum_migration.md) |
 
 ## Symmetry notes
 

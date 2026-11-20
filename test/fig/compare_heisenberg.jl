@@ -182,7 +182,11 @@ function main()
 
     trap_nsweeps = parse(Int, get(ENV, "ITE_TRAPEZOID_NSWEEPS", "2"))
     spec_nsweeps = parse(Int, get(ENV, "ITE_SPECTRAL_NSWEEPS", "3"))
+    spec_nsweeps_1site = parse(Int, get(ENV, "ITE_SPECTRAL_NSWEEPS_1SITE", "0"))
     spec_krylovdim = parse(Int, get(ENV, "ITE_SPECTRAL_KRYLOVDIM", "15"))
+    spec_tol = parse(Float64, get(ENV, "ITE_SPECTRAL_TOL", "1e-12"))
+    spec_tol1_str = strip(get(ENV, "ITE_SPECTRAL_TOL_SWEEP1", ""))
+    spec_tol_sweep1 = isempty(spec_tol1_str) ? nothing : parse(Float64, spec_tol1_str)
     spec_init_guess = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_INIT", "auto")))
     spec_endpoint = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_ENDPOINT", "auto")))
     spec_solver = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_SOLVER", "coupled")))
@@ -203,7 +207,9 @@ function main()
     println("panel endpoints      = ", round.(edges, digits = 5))
     println("maxdim / cutoff      = $maxdim / $cutoff")
     println("trapezoid sweeps     = $trap_nsweeps (normalize = true, init_guess = :auto)")
-    println("spectral config      = sweeps=$spec_nsweeps, krylov=$spec_krylovdim, init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver",
+    println("spectral config      = sweeps=$spec_nsweeps+$spec_nsweeps_1site(1s), krylov=$spec_krylovdim, tol=$spec_tol",
+            isnothing(spec_tol_sweep1) ? "" : " (sw1=$spec_tol_sweep1)",
+            ", init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver",
             isempty(spec_tag) ? "" : ", tag=$spec_tag")
     println("tdvp_log_stop_err    = $tdvp_log_stop_err")
     println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref)")
@@ -336,7 +342,10 @@ function main()
         # ------------------------------------------------------------------
         Trapezoid.trapezoid_step(H, ψ0, 0.05; shift = E0, maxdim = 32, cutoff = 1e-8)
         Spectral.spectral_step(H, ψ0, 0.05; p = 2, shift = E0, maxdim = 32,
-                               cutoff = 1e-8, nsweeps = 2, krylovdim = 10,
+                               cutoff = 1e-8, nsweeps = 2,
+                               nsweeps_1site = spec_nsweeps_1site,
+                               krylovdim = 10, gmres_tol = spec_tol,
+                               tol_sweep1 = spec_tol_sweep1,
                                init_guess = spec_init_guess,
                                endpoint = spec_endpoint,
                                solver = spec_solver)
@@ -482,7 +491,11 @@ function main()
                         res = Spectral.spectral_step(
                             H, ψ, h;
                             p, shift = E0, maxdim, cutoff,
-                            nsweeps = spec_nsweeps, krylovdim = spec_krylovdim,
+                            nsweeps = spec_nsweeps,
+                            nsweeps_1site = spec_nsweeps_1site,
+                            krylovdim = spec_krylovdim,
+                            gmres_tol = spec_tol,
+                            tol_sweep1 = spec_tol_sweep1,
                             init_guess = spec_init_guess,
                             endpoint = spec_endpoint,
                             solver = spec_solver,

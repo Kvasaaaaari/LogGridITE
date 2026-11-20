@@ -15,7 +15,8 @@ test/
 | Folder | Contents | Documentation |
 |---|---|---|
 | [`mps_bench/`](mps_bench/README.md) | `heisenberg_common.jl` (shared helpers), `dmrg_heisenberg.jl`, `trapezoid_heisenberg.jl`, `heun_heisenberg.jl`, `spectral_heisenberg.jl` | [mps_bench/README.md](mps_bench/README.md) |
-| [`fig/`](fig/README.md) | `compare_heisenberg.jl` (unified Fig. 1 & Fig. 2 driver: DMRG $E_0$, MPS reference trajectory, Trapezoid, Spectral, in-process TDVP, Explicit Heun), `plot_compare.py`, `data/` | [fig/README.md](fig/README.md) |
+| [`fig/`](fig/README.md) | `compare_heisenberg.jl` (unified Fig. 1 & Fig. 2 driver: DMRG $E_0$, MPS reference trajectory, Trapezoid, Spectral, in-process TDVP, Explicit Heun), `plot_compare.py`, `data/`, `figures/` | [fig/README.md](fig/README.md) |
+| `check_repo_hygiene.py` | static layout, naming, artifact separation, MOC/report indexing, and Markdown link check (`uv run python test/check_repo_hygiene.py`) | [`AGENTS.md`](../AGENTS.md) |
 
 ## Quick start
 

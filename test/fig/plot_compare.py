@@ -351,10 +351,10 @@ def _make_side_by_side(left_path, right_path, out_stem, title_left, title_right)
     print("wrote", sbs_png)
 
 
-ref_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "ref"))
+assets_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "assets"))
 
 if str(N) == "100" and loaded_fig1:
-    crop1 = os.path.join(ref_dir, "zima2026_fig1_crop.png")
+    crop1 = os.path.join(assets_dir, "zima2026_fig1_crop.png")
     if os.path.isfile(crop1):
         from PIL import Image
         im1 = Image.open(crop1)
@@ -428,7 +428,7 @@ if str(N) == "100" and loaded_fig1:
         )
 
 if str(N) == "100" and loaded_fig2 and float(tau_max) >= 500:
-    crop2 = os.path.join(ref_dir, "zima2026_fig2_crop.png")
+    crop2 = os.path.join(assets_dir, "zima2026_fig2_crop.png")
     if os.path.isfile(crop2):
         from PIL import Image
         im2 = Image.open(crop2)
@@ -525,3 +525,77 @@ if str(N) == "100" and loaded_fig2 and float(tau_max) >= 500:
             "Original Paper (Zima et al. Fig. 2, P=16)",
             f"Our QN Reproduction (L={N}, P=16, tau_max={tau_max})",
         )
+
+# ============================================================================
+# L = 100 SPECTRAL ABLATION COMPARISON (4 ARMS VS BASELINE & TRAPEZOID)
+# ============================================================================
+if str(N) == "100":
+    ablation_files = [
+        "compare_spectral_init_p4.csv",
+        "compare_spectral_modal_p6.csv",
+        "compare_spectral_fast_p4.csv",
+        "compare_spectral_schur_p4.csv",
+    ]
+    if any(os.path.isfile(os.path.join(data_dir, f)) for f in ablation_files):
+        ablation_series = [
+            ("compare_trapezoid_n4.csv",       r"Trapezoid ($n=4$)",                         "#1f77b4", "^", "--", 1.25, 0.75, 4.0),
+            ("compare_spectral_p4.csv",        r"Baseline $p=4$ (euler + quad, 3/15)",       "#d62728", "o", ":",  1.30, 0.85, 3.8),
+            ("compare_spectral_p6.csv",        r"Baseline $p=6$ (euler + quad, 3/15)",       "#9467bd", "v", ":",  1.30, 0.85, 3.8),
+            ("compare_spectral_init_p4.csv",   r"Arm 1: init ($p=4$, auto + quad, 3/15)",    "#ff7f0e", "s", "--", 1.35, 0.90, 3.8),
+            ("compare_spectral_modal_p6.csv",  r"Arm 2: modal ($p=6$, auto + modal, 3/15)",  "#2ca02c", "D", "-",  1.60, 1.00, 4.2),
+            ("compare_spectral_fast_p4.csv",   r"Arm 3: fast ($p=4$, auto + auto, 2/10)",    "#e31a1c", "o", "-",  1.60, 1.00, 4.0),
+            ("compare_spectral_schur_p4.csv",  r"Arm 4: schur ($p=4$, schur + modal, 2/10)", "#8c564b", "x", "-.", 1.35, 0.90, 4.2),
+        ]
+        fig_ab, (ax_t, ax_c, ax_e) = plt.subplots(3, 1, figsize=(6.4, 7.2), sharex=True)
+        for fname, lbl, color, marker, ls, lw, alpha, ms in ablation_series:
+            d = load_csv(fname)
+            if d is None:
+                continue
+            tau = d["tau"]
+            t_mask = np.isfinite(tau) & np.isfinite(d["time"]) & (tau > 0)
+            c_mask = np.isfinite(tau) & np.isfinite(d["chi"]) & (tau > 0) & (d["chi"] > 0)
+            e_mask = np.isfinite(tau) & np.isfinite(d["err"]) & (tau > 0) & (d["err"] > 0)
+            if np.any(t_mask):
+                ax_t.plot(tau[t_mask], d["time"][t_mask], ls, color=color, marker=marker,
+                          lw=lw, ms=ms, alpha=alpha, label=lbl)
+            if np.any(c_mask):
+                ax_c.plot(tau[c_mask], d["chi"][c_mask], ls, color=color, marker=marker,
+                          lw=lw, ms=ms, alpha=alpha)
+            if np.any(e_mask):
+                ax_e.plot(tau[e_mask], d["err"][e_mask], ls, color=color, marker=marker,
+                          lw=lw, ms=ms, alpha=alpha)
+
+        ax_t.set_xscale("log")
+        ax_t.set_xlim(2.5e-2, 1.3e3)
+        ax_t.set_ylabel("CPU time (s)", fontsize=9.5)
+        ax_t.grid(True, which="major", alpha=0.25)
+        ax_t.legend(loc="upper left", fontsize=7.0, ncol=1, frameon=True, framealpha=0.92)
+
+        ax_c.set_xscale("log")
+        ax_c.set_yscale("log")
+        ax_c.axhline(200.0, color="0.45", ls=":", lw=0.9)
+        ax_c.text(3.0e-2, 212.0, "maxdim = 200", fontsize=7.2, color="0.35")
+        ax_c.set_ylim(3.5, 290.0)
+        ax_c.set_ylabel(r"$\chi_{\mathrm{stage}}$ / $\chi_{\max}$", fontsize=9.5)
+        ax_c.grid(True, which="major", alpha=0.25)
+
+        ax_e.set_xscale("log")
+        ax_e.set_yscale("log")
+        ax_e.set_ylim(1e-5, 1.2e-1)
+        ax_e.set_ylabel("Overlap error", fontsize=9.5)
+        ax_e.set_xlabel(r"$\tau$", fontsize=10)
+        ax_e.grid(True, which="major", alpha=0.25)
+
+        fig_ab.suptitle(
+            rf"Spectral Stiffness & Solver Ablation ($L={N}$, $\tau_{{\max}}={tau_max}$, $P=16$, QN)",
+            fontsize=10.0,
+            fontweight="bold",
+            y=0.992,
+        )
+        fig_ab.tight_layout(rect=(0, 0, 1, 0.975), h_pad=0.6)
+        ab_png = os.path.join(data_dir, f"fig1_spectral_ablation_L{N}.png")
+        ab_pdf = os.path.join(data_dir, f"fig1_spectral_ablation_L{N}.pdf")
+        fig_ab.savefig(ab_png, dpi=200, bbox_inches="tight")
+        fig_ab.savefig(ab_pdf, bbox_inches="tight")
+        plt.close(fig_ab)
+        print("wrote", ab_png)

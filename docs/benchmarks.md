@@ -35,11 +35,11 @@ flowchart TD
     PaperRunner --> PaperData
 ```
 
-1. **Tier 1: Workstation Pilot ($L = 16, \tau_{\max} = 20, P = 8$)**  
-   - **Canonical record**: [`docs/benchmarks_pilot_L16.md`](benchmarks_pilot_L16.md)
+1. **Tier 1: Workstation Pilot ($L = 16, \tau_{\max} = 20, P = 8$) — [DEPRECATED / Obsolete Method]**  
+   - **Canonical record**: [`docs/benchmarks_pilot_L16.md`](benchmarks_pilot_L16.md) *(superseded by $U(1)$ QN paper-scale runs and `test/mps_bench/` ED checks)*
    - **Driver & Runner**: [`test/fig/README.md`](../test/fig/README.md), [`test/fig/compare_heisenberg.jl`](../test/fig/compare_heisenberg.jl)
-   - **Data directory**: [`test/fig/data/`](../test/fig/data/)
-   - **Purpose**: Rapid local regression and algorithmic validation. Executes all Fig. 1 and Fig. 2 methods in $\sim 40\text{ s}$ total CPU time without requiring cluster scheduling.
+   - **Data directory**: [`test/fig/data/`](../test/fig/data/) (CSVs) / [`test/fig/figures/`](../test/fig/figures/) (plots)
+   - **Purpose**: Historical Phase 1 dense-tensor regression ($\sim 40\text{ s}$ CPU time); retained for provenance only.
 
 2. **Tier 2: Paper-Scale Cluster Reproduction ($L = 100, \tau_{\max} = 1024 / 20, P = 16 / 8$)**  
    - **Canonical record**: [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md)
@@ -70,10 +70,10 @@ Throughout all documentation, mathematical formulas, and analysis:
 
 ## 3. Cross-Scale Comparison Table
 
-| Attribute | Workstation Pilot ($L = 16$) | Paper-Scale Reproduction ($L = 100$, $U(1)$ QN) |
+| Attribute | Workstation Pilot ($L = 16$, **Deprecated**) | Paper-Scale Reproduction ($L = 100$, $U(1)$ QN) |
 |---|---|---|
 | **Detailed Document** | [`docs/benchmarks_pilot_L16.md`](benchmarks_pilot_L16.md) | [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) |
-| **System Size** | $L = 16$ | $L = 100$ (`conserve_qns = true`, $S^z_{\text{tot}} = 0$) |
+| **System Size** | $L = 16$ (`conserve_qns = false`) | $L = 100$ (`conserve_qns = true`, $S^z_{\text{tot}} = 0$) |
 | **Log-Grid Panels** | $P = 8$ ($\tau \in [0, 20]$) | Fig. 1 & Fig. 2: $P = 16$ ($\tau \in [0, 1024]$) |
 | **Platform** | Local workstation / Apple Silicon | LMU `kng` SLURM cluster (sequential QN, `BLAS = 1`) |
 | **Execution Time** | $\sim 40\text{ s}$ total | Fig. 1: `7 min` (`Trap n=4`)–`35 min` (`Trap n=16`), `9.5–10.7 min` (`Spec`);<br/>Fig. 2: `~4 min` (`Heun`), `~27 min` (`TDVP` w/ threshold stop) |
@@ -81,8 +81,8 @@ Throughout all documentation, mathematical formulas, and analysis:
 | **Ferromagnetic $E_{\max}$** | $+3.750000000000$ | $+24.750000000000$ |
 | **Spectral Width $\Lambda$** | $10.661737145556$ | $68.877739889959$ |
 | **Heun Threshold $\Delta\tau_{\text{crit}} = 2/\Lambda$** | $\mathbf{0.1875866918}$ | $\mathbf{0.029036957415}$ |
-| **Fig. 1 Status** | Complete (`test/fig/data/fig1_compare_N16.png`) | Complete (`cluster_results/paper-L100-P16-fig1-notdvp/`) |
-| **Fig. 2 Status** | Complete (`test/fig/data/fig2_compare_N16.png`) | Complete (`cluster_results/paper-L100-P16-fig2/`) |
+| **Fig. 1 Status** | Deprecated (`test/fig/figures/fig1_compare_N16.png`) | Complete (`cluster_results/paper-L100-P16-fig1-notdvp/`) |
+| **Fig. 2 Status** | Deprecated (`test/fig/figures/fig2_compare_N16.png`) | Complete (`cluster_results/paper-L100-P16-fig2/`) |
 
 ---
 
@@ -95,7 +95,7 @@ Throughout all documentation, mathematical formulas, and analysis:
 3. **Explicit Heun Stability Thresholds**:
    - At $L = 100, P = 16, \tau_{\max} = 1024$ ($h_1 = 0.03125$), all four arms start inside the stable regime and cross $\Delta\tau_{\text{crit}} = 0.029037$ sequentially on Panels 3, 4, 5, and 6 ($\tau_{\text{crit}} = 0.0938, 0.1563, 0.2813, 0.5313$), matching Zima et al. Fig. 2.
 4. **Logarithmic-Grid TDVP Breakdown at $dt = 2.0$**:
-   - At $L = 100$, 2-site `ITensorMPS.tdvp` tracks the trajectory with error $\le 1.87 \times 10^{-3}$ while $dt \le 1.0$, then breaks down abruptly at $dt = 2.0$ ($\text{err} \in [0.27, 0.64]$) at geometrically spaced halting times $\tau = 4, 8, 16, 32$. (Historical dense runs & postmortem are archived in [`reports/paper-l100-dense-postmortem-2026-11-16.md`](../reports/paper-l100-dense-postmortem-2026-11-16.md).)
+   - At $L = 100$, 2-site `ITensorMPS.tdvp` tracks the trajectory with error $\le 1.87 \times 10^{-3}$ while $dt \le 1.0$, then breaks down abruptly at $dt = 2.0$ ($\text{err} \in [0.27, 0.64]$) at geometrically spaced halting times $\tau = 4, 8, 16, 32$. (Historical dense runs & postmortem are archived in [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md).)
 
 ---
 
