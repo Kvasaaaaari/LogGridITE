@@ -59,7 +59,8 @@ the plan and status live only in [`PROJECT.md`](PROJECT.md).
   environment (`julia --project=.`).
 - QN-conserving site indices (`conserve_qns = true`) should work wherever the
   algorithm only uses library operations; note any dense-only limitation.
-  (The spectral stage MPO is dense-only; the trapezoid path supports QN.)
+  Both the trapezoid and spectral paths support QN-conserving indices
+  (spectral via a zero-charge `Stage` index).
 - `cutoff` is ITensor's relative discarded-weight cutoff; `nsweeps` counts
   full DMRG sweeps (forward + backward).
 - Benchmark results are checked against dense diagonalization for

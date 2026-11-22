@@ -83,7 +83,7 @@ $$
 
 #### Case B: `Spectral` Option 1 (Non-Hermitian Coupled Stage System)
 
-In [`src/spectral.jl`](../src/spectral.jl#L353-L358), the local operator at physical bonds is
+In [`src/spectral.jl`](../src/spectral.jl#L543-L545), the local operator at physical bonds is
 
 $$
 A_{\text{loc}}^{\text{spec}}
@@ -130,13 +130,13 @@ At bond $(j, j+1)$, the projected equation $A_{\text{loc}}\Theta = b_{\text{eff}
 
 ### 2.1 DMRG-Style Linear Solver (`ITensorMPS.linsolve` / `ref/custom_linsolver.jl`)
 
-Whereas ground-state DMRG minimizes the Rayleigh quotient $\frac{\langle x|\hat H|x\rangle}{\langle x|x\rangle}$ by solving a sequence of local *eigenproblems* $\mathcal{H}_{\text{eff}}\Theta = E\Theta$, `ITensorMPS.linsolve` minimizes the residual norm
+Whereas ground-state DMRG minimizes the Rayleigh quotient $\frac{\langle x|\hat H|x\rangle}{\langle x|x\rangle}$ by solving a sequence of local *eigenproblems* $\mathcal{H}_{\text{eff}}\Theta = E\Theta$, `ITensorMPS.linsolve` enforces a sequence of alternating two-site **Galerkin residual-orthogonality conditions** (`docs/trapezoid.md`, [`ref/custom_linsolver.md`](custom_linsolver.md)),
 
 $$
-\min_{|x\rangle \in \mathcal{M}_{\le \chi}} \big\| (a_0 \hat I + a_1 \hat H)|x\rangle - |b\rangle \big\|_2
+P_{\mathcal{T}_{(j,j+1)}}\!\Big((a_0 \hat I + a_1 \hat H)|x\rangle - |b\rangle\Big) = 0 ,
 $$
 
-by alternating two-site Galerkin projection (`docs/trapezoid.md`, [`ref/custom_linsolver.md`](custom_linsolver.md)):
+where $P_{\mathcal{T}_{(j,j+1)}}$ projects onto the active two-site tensor space at bond $(j, j+1)$.  For a Hermitian positive-definite (SPD) operator such as shifted `Trapezoid`, this local Galerkin condition is equivalent to minimizing the operator energy norm $\frac{1}{2}\langle x|A|x\rangle - \operatorname{Re}\langle x|b\rangle$ (equivalently $\|x - x^\star\|_A$) over the local two-site subspace; for a **non-Hermitian** operator such as coupled `Spectral`, however, Galerkin projection does **not** minimize any global residual norm $\|Ax - b\|_2$ (nor guarantee monotonic decrease of $\|Ax - b\|_2$ across sweeps).  Concretely, each sweep step performs:
 
 1. Maintain $|x\rangle$ in mixed-canonical gauge around bond $(j, j+1)$ so the environment bases $|X_L^\alpha\rangle$ and $|X_R^\gamma\rangle$ are strictly orthonormal.
 2. Contract the **operator environments** $L^{[j]}, R^{[j+2]}$ (`ProjMPO`) to represent the local linear map $A_{\text{loc}}(\Theta) = a_0\Theta + a_1 L^{[j]} W^{[j]} \Theta W^{[j+1]} R^{[j+2]}$.
@@ -195,7 +195,7 @@ For the $L=100$ spin-$1/2$ Heisenberg chain (`benchmarks_paper_L100.md` §1):
 
 ### 3.2 Stiffness Traps Specific to Implicit MPS Solvers
 
-Implicit A-stable schemes remove the explicit step-size explosion ($|R(z)| \le 1$ for all $z = \Delta\tau\lambda \ge 0$), **but stiffness resurfaces in four subtler tensor-network forms**:
+Implicit A-stable schemes remove the explicit step-size explosion ($|R(z)| \le 1$ for all $z = \Delta\tau\lambda \ge 0$), **but stiffness resurfaces in five subtler tensor-network forms**:
 
 1. **A-stability without L-stability ($|R(\infty)| = 1$ vs. $0$):**
    - Both `Trapezoid` ($R_{\text{trap}}(z) = \frac{1-z/2}{1+z/2} \to -1$) and $p$-stage Gauss–Legendre `Spectral` ($R_p(z) \to (-1)^p$) are **A-stable but not L-stable** (unlike Backward Euler or Radau IIA, where $R(\infty) = 0$).
@@ -204,7 +204,7 @@ Implicit A-stable schemes remove the explicit step-size explosion ($|R(z)| \le 1
    - In exact arithmetic, $(I + c\hat H_s)^{-1}(I - c\hat H_s)|\psi\rangle$ maps high-energy modes cleanly with factor $R(z) = \pm 1$.
    - Inside a truncated MPS solver, forming $|b\rangle = (I - c\hat H_s)|\psi\rangle$ (or the unguarded Legendre–Euler guess previously used in `src/spectral.jl`) applies an **unbounded operator of norm $\sim c\Lambda \gg 1$**. Any tiny SVD error $\delta\psi$ in $|\psi\rangle$ gets amplified to $\mathcal{O}(c\Lambda\,\delta\psi)$ inside $|b\rangle$ or `init`.
    - Feeding that amplified vector as `x0` into `linsolve` forces finite-sweep DMRG (`nsweeps = 1..3`) to strip an artificial $\mathcal{O}(c\Lambda)$-tall high-energy entanglement cloud while solving an operator of condition number $\kappa \sim c\Lambda$:
-     - In `Trapezoid`, setting `init_guess = :auto` (switching `x0` from `copy(b)` to uncontaminated `copy(ψ)` when $c|s| > 1$; [`src/trapezoid.jl#L186`](../src/trapezoid.jl#L186)) eliminated the `maxdim = 200` lock-in and cut overlap error `20×`.
+     - In `Trapezoid`, setting `init_guess = :auto` (switching `x0` from `copy(b)` to uncontaminated `copy(ψ)` when $c|s| > 1$ on unshifted `H`, or when $c\|\hat H_s\psi\|/\|\psi\| > 0.5$ on shifted `H_s`; [`src/trapezoid.jl#L215-L221`](../src/trapezoid.jl#L215-L221)) eliminated the `maxdim = 200` lock-in and cut overlap error `20×`.
      - `init_guess = :auto` in [`_resolve_init_mode`](../src/spectral.jl#L344-L360) and [`_build_block_init`](../src/spectral.jl#L379-L402) applies the matching policy to `spectral_step` (`:rhs` when $c|s| > 1, \chi > 1$; `:damped` when $c|s| > 1, \chi = 1$). On $L = 100$, the `init` arm (`18043159`) cut walltime `640.57 s -> 530.45 s` and eliminated the $\tau = 8$ error jump (`2.01e-2 -> 5.32e-3`).
 3. **Stiff Cancellation in Endpoint Evaluation:**
    - Evaluating $|\psi_b\rangle = |\psi_a\rangle + (h s)|c_0\rangle - h\hat H|c_0\rangle$ ([`_quadrature_endpoint`](../src/spectral.jl#L330-L340)) forms two canceling terms of norm $\mathcal{O}(h|E_0|) \sim 10^2\text{--}10^3$ via `apply(H, c0)` and MPS addition before cancellation, amplifying truncation errors on `maxdim`-saturated panels (confirmed in `init`, which still peaked at `1.83e-2` at $\tau = 32$).
@@ -214,6 +214,12 @@ Implicit A-stable schemes remove the explicit step-size explosion ($|R(z)| \le 1
    - Round-2 $L=100$ cluster runs confirmed that relaxing `gmres_tol = 1e-6` (`modal-tol6`, `18087299`) cuts walltime `437.95 s -> 309.27 s` (`1.42×`) with identical 3–4 digit accuracy (`peak χ_stage = 161`, `1.01e-4` final).
    - Pairing a bond-expanding 2-site pass with 1-site DMRG polishing (`2×2s + 1×1s` with `tol_sweep1 = 1e-4` and `gmres_tol = 1e-6`, `modal-hyb`, `18087301`) further eliminates redundant final-sweep two-site SVDs: walltime drops to **`220.96 s`**, **`peak χ_stage = 145`** (`2.79e-3` transient peak, `1.05e-4` final). Local $L=16$ prototyping showed `1×2s + 2×1s` fails at `1.96e-2` while `2×2s + 1×1s` holds `1.71e-4` (`3.14 s` vs `5.04 s`), proving $p=6$ needs at least two 2-site sweeps before locking bond dimensions for 1-site polishing.
    - Finally, combining the updated `:auto` threshold (`c|s| > 100` or `χ_stage >= maxdim`) with `tol = 1e-6` (`fast-v2`, `18087302`) hits **`181.11 s`** (**`3.54×`** vs Base `p=4`, **`2.29×`** vs `Trapezoid n=4`), removing the $\tau = 2.0$ premature-switch spike (`3.14e-2 -> 5.44e-3`) and reducing `χ_stage = 200` saturation to one panel ($\tau = 8$).
+5. **Unshifted-MPO Incoherent Density-Matrix Trace Inflation in QN `Trapezoid` ([`src/trapezoid.jl#L102-L129`](../src/trapezoid.jl#L102-L129)):**
+   - Because `ITensorMPS` `directsum` is unavailable for `conserve_qns = true` MPSs, `trapezoid_rhs` falls back to `+(ψscaled, (-c) * Hψ; alg = "densitymatrix")`, which forms $\rho_n = \operatorname{Tr}_L(\rho_1) + \operatorname{Tr}_L(\rho_2)$ **without cross-term interference** (`ITensorMPS/src/abstractmps.jl:1424-1449`).
+   - When evolving unshifted `H` (`shift = E0 = -44.13` at $L=100$), canceling $\mathcal{O}(c|E_0|)$ terms inflate $\operatorname{Tr}(\rho_n) \approx 1 + 2(c|E_0|)^2 \sim 1.5\times 10^4\text{--}2.5\times 10^5$ across $\tau = 64\text{--}128$. Because both $\operatorname{Tr}(\rho_n)$ and the cooling signal weight $c^2\sigma_H^2(\tau)$ scale as $c^2$, `c^2` cancels out: every substep projects out a fraction $\sim 2\epsilon_{\mathrm{disc}}E_0^2/\sigma_H^2(\tau)$ of cooling directions, accumulating proportionally to step count $n$ and causing the $\tau \in [5, 128]$ cooling lag and `n=16 > n=8 > n=4` error inversion.
+   - Hardware-matched $L=100$ cluster runs on identical node `th-cl-262h03n4` proved that **distributed MPO shifting (`heisenberg_mpo(sites; shift = E0)`, `shift = 0.0`)** is required:
+     - **`unsh-fix n=16`** (`18090801`, unshifted `H` with `add_cutoff` trace-scale compensation only): exposes `apply(H, ψ)` dynamic-range noise (`||Hψ|| ≈ 44.13`) directly in `b`, locking `χ = 200` from $\tau = 512$, slowing runtime **`2.16×`** (`3510.87 s`), and degrading final error to `9.38e-4`.
+     - **`sh n=16`** (`18090800`, distributed shifted MPO `H_s`): stays at `χ = 109 -> 100`, finishes in **`1621.71 s`**, and cuts error by **`78–79×`** over `v1` at $\tau = 64, 128$ (`8.86e-5`, `1.04e-4`), restoring monotonic $O(n^{-2})$ convergence (`docs/benchmarks_paper_L100.md` §2.5).
 
 ---
 

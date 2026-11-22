@@ -39,16 +39,16 @@ The paper describes the spectral variant in a single paragraph and defers tensor
 
 Every explicit matrix and tensor construction in [`src/spectral.jl`](../src/spectral.jl) is therefore our reconstruction:
 
-| item                                                                                            | source                                                            |                  |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------- |
-| Gauss–Legendre collocation on a panel, A-stable, spectrally accurate                            | `[PAPER, Method]`                                                 |                  |
-| Legendre expansion on each panel; enforce the integral equation at the $p$ Gauss nodes          | `[PAPER, Method]`                                                 |                  |
-| a single linear system for the Legendre coefficients per panel                                  | `[PAPER, Method]`                                                 |                  |
-| explicit matrices $V,S$, shifted blocks $A,B$, nodal matrix $Q=SV^{-1}$                         | `[RECON]` (§2–§3)                                                 |                  |
-| identification $Q=2A_{\mathrm{RK}}$ with $p$-stage Gauss–Legendre IRK, order $2p$, $(p,p)$ Padé | `[RECON]` (§3.4, §4.1)                                            |                  |
-| endpoint update from $                                                                          | $\lvert c_0\rangle$ alone and its equivalence to Gauss quadrature | `[RECON]` (§3.5) |
-| $L+1$-site stage MPS + `combined_mpo` solved via `ITensorMPS.linsolve` (Option 1 vs Option 2)   | `[RECON]`, `[IMPL]` (§5)                                          |                  |
-| stage order $p$, panel count $P$ for Fig. 1, compression details, per-panel shift/normalisation | not stated in the paper (§7)                                      |                  |
+| item | source |
+|---|---|
+| Gauss–Legendre collocation on a panel, A-stable, spectrally accurate | `[PAPER, Method]` |
+| Legendre expansion on each panel; enforce the integral equation at the $p$ Gauss nodes | `[PAPER, Method]` |
+| a single linear system for the Legendre coefficients per panel | `[PAPER, Method]` |
+| explicit matrices $V,S$, shifted blocks $A,B$, nodal matrix $Q=SV^{-1}$ | `[RECON]` (§2–§3) |
+| identification $Q=2A_{\mathrm{RK}}$ with $p$-stage Gauss–Legendre IRK, order $2p$, $(p,p)$ Padé | `[RECON]` (§3.4, §4.1) |
+| endpoint update from $\lvert c_0\rangle$ alone and its equivalence to Gauss quadrature | `[RECON]` (§3.5) |
+| $L+1$-site stage MPS + `combined_mpo` solved via `ITensorMPS.linsolve` (Option 1 vs Option 2) | `[RECON]`, `[IMPL]` (§5) |
+| stage order $p$, panel count $P$ for Fig. 1, compression details, per-panel shift/normalisation | not stated in the paper (§7) |
 
 ### 1.3 Notation
 
@@ -133,7 +133,7 @@ $$
 \tag{5}
 $$
 
-where $\mathbf c = (|c_0\rangle,\dots,|c_{p-1}\rangle)^T$ and $\mathbf 1 = (1,\dots,1)^T \in \mathbb R^p$.  Left-multiplying (5) by $V^{-1}\otimes\hat I$ places both the ket and bra stage indices in the Legendre polynomial mode basis (`S_leg = V \ S`, $V^{-1}\mathbf 1 = \mathbf e_1 = (1,0,\dots,0)^T$), yielding the **Legendre-basis preconditioned coefficient form** assembled by the code `[RECON]`, `[IMPL]` [`src/spectral.jl:335-344`](../src/spectral.jl#L335-L344):
+where $\mathbf c = (|c_0\rangle,\dots,|c_{p-1}\rangle)^T$ and $\mathbf 1 = (1,\dots,1)^T \in \mathbb R^p$.  Left-multiplying (5) by $V^{-1}\otimes\hat I$ places both the ket and bra stage indices in the Legendre polynomial mode basis (`S_leg = V \ S`, $V^{-1}\mathbf 1 = \mathbf e_1 = (1,0,\dots,0)^T$), yielding the **Legendre-basis preconditioned coefficient form** assembled by the code `[RECON]`, `[IMPL]` [`src/spectral.jl:561-568`](../src/spectral.jl#L561-L568):
 
 $$
 \left(A\otimes\hat I + B\otimes\hat H\right)\mathbf c
@@ -194,7 +194,7 @@ $$
 \tag{9}
 $$
 
-At the right endpoint $\tau = \tau_b$ ($x=+1$), $\int_{\tau_a}^{\tau_b}\hat H_s|\psi(\tau')\rangle\,d\tau' = \tfrac h2\sum_{\mu=0}^{p-1}(\int_{-1}^1 P_\mu)\,\hat H_s|c_\mu\rangle = h\hat H_s|c_0\rangle$, because all higher Legendre modes $\mu\ge 1$ integrate to zero on $[-1,1]$.  Equation (3) at $\tau=\tau_b$ therefore collapses to a single-mode update `[RECON]`, `[IMPL]` [`src/spectral.jl:385-391`](../src/spectral.jl#L385-L391):
+At the right endpoint $\tau = \tau_b$ ($x=+1$), $\int_{\tau_a}^{\tau_b}\hat H_s|\psi(\tau')\rangle\,d\tau' = \tfrac h2\sum_{\mu=0}^{p-1}(\int_{-1}^1 P_\mu)\,\hat H_s|c_\mu\rangle = h\hat H_s|c_0\rangle$, because all higher Legendre modes $\mu\ge 1$ integrate to zero on $[-1,1]$.  Equation (3) at $\tau=\tau_b$ therefore collapses to a single-mode update `[RECON]`, `[IMPL]` [`src/spectral.jl:330-340`](../src/spectral.jl#L330-L340):
 
 $$
 \boxed{
@@ -244,13 +244,30 @@ R_p(z) = 1 - z\,\mathbf b^T\left(I_p + \tfrac{z}{2}Q\right)^{-1}\mathbf 1
 N_p(z) = \sum_{k=0}^p \frac{p!\,(2p-k)!}{(2p)!\,k!\,(p-k)!}\,z^k .
 $$
 
-Because $N_p(z)$ has strictly positive coefficients, it has no zeros in $\operatorname{Re} z \ge 0$, and $|N_p(-iy)| = |N_p(iy)|$ implies $|R_p(z)| \le 1$ for all $\operatorname{Re} z \ge 0$: the scheme is **A-stable** for every $p\ge 1$ `[PAPER]`, `[RECON]`.  As in [`trapezoid.md`](trapezoid.md) §1.3, the shift $s \approx E_0$ keeps $z = h(E-s) \ge 0$ away from the poles of $R_p(z)$ in $\operatorname{Re} z < 0$.  Since $\lim_{z\to+\infty} R_p(z) = (-1)^p$, Gauss–Legendre collocation is A-stable but **not L-stable**: asymptotic modes ($\lambda h \gg 1$) flip sign with unit modulus on a single panel, though on a logarithmic grid the narrower early panels ($\lambda h_k \sim O(1)$) already damp them exponentially `[RECON]`.
+Because $N_p(z)$ has strictly positive coefficients, it has no zeros in $\operatorname{Re} z \ge 0$, and $|N_p(-iy)| = |N_p(iy)|$ implies $|R_p(z)| \le 1$ for all $\operatorname{Re} z \ge 0$: the scheme is **A-stable** for every $p\ge 1$ `[PAPER]`, `[RECON]`.  As in [`trapezoid.md`](trapezoid.md) §1.3, the shift $s \approx E_0$ keeps $z = h(E-s) \ge 0$ away from the poles of $R_p(z)$ in $\operatorname{Re} z < 0$.  Since $\lim_{z\to+\infty} R_p(z) = (-1)^p$, Gauss–Legendre collocation with the quadrature endpoint (10) is A-stable but **not L-stable**: asymptotic modes ($\lambda h \gg 1$) flip sign with unit modulus on a single panel, though on a logarithmic grid the narrower early panels ($\lambda h_k \sim O(1)$) already damp them exponentially `[RECON]`.
 
-### 4.2 Accuracy budget: order $2p$, spectral convergence, and the truncation floor
+#### Modal endpoint (`endpoint = :modal`) transfer function, order reduction, and L-damping `[RECON]`, `[IMPL]`
+
+When `endpoint = :modal` is selected ([`_modal_endpoint`](../src/spectral.jl#L303-L318)), the code bypasses (10) and evaluates the degree-$(p-1)$ internal Legendre polynomial directly at the right endpoint $x = +1$, $|\psi_b\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$.  Its scalar transfer function is
+
+$$
+R_p^{\mathrm{modal}}(z) = \mathbf 1^T\!\left(I_p + \frac{z}{2}\tilde S\right)^{-1}\mathbf e_1 ,
+$$
+
+which differs qualitatively from the $(p,p)$ Padé quadrature endpoint $R_p(z)$ in three respects:
+
+1. **Classical order reduction ($2p \to p-1$ globally):** Extrapolating the degree-$(p-1)$ collocation polynomial to $x=+1$ loses Gauss–Legendre superconvergence: local error degrades from $O(h^{2p+1})$ to $O(h^p)$ (global classical order $p-1$).
+2. **Implicit L-damping:** Because $\tilde S$ is invertible, $R_p^{\mathrm{modal}}(z) = \frac{2}{z}(\mathbf 1^T\tilde S^{-1}\mathbf e_1) + O(z^{-2}) = O(1/z) \to 0$ as $z \to +\infty$, introducing strong L-damping of stiff high-energy modes in addition to avoiding the $\mathcal{O}(h\Lambda)$ `apply(H, c0)` error magnification of (10).
+3. **Low-$p$ validity boundaries:**
+   - **$p = 1$ (inconsistent — do not use `:modal`):** $\tilde S = [1] \implies R_1^{\mathrm{modal}}(z) = (1 + z/2)^{-1} = 1 - \tfrac{1}{2}z + O(z^2)$, which advances by only half the panel width $h/2$.
+   - **$p = 2$ (not A-stable):** $R_2^{\mathrm{modal}}(z) = \frac{1 - z/2}{1 + z/2 + z^2/12}$ satisfies $|R_2^{\mathrm{modal}}(iy)| > 1$ for $0 < y^2 < 24$ on the imaginary axis; it is stable only along the positive real half-axis ($\lambda \ge 0$, Hermitian imaginary time).
+   - For $p \ge 4$ on stiff/truncated panels (especially $p = 6$), degree-$(p-1)$ modal evaluation is accurate enough to beat the `cutoff = 1e-10` MPS compression floor while eliminating `chi_stage = maxdim` saturation (see §7).
+
+### 4.2 Accuracy budget: order $2p$ (vs. $p-1$ for `:modal`), spectral convergence, and the truncation floor
 
 Two error scales govern one panel `[PAPER]`, `[RECON]`:
 
-1. **Time-discretisation error.**  By the Butcher–Kuntzmann theorem for $p$-stage Gauss–Legendre collocation, $R_p(z) - e^{-z} = O(z^{2p+1})$, giving local error $O(h^{2p+1})$ and global **order $2p$** at fixed $p$.  At fixed $h$, because $e^{-\tau\hat H_s}$ is entire in $\tau$, increasing $p$ yields geometric ("spectral") convergence `[PAPER, Method]`, `[RECON]`.
+1. **Time-discretisation error.**  With `endpoint = :quadrature` (10), the Butcher–Kuntzmann theorem for $p$-stage Gauss–Legendre collocation gives $R_p(z) - e^{-z} = O(z^{2p+1})$, i.e. local error $O(h^{2p+1})$ and global **order $2p$** at fixed $p$.  With `endpoint = :modal`, classical accuracy drops to local $O(h^p)$ / global **order $p-1$** (see §4.1).  At fixed $h$, because $e^{-\tau\hat H_s}$ is entire in $\tau$, increasing $p$ yields geometric ("spectral") convergence `[PAPER, Method]`, `[RECON]`.
 2. **MPS compression floor.**  Every `linsolve` sweep and the endpoint operations in (10) truncate singular values at relative discarded weight `cutoff` ($\epsilon_{\mathrm{disc}}$).  At the paper's setting `cutoff = 1e-10`, the state error per panel is floored near $\sqrt{\epsilon_{\mathrm{disc}}} \sim 10^{-5}$ `[IMPL]`.
 
 At `cutoff = 1e-10` this floor masks the difference between $p=4$ and $p=6$ (both saturate near overlap error $\sim 5\times 10^{-4}$ at $\tau=10$, $N=10$).  Tightening to `cutoff = 1e-14` (`maxdim = 400`) exposes the high-order convergence ($1.04\times 10^{-5}$ at $p=4$ vs $2.67\times 10^{-6}$ at $p=6$) `[IMPL]` (see [`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl)).
@@ -259,11 +276,11 @@ At `cutoff = 1e-10` this floor masks the difference between $p=4$ and $p=6$ (bot
 
 The Legendre Vandermonde matrix $V$ is well conditioned ($\operatorname{cond}_2(V) \le 5.3$ for $p\le 10$), and the dense coefficient operator has a modest condition number ($\approx 55$ at $p=8$, $h=5$) `[RECON]`.  In the unpreconditioned mixed-basis form $(V - \tfrac{h}{2}s S)\otimes\hat I + \tfrac{h}{2} S\otimes\hat H$, however, the ket stage index lives in the Legendre mode basis $\mu\in\{0,\dots,p-1\}$ while the bra stage index lives in the Gauss nodal basis $i\in\{1,\dots,p\}$.  When two-site DMRG inside `ITensorMPS.linsolve` truncates the `(stage, site 1)` bond to rank $r < p$ (which occurs whenever higher Legendre modes $\mu \ge 4$ have squared norm below `cutoff = 1e-10`), `linsolve` projects both the ket and bra of $\hat{\mathcal M}$ using the ket's left singular vectors $U^{[1]}$, thereby mixing nodal rows with modal columns and causing $p=6, 8$ to stall at a rank-1 fixed point.
 
-Left-multiplying by $V^{-1}\otimes\hat I$ to form (6) in the consistent Legendre basis ($\tilde S = V^{-1} S$, $\mathrm{rhs} = \mathbf e_1\otimes|\psi_a\rangle$) and seeding `init` with the first-order Legendre–Euler approximation $|c_0\rangle \approx (1 + \tfrac{h}{2}s)|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$, $|c_1\rangle \approx \tfrac{h}{2}s|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$ completely eliminates the rank-1 stagnation: $p = 2, 4, 6, 8$ all converge smoothly with `nsweeps = 4, krylovdim = 20` `[IMPL]` [`src/spectral.jl:335-383`](../src/spectral.jl#L335-L383).
+Left-multiplying by $V^{-1}\otimes\hat I$ to form (6) in the consistent Legendre basis ($\tilde S = V^{-1} S$, $\mathrm{rhs} = \mathbf e_1\otimes|\psi_a\rangle$) and seeding `init` with the stiffness-guarded first-order Legendre–Euler approximation $|c_0\rangle \approx (1 + \tfrac{h}{2}s)|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$, $|c_1\rangle \approx \tfrac{h}{2}s|\psi_a\rangle - \tfrac{h}{2}\hat H|\psi_a\rangle$ completely eliminates the rank-1 stagnation: $p = 2, 4, 6, 8$ all converge smoothly with `nsweeps = 4, krylovdim = 20` `[IMPL]` [`src/spectral.jl:344-403`](../src/spectral.jl#L344-L403), [`src/spectral.jl:561-572`](../src/spectral.jl#L561-L572).
 
 ### 4.4 $U(1)$ Quantum-Number Support and Stage Flux
 
-Both dense and QN-conserving (`hasqns(H) == true`) site indices are supported `[IMPL]` [`src/spectral.jl:188-209`](../src/spectral.jl#L188-L209), [`src/spectral.jl:449-466`](../src/spectral.jl#L449-L466). When `hasqns(H)` is true:
+Both dense and QN-conserving (`hasqns(H) == true`) site indices are supported `[IMPL]` [`src/spectral.jl:188-209`](../src/spectral.jl#L188-L209), [`src/spectral.jl:563`](../src/spectral.jl#L563), [`src/spectral.jl:598`](../src/spectral.jl#L598). When `hasqns(H)` is true:
 
 - The auxiliary stage site carries zero quantum charge, `t = Index([QN() => p], "Stage"; dir = ITensors.Out)` (so every Legendre coefficient state $|c_\mu\rangle$ stays in the same global QN sector as $|\psi\rangle$), and `combined_mpo` prepends a `QN() => 1` identity channel on every MPO link `b[j]`.
 - `ITensorMPS.linsolve` and `apply(..., alg="densitymatrix")` preserve block-sparse QN symmetry end to end (validated in `test/mps_bench/spectral_heisenberg.jl` Test B2 and the $L=100$ campaign). See [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md) §8.1–§8.3 for the stage flux rules and why sequential BLAS/block-sparse outperforms `threaded_blocksparse` on 1D chains at $\chi \le 200$.
@@ -274,7 +291,7 @@ Both dense and QN-conserving (`hasqns(H) == true`) site indices are supported `[
 
 ### 5.1 Operations in one call of `spectral_step` (Option 1)
 
-The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p-1} |\mu\rangle\otimes|c_\mu\rangle$ on $L+1$ sites `[stage, site 1, …, site L]` (or solved block-by-block in $1\times 1$ / $2\times 2$ Schur blocks when `solver = :schur`), where $\mu\in\{0,\dots,p-1\}$ maps to `m = 1:p` on the stage index $t$.  One call of `spectral_step` runs six steps `[RECON]`, `[IMPL]` [`src/spectral.jl:451-600`](../src/spectral.jl#L451-L600):
+The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p-1} |\mu\rangle\otimes|c_\mu\rangle$ on $L+1$ sites `[stage, site 1, …, site L]` (or solved block-by-block in $1\times 1$ / $2\times 2$ Schur blocks when `solver = :schur`), where $\mu\in\{0,\dots,p-1\}$ maps to `m = 1:p` on the stage index $t$.  One call of `spectral_step` runs six steps `[RECON]`, `[IMPL]` [`src/spectral.jl:510-655`](../src/spectral.jl#L510-L655):
 
 1. **A1 — quadrature and Legendre rule.**  `spectral_rule(p)` builds `(; x, w, V, S, S_leg)` via Golub–Welsch and (4) with $\tilde S = \mathtt{S\_leg} = V^{-1}S$, then forms $A = I_p - \tfrac h2 s\,\tilde S$ and $B = \tfrac h2\tilde S$ of (6).
 2. **A2 — stage MPO.**  `combined_mpo(H, t, A, B)` builds $\hat{\mathcal M} = A\otimes\hat I + B\otimes\hat H$ on the $L+1$ sites (preserving QNs via zero-charge channels when `hasqns(H)`):
@@ -282,22 +299,22 @@ The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p
    - **first physical site $M_1(b_0,b_1,s_1',s_1)$:** link $b_1$ has dimension $D_1+1$ ($D_1=\operatorname{dim}(\operatorname{linkind}(\hat H,1))$); channel $1\to 1$ carries $\hat I$, while channel $2\to 2,\dots,D_1+1$ starts $H^{[1]}$;
    - **bulk sites $M_n(b_{n-1},b_n,s_n',s_n)$ ($2\le n\le L-1$):** link $b_n$ has dimension $D_n+1$; channel $1\to 1$ carries $\hat I$ and channels $2,\dots,D_n+1$ carry $H^{[n]}$;
    - **last site $M_L(b_{L-1},s_L',s_L)$:** closes both the $\hat I$ and $H^{[L]}$ channels.
-3. **A3 — right-hand side and stiffness-guarded initial guess (`init_guess`).**  `_stage_mps(t, ψ, e1)` forms $|\Psi_0\rangle = |0\rangle\otimes|\psi_a\rangle$ ($\mathbf e_1 = (1,0,\dots,0)^T$). `_resolve_init_mode` selects the effective guess `[IMPL]` [`src/spectral.jl:344-360`](../src/spectral.jl#L344-L360):
-   - `:euler` ($c|s| \le 1$ under `:auto`): rank-2 first-order Legendre–Euler state via `apply(H, ψ)` with step $c_{\text{eff}} = c = h/2$;
-   - `:rhs` (stiff evolved states $c|s| > 1, \chi > 1$ under `:auto`): uncontaminated `copy(rhs)` (`e_1 ⊗ |ψ_a⟩`), skipping `apply(H, ψ)` and avoiding $\mathcal{O}(c\Lambda)$ amplification of residual high-energy modes;
-   - `:damped` (stiff rank-1 states $\chi = 1$, avoiding rank-1 stagnation): damped Legendre–Euler guess with $c_{\text{eff}} = c / (1 + c|s|)$ (`c_eff * abs(s) < 1`).
-4. **A4 — linear solve (`solver = :coupled | :schur`, `_solve_stage_system`).**  `_solve_stage_system` [`src/spectral.jl:406-445`](../src/spectral.jl#L406-L445) drives two-site DMRG-GMRES (`ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)`) with configurable `gmres_tol` (default `1e-12`; `1e-6` removes local KrylovKit over-solving without loss of global accuracy), optional relaxed first-sweep tolerance `tol_sweep1` (e.g. `1e-4`), and optional `nsweeps_1site` 1-site DMRG polishing sweeps (`maxdim = Inf` inside `linsolve(..., nsite = 1)` at fixed bond structure):
+3. **A3 — right-hand side and stiffness-guarded initial guess (`init_guess`).**  `_stage_mps(t, ψ, e1)` forms $|\Psi_0\rangle = |0\rangle\otimes|\psi_a\rangle$ ($\mathbf e_1 = (1,0,\dots,0)^T$). `_resolve_init_mode` selects the effective guess `[IMPL]` [`src/spectral.jl:344-361`](../src/spectral.jl#L344-L361) using `stiff_scale = isnothing(spectral_width) ? abs(shift) : Float64(spectral_width)`:
+   - `:euler` (`c * stiff_scale <= 1` under `:auto`): rank-2 first-order Legendre–Euler state via `apply(H, ψ)` with step $c_{\text{eff}} = c = h/2$;
+   - `:rhs` (stiff evolved states `c * stiff_scale > 1, χ > 1` under `:auto`): uncontaminated `copy(rhs)` (`e_1 ⊗ |ψ_a⟩`), skipping `apply(H, ψ)` and avoiding $\mathcal{O}(c\Lambda)$ amplification of residual high-energy modes;
+   - `:damped` (stiff rank-1 states $\chi = 1$, avoiding rank-1 stagnation): damped Legendre–Euler guess with $c_{\text{eff}} = c / (1 + c \cdot \text{stiff\_scale})$ (`c_eff * stiff_scale < 1`).
+4. **A4 — linear solve (`solver = :coupled | :schur`, `_solve_stage_system`).**  `_solve_stage_system` [`src/spectral.jl:408-449`](../src/spectral.jl#L408-L449) drives two-site DMRG-GMRES (`ITensorMPS.linsolve(M, rhs, init, 0.0, 1.0; ...)`) with configurable `gmres_tol` (default `1e-12`; `1e-6` removes local KrylovKit over-solving without loss of global accuracy), optional relaxed first-sweep tolerance `tol_sweep1` (e.g. `1e-4`), optional `nsweeps_1site` 1-site DMRG polishing sweeps (`linsolve(..., nsite = 1)` at the fixed bond structure, still forwarding `maxdim, cutoff`), and forwarded `outputlevel`:
    - `:coupled` (default): solves the full $p\times p$ system $\hat{\mathcal M}|\Psi\rangle = |\Psi_0\rangle$ (`a0 = 0.0, a1 = 1.0`, default `nsweeps = 4, nsweeps_1site = 0, krylovdim = 20`).
-   - `:schur`: computes the Real Schur decomposition $\tilde S = Z T Z^T$ (`schur(rule.S_leg)`), transforms $\mathbf e_1 \to Z^T\mathbf e_1$, and back-substitutes `1×1` / `2×2` real diagonal blocks from $p$ down to $1$ `[IMPL]` [`src/spectral.jl:562-622`](../src/spectral.jl#L562-L622).
+   - `:schur`: computes the Real Schur decomposition $\tilde S = Z T Z^T$ (`schur(rule.S_leg)`), transforms $\mathbf e_1 \to Z^T\mathbf e_1$, and back-substitutes `1×1` / `2×2` real diagonal blocks from $p$ down to $1$ `[IMPL]` [`src/spectral.jl:585-644`](../src/spectral.jl#L585-L644).
 5. **A5 — endpoint update (`endpoint = :quadrature | :modal | :auto`).**  `_coefficient(Ψ, t, 1)` (or weighted sum across `Z[1, :]` in `:schur` mode) extracts $|c_0\rangle$:
-   - `:quadrature` (`_quadrature_endpoint`): evaluates $|\psi_b\rangle = |\psi_a\rangle + h s|c_0\rangle - h\hat H|c_0\rangle$ (`apply` + `+`);
-   - `:modal` (`_modal_endpoint`, or `sum_k w_out[k] y_k` for `:schur`): evaluates $|\psi(\tau(1))\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ directly without applying $\hat H$ or scaling $|c_0\rangle$ errors by $h$, preventing $\mathcal{O}(h\Lambda)$ error magnification on `maxdim`-truncated panels;
-   - `:auto`: dispatched via `_use_modal_endpoint` [`src/spectral.jl:368-376`](../src/spectral.jl#L368-L376) — selects `:modal` when `(p >= 6 && c*|shift| > 1)`, `chi_stage >= maxdim`, or `c*|shift| > 100`, keeping order-`2p` quadrature on un-truncated low-`p` panels.
-6. **A6 — optional normalisation.**  If `normalize_state = true`, call `normalize!(ψb)`. Both stage bond dimension (`info.maxlinkdim = chi_stage`) and physical endpoint bond dimension (`info.state_maxlinkdim = maxlinkdim(ψb)`) are returned.
+   - `:quadrature` (`_quadrature_endpoint`): evaluates $|\psi_b\rangle = |\psi_a\rangle + h s|c_0\rangle - h\hat H|c_0\rangle$ (`apply` + `+`); preserves classical order $2p$ and $(p,p)$ Padé stability;
+   - `:modal` (`_modal_endpoint`, or `sum_k w_out[k] y_k` for `:schur`): evaluates $|\psi(\tau(1))\rangle = \sum_{\mu=0}^{p-1} P_\mu(+1)|c_\mu\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ directly without applying $\hat H$ or multiplying $|c_0\rangle$ truncation noise by $h$, preventing $\mathcal{O}(h\Lambda)$ error magnification on `maxdim`-truncated panels at the trade-off of classical order reduction ($2p \to p-1$) and L-damping (see §4.1; guarded against $p < 2$ at [`src/spectral.jl:527-529`](../src/spectral.jl#L527-L529));
+   - `:auto`: dispatched via `_use_modal_endpoint` [`src/spectral.jl:369-377`](../src/spectral.jl#L369-L377) — returns `false` if $p < 2$, otherwise selects `:modal` when `(p >= 6 && c * stiff_scale > 1.0)`, `chi_stage >= maxdim`, or `c * stiff_scale > 100.0`, keeping order-`2p` quadrature on un-truncated low-`p` panels.
+6. **A6 — optional normalisation.**  If `normalize_state = true`, call `normalize!(ψb)`. Both stage bond dimension (`info.maxlinkdim = chi_stage`) and physical endpoint bond dimension (`info.state_maxlinkdim = maxlinkdim(ψb)`) are returned alongside `nsweeps` and `nsweeps_1site`.
 
 ### 5.2 Cost scaling
 
-With $L+1$ sites, MPO bond dimension $D+1$, and MPS bond dimension $\chi$, one two-site sweep of `linsolve` costs $O(m_K(D+1)\chi^3(p^2 d^2 + (L-1)d^4))$ `[RECON]`: the boundary bond `(stage, site 1)` has local dimension $p\cdot d$, and the $L-1$ physical bonds have local dimension $d^2$ (with $\chi$ near the stage link up to $p\times$ larger to hold all $p$ Legendre modes).
+With $L+1$ sites, MPO bond dimension $D+1$, and stage-MPS bond dimension $\chi \sim r_{\mathrm{mode}}\chi_{\mathrm{state}}$ (up to $p\times$ larger than a single physical state when $r_{\mathrm{mode}}$ Legendre modes are active), sequential MPO–MPS contraction in one two-site sweep of `linsolve` is dominated on the $L-1$ bulk physical bonds by $O(m_K (D+1) L \chi^3 d^2)$ (the $d^4$ factor appears only in the subleading $O(\chi^2)$ contraction term) `[RECON]`.  At the left boundary bond `(stage, site 1)`, the left virtual bond has $\chi_0 = 1$, so there is no $\chi^3 p^2 d^2$ term; its local matvec cost is $O(m_K (p d \chi^2 + p^2 d^2 \chi))$ (using stage-link MPO bond dim $2$ and site-1 MPO bond dim $D_1+1$).
 
 ### 5.3 Why not decouple the stages by diagonalising $Q$ (Option 2)? `[RECON]`
 
@@ -343,13 +360,13 @@ An orthogonal alternative evaluated as `solver = :schur` avoids both defects of 
 | `_coefficient(Ψ, t, m)` | [`src/spectral.jl:288-297`](../src/spectral.jl#L288-L297) | `orthogonalize!(Ψ, 1)`, `onehot(dag(t) => m)` slice, and link contraction (A5) |
 | `_modal_endpoint(Ψ, t)` | [`src/spectral.jl:303-318`](../src/spectral.jl#L303-L318) | sums Legendre modes at $x=+1$ ($\sum_\mu |c_\mu\rangle$) without `apply(H, c0)` (A5) |
 | `_sum_weighted_mps` & `_quadrature_endpoint` | [`src/spectral.jl:320-340`](../src/spectral.jl#L320-L340) | weighted MPS sum for Schur reconstruction & quadrature endpoint helper |
-| `_resolve_init_mode` | [`src/spectral.jl:344-360`](../src/spectral.jl#L344-L360) | `:auto` / `:euler` / `:rhs` / `:damped` initial-guess policy (A3) |
-| `_use_modal_endpoint` & `_build_block_init` | [`src/spectral.jl:368-402`](../src/spectral.jl#L368-L402) | adaptive `:modal`/`:quadrature` dispatch and stage block init assembly |
-| `_solve_stage_system` | [`src/spectral.jl:406-445`](../src/spectral.jl#L406-L445) | 2-site `linsolve` + optional `tol_sweep1` relaxation + `nsweeps_1site` 1-site polishing (A4) |
-| `spectral_step` signature & guards | [`src/spectral.jl:499-529`](../src/spectral.jl#L499-L529) | defaults `p=4`, `nsweeps=4`, `nsweeps_1site=0`, `krylovdim=20`, `gmres_tol=1e-12`, `init_guess=:auto`, `endpoint=:quadrature`, `solver=:coupled` |
-| `:coupled` path | [`src/spectral.jl:537-561`](../src/spectral.jl#L537-L561) | $p\times p$ stage MPO + `_solve_stage_system` + endpoint dispatch |
-| `:schur` path (experimental) | [`src/spectral.jl:562-622`](../src/spectral.jl#L562-L622) | Real Schur $\tilde S = Z T Z^T$ with `1×1`/`2×2` block back-substitution |
-| `normalize!` & return | [`src/spectral.jl:624-637`](../src/spectral.jl#L624-L637) | A6; returns `(; state, c0, info = (; p, nsweeps, maxlinkdim, state_maxlinkdim))` |
+| `_resolve_init_mode` | [`src/spectral.jl:344-361`](../src/spectral.jl#L344-L361) | `:auto` / `:euler` / `:rhs` / `:damped` initial-guess policy using `stiff_scale` (A3) |
+| `_use_modal_endpoint` & `_build_block_init` | [`src/spectral.jl:369-403`](../src/spectral.jl#L369-L403) | `p >= 2`-guarded `:modal`/`:quadrature` dispatch and stage block init assembly |
+| `_solve_stage_system` | [`src/spectral.jl:408-449`](../src/spectral.jl#L408-L449) | 2-site `linsolve` + optional `tol_sweep1`, `nsweeps_1site`, and forwarded `outputlevel` (A4) |
+| `spectral_step` signature & guards | [`src/spectral.jl:510-546`](../src/spectral.jl#L510-L546) | validates `h > 0`, `p >= 1`, `endpoint=:modal => p >= 2`; adds `spectral_width = nothing`; defaults `p=4`, `nsweeps=4`, `nsweeps_1site=0`, `krylovdim=20`, `gmres_tol=1e-12`, `init_guess=:auto`, `endpoint=:quadrature`, `solver=:coupled` |
+| `:coupled` path | [`src/spectral.jl:560-584`](../src/spectral.jl#L560-L584) | $p\times p$ stage MPO + `_solve_stage_system` + endpoint dispatch |
+| `:schur` path (experimental) | [`src/spectral.jl:585-644`](../src/spectral.jl#L585-L644) | Real Schur $\tilde S = Z T Z^T$ with `1×1`/`2×2` block back-substitution |
+| `normalize!` & return | [`src/spectral.jl:646-655`](../src/spectral.jl#L646-L655) | A6; returns `(; state, c0, info = (; p, nsweeps, nsweeps_1site, maxlinkdim, state_maxlinkdim))` |
 
 ### 6.2 Which library call does what
 
@@ -401,13 +418,16 @@ Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) 
 | MPS runs at `cutoff = 1e-10` display order $2p$ across $p=2,4,6,8$ | Test C/D in `spectral_heisenberg.jl` | **DRIFT** — masked by $\sim 10^{-5}$ truncation floor at `1e-10`; order appears at `1e-14` (print-only `[F5]`) |
 | $p=6, 8$ converge without rank-1 stagnation in Legendre mode basis $\tilde S = V^{-1}S$ | Test C/D in `spectral_heisenberg.jl` ($N=10$) and `compare_spectral_p{4,6}.csv` ($N=16$) | **RESOLVED** (2026-11-11; replaces `[F7]` rank-1 stall of unpreconditioned form) |
 | QN-conserving (`conserve_qns = true`) support via zero-charge `Stage` index | Test B2 in `spectral_heisenberg.jl` (`\|ΔE\| = 3.95e-14`) & $L=100$ campaign | **RESOLVED** (2026-11-16; replaces dense-only limitation in §4.4) |
-| Stiff-step `init_guess` (`:auto`), modal `endpoint` (`:modal`/`auto`), Real Schur `:schur`, and GMRES tolerance / hybrid `2s+1s` sweeps | Two-round $L=100$ cluster ablation (`18043159–18043162`, `18087299–18087302`; [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4) | **RESOLVED** (`2026-11-20`) — `modal-tol6` `309.3 s` (identical error); `modal-hyb` `221.0 s` / `peak χ=145`; `fast-v2` `181.1 s`; `:schur` falsified |
+| Stiff-step `init_guess` (`:auto`), modal `endpoint` (`:modal`/`auto`), Real Schur `:schur`, GMRES tol / `2s+1s` sweeps, and `v2` ref parity | Two-round ablation (`18043159–18043162`, `18087299–18087302`) + `refs_cache_v2_n4.jls` runs (`18090798`, `18090802`; [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4–§2.5) | **RESOLVED** (`2026-11-20`, pending `v3` same-node validation) — against `v2` `p=6` `:modal` ref (`refs_cache_v2_n4.jls`): `modal-tol6-v2` reaches `1.84e-4` at $\tau=32$ and `1.02–3.66e-4` across $\tau \in [8, 1024]$ (`352.7 s`), whereas `modal-hyb-v2` (`328.2 s`, `peak χ=145`) degrades by `5.2×–6.9×` at $\tau=16, 32$ (`1.11–1.27e-3`, `1.06e-4` final); `:schur` falsified |
 
 ### Caveats from the implementation
 
-1. **`combined_mpo` uses per-site physical dimensions and per-bond MPO link dimensions `[IMPL]`.**  In [`src/spectral.jl:182-248`](../src/spectral.jl#L182-L248), physical site loops use `1:dim(s[n])` and MPO bond loops use `1:dim(aH[n])` on each link, supporting arbitrary local Hilbert space dimension $d_n$ and spatially varying MPO bond dimensions $D_n$.
+1. **`combined_mpo` uses per-site physical dimensions and per-bond MPO link dimensions `[IMPL]`.**  In [`src/spectral.jl:182-262`](../src/spectral.jl#L182-L262), physical site loops use `1:dim(s[n])` and MPO bond loops use `1:dim(aH[n])` on each link, supporting arbitrary local Hilbert space dimension $d_n$ and spatially varying MPO bond dimensions $D_n$.
 2. **Truncation at the endpoint (A5) `[IMPL]`.**  With `endpoint = :quadrature`, slicing $|c_0\rangle$ from $|\Psi\rangle$ is exact, whereas computing $\hat H|c_0\rangle$ (`apply`) and forming $|\psi_b\rangle$ (`+` with `alg="densitymatrix"`) each truncate with `(maxdim, cutoff)`. With `endpoint = :modal`, `_modal_endpoint` contracts the zero-charge stage site directly and performs a single `truncate!(ψb; maxdim, cutoff)`.
-3. **What the paper leaves unspecified `[PAPER]`.**  The single paragraph in arXiv:2606.02930 does not state: (i) the stage order $p$ or panel count $P$ used for the spectral curve of Fig. 1, (ii) compression details for the stage solve and endpoint sum, or (iii) whether the dynamic energy shift $s = \langle\hat H\rangle$ and state normalisation are updated per panel (`spectral_step` accepts `shift` and `normalize_state` per panel, and the benchmarks pass the fixed ground-state shift `shift = E0`).
+3. **Stiffness detection and `spectral_width` for pre-shifted `H_s` `[IMPL]`.**  By default, `_resolve_init_mode` ([`src/spectral.jl:344-361`](../src/spectral.jl#L344-L361)) and `_use_modal_endpoint` ([`src/spectral.jl:369-377`](../src/spectral.jl#L369-L377)) measure stiffness via `stiff_scale = isnothing(spectral_width) ? abs(shift) : Float64(spectral_width)`.  When passing a pre-shifted MPO $\hat H_s = \hat H - E_0\hat I$ with `shift = 0.0`, pass `spectral_width = Λ` so `:auto` initial-guess protection and `:auto` modal fallback stay active (`spectral_step` also validates `h > 0`, `p >= 1`, and rejects `p == 1` with `endpoint = :modal`).
+4. **Logging & `info` fields `[IMPL]`.**  `outputlevel` is forwarded both to `spectral_step`'s summary `@printf` and into `ITensorMPS.linsolve` inside `_solve_stage_system`, and `info` returns `(; p, nsweeps, nsweeps_1site, maxlinkdim, state_maxlinkdim)`.
+5. **What the paper leaves unspecified `[PAPER]`.**  The single paragraph in arXiv:2606.02930 does not state: (i) the stage order $p$ or panel count $P$ used for the spectral curve of Fig. 1, (ii) compression details for the stage solve and endpoint sum, or (iii) whether the dynamic energy shift $s = \langle\hat H\rangle$ and state normalisation are updated per panel (`spectral_step` accepts `shift` and `normalize_state` per panel, and the benchmarks pass the fixed ground-state shift `shift = E0` or pre-shifted `H_s`).
+6. **Future algorithmic extension beyond Zima et al.: Radau IIA collocation.**  While `endpoint = :modal` rescues Gauss–Legendre collocation under `maxdim`/`cutoff` truncation by adding $O(1/z)$ L-damping at the cost of order reduction ($2p \to p - 1$), textbook stiff ODE theory (Hairer & Wanner, *Solving ODEs II*, Ch. IV.5) achieves **both** high order ($2p - 1$) and **stiffly accurate L-stability** ($R_p(\infty) = 0$) without `H|c_0⟩` quadrature or order collapse by replacing the Gauss–Legendre nodes/$\tilde S$ with **$p$-stage Radau IIA collocation** ($c_p = 1$, right endpoint coincides with the final stage).
 
 ---
 

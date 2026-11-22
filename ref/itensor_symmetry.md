@@ -12,7 +12,7 @@ Versions investigated (installed in this project):
 |---|---|---|
 | ITensors.jl | 0.9.32 | `~/.julia/packages/ITensors/rRwEF/` |
 | ITensorMPS.jl | 0.4.2 | `~/.julia/packages/ITensorMPS/Ebt09/` |
-| NDTensors.jl | 0.4.32 | `~/.julia/packages/ITensors/rRwEF/NDTensors/` |
+| NDTensors.jl | 0.4.32 | `~/.julia/packages/NDTensors/9ENPn/` (standalone resolved by `Manifest.toml`; identical copy also exists at `ITensors/rRwEF/NDTensors/`) |
 
 ---
 
@@ -134,11 +134,14 @@ Source: `ITensors/src/qn/flux.jl` (`flux`, `checkflux`),
 
 ### 1.4 Block-sparse storage
 
-`ITensor(QN(), inds...)` constructs a block-sparse tensor containing only the
-blocks with total flux zero (with respect to the given arrows).  All other
-blocks are structurally absent, not just numerically zero.  The set of
-non-zero blocks is `nzblocks(T)`; `blockview(T, b)` gives a dense view of one
-block.
+`ITensor(QN(), inds...)` constructs a block-sparse tensor pre-allocated with
+all blocks whose total flux is zero (with respect to the given arrows) and
+errors if no such blocks exist (`ITensors/src/qn/qnitensor.jl:158-166`).  By
+contrast, `ITensor(inds::QNIndices)` without a flux argument returns an
+`emptyITensor` (`flux(T) === nothing`), whose flux is dynamically fixed by the
+first `setindex!` write.  All forbidden blocks are structurally absent, not
+just numerically zero.  The set of non-zero blocks is `nzblocks(T)`;
+`blockview(T, b)` gives a dense view of one block.
 
 This is the core of the protection: a symmetry-forbidden amplitude cannot be
 stored, and operations never iterate over forbidden blocks.
@@ -183,7 +186,9 @@ Source: `ITensors/src/indexset.jl`, `compute_contraction_labels`.
 
 ### 2.2 Addition: same arrows
 
-`A + B`, `A - B`, `α*A` require matching index arrows:
+Binary `A + B`, `A - B`, and in-place `map!` / `axpy!` require matching index
+arrows (unary `α * A` has only one tensor, though the shared error string in
+`_map!!` mentions scaling):
 
 ```
 Index arrows must be the same to add, subtract, map, or scale QN ITensors
@@ -204,11 +209,13 @@ function directsum(i::QNIndex, j::QNIndex; tags = "sum")
 end
 ```
 
-This is the reason ITensorMPS's `+(ψ₁, ψ₂; alg="directsum")` fails for
-QN-conserving MPSs: the link spaces of the two MPSs are not guaranteed to
-have matching directions.  The density-matrix addition (`alg="densitymatrix"`)
-does not use `directsum` and works for QN; this is the fallback used in
-`trapezoid_rhs`.
+`ITensorMPS`'s `+(ψ₁, ψ₂; alg="directsum")` (`ITensorMPS/src/abstractmps.jl:1463-1495`)
+works on QN MPSs **only if** both MPSs happen to have identical bond arrow
+directions at every bond `j`; it fails whenever one input carries opposite link
+arrows (for example, `Hψ = apply(H, ψ; alg="densitymatrix")` vs. `ψ` in
+`trapezoid_rhs`).  The density-matrix addition (`alg="densitymatrix"`) does not
+call `directsum` and works regardless of link-arrow orientation; this is why
+`trapezoid_rhs` defaults to `"densitymatrix"` for QN MPSs.
 
 Source: `ITensors/src/qn/qnindex.jl`; `ITensorMPS/src/abstractmps.jl`
 (`+` with `Algorithm"directsum"`).
@@ -291,7 +298,11 @@ $\{s_{b,k}^2\}$ spectrum.
 `factorize(A, Linds...; cutoff, maxdim, ortho, ...)` chooses:
 
 - `"qr"` when no truncation is requested and `ortho != "none"`;
-  block-sparse QR is implemented block by block;
+  block-sparse QR is implemented block by block in `NDTensors.qx`
+  (`NDTensors/src/blocksparse/linearalgebra.jl:358`) — note that `factorize`'s
+  own docstring (`matrix_decomposition.jl:740-742`) is stale and still says
+  block-sparse falls back to `"svd"`, whereas the implementation dispatches
+  `"qr"`;
 - `"svd"` when `cutoff ≤ 1e-12`;
 - `"eigen"` when `cutoff > 1e-12`.
 
@@ -390,9 +401,14 @@ $$
 $$
 
 where $a_{j-1}$ is the left link index **as it appears in $T_j$** (the
-dagged copy of the bond index) and $a_j$ is its right link index.  For the
-MPS states produced by ITensor, every tensor has `flux(T_j) = QN()`; the
-link QN sectors are chosen so this is possible.
+dagged copy of the bond index) and $a_j$ is its right link index.  In an
+`MPS(sites, states)` (`ITensorMPS/src/mps.jl:347-370`), sites `1..N-1` each
+have `flux(T_j) = QN()`, while **site `N`** carries the total state flux
+$Q_{\mathrm{tot}} = \sum_{j=1}^N \mathrm{dir}(s_j)\,q_j$ (and after
+`orthogonalize!(M, c)`, the orthogonality center `M[c]` carries
+$Q_{\mathrm{tot}}$ while all other tensors have `flux = QN()`).  Every site
+tensor has `flux(T_j) = QN()` only when $Q_{\mathrm{tot}} = \mathrm{QN}()$
+(such as the even-$N$ Néel state in §7.1).
 
 ### 4.3 Product states: link QN from the state
 
@@ -600,7 +616,7 @@ To direct sum two indices, they must have the same direction.
 ### 8.2 Spectral step (`src/spectral.jl`): zero-charge stage index and `combined_mpo`
 
 `spectral_step` supports both dense and QN-conserving (`hasqns(H) == hasqns(ψ)`)
-chains via a zero-charge stage site ([`src/spectral.jl:182-297, 357`](../src/spectral.jl#L182-L297)):
+chains via a zero-charge stage site ([`src/spectral.jl:182-302, 499-639`](../src/spectral.jl#L182-L302)):
 
 - **Zero-charge stage index and links**: Because Legendre time-mode index
   $\mu \in \{0,\dots,p-1\}$ carries no physical symmetry charge, `spectral_step`

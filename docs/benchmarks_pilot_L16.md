@@ -45,10 +45,8 @@ The authoritative MPO construction is `heisenberg_mpo` in
 | MPO (`heisenberg_mpo`) | [`test/mps_bench/heisenberg_common.jl:12-21`](../test/mps_bench/heisenberg_common.jl#L12-L21) | `compare_heisenberg.jl` and all `test/mps_bench/*.jl` scripts |
 | dense $2^L \times 2^L$ (`dense_heisenberg`) | [`test/mps_bench/heisenberg_common.jl:48-62`](../test/mps_bench/heisenberg_common.jl#L48-L62) | small-chain ($L \le 12$) ED cross-checks in `test/mps_bench/*.jl` only |
 
-Site indices are **dense**, `siteinds("S=1/2", N)` with $N = L = 16$
-([`test/fig/compare_heisenberg.jl:182`](../test/fig/compare_heisenberg.jl#L182)):
-no quantum-number conservation is used in this driver because the spectral
-module requires a dense stage index (`src/spectral.jl:330-333`).  Initial state:
+Site indices in this archived Phase 1 pilot were **dense**, `siteinds("S=1/2", N)` with $N = L = 16$:
+quantum-number conservation was disabled in the original 2026-11-11 pilot script because the earlier dense-only spectral prototype required a dense stage index (as of 2026-11-16, [`src/spectral.jl`](../src/spectral.jl) supports QN-conserving site indices via a zero-charge `Stage` index and `compare_heisenberg.jl` defaults to `ITE_CONSERVE_QNS=1`).  Initial state:
 the Néel product state $|\psi_0\rangle = |\uparrow\downarrow\uparrow\downarrow\dots\rangle$
 (`neel_mps`, [`heisenberg_common.jl:23`](../test/mps_bench/heisenberg_common.jl#L23)).
 
@@ -80,7 +78,7 @@ $|\psi_{\mathrm{ref}}(\tau)\rangle$ evolved on the same `sites` indices
 | Quantity | Function / Location | Setting |
 |---|---|---|
 | Checkpoint grid | `build_reference_checkpoints` ([`:111-145`](../test/fig/compare_heisenberg.jl#L111-L145)) | Union of the $n_{\mathrm{ref}} = 16$ logarithmic sub-grid (128 points across $P=8$ panels, containing all $n \in \{1,2,4,8,16\}$ evaluation times) and log-spaced multiples of $\Delta\tau_{\mathrm{tdvp}} = 0.1$ |
-| Reference propagator | `advance_ref_interval` ([`:59-99`](../test/fig/compare_heisenberg.jl#L59-L99)) | `ref_mode = :hybrid` (`maxdim_ref = 400`, `cutoff_ref = 1e-12`): 2-site `ITensorMPS.tdvp` with substep $\le 0.025$ for intervals $d\tau \le 0.05$, and $p=4$ Legendre-preconditioned `spectral_step` (`nsweeps = 6, krylovdim = 25`) for $d\tau > 0.05$ |
+| Reference propagator | `advance_ref_interval` ([`:59-104`](../test/fig/compare_heisenberg.jl#L59-L104)) | Archived 2026-11-11 pilot ran `ref_mode = :hybrid` (`maxdim_ref = 400`, `cutoff_ref = 1e-12`, $p=4$ `spectral_step`, `nsweeps = 6, krylovdim = 25` for $d\tau > 0.05$); current `compare_heisenberg.jl` defaults ([`:86-99`](../test/fig/compare_heisenberg.jl#L86-L99), [`:168-169`](../test/fig/compare_heisenberg.jl#L168-L169)) use `p = 6`, `nsweeps = 4`, `krylovdim = 20`, `gmres_tol = 1e-9`, `init_guess = :auto`, `endpoint = :auto`, `maxdim_ref = 260`, `cutoff_ref = 1e-11` |
 | Overlap error metric | `overlap_error(ψ, ψ_ref; metric=:paper)` ([`heisenberg_common.jl:106-118`](../test/mps_bench/heisenberg_common.jl#L106-L118)) | $\sqrt{1 - |\langle\psi|\psi_{\mathrm{ref}}\rangle| / (\|\psi\|\,\|\psi_{\mathrm{ref}}\|)}$ evaluated in $\mathcal{O}(L\chi^3 d)$ via `inner(ψ, ψ_ref)` (matching the Fig. 1 caption of Zima et al.) |
 | Energy diagnostic | `mps_energy(ψ, H)` ([`heisenberg_common.jl:83`](../test/mps_bench/heisenberg_common.jl#L83)) | $\operatorname{Re}\langle\psi|\hat H|\psi\rangle / \langle\psi|\psi\rangle$ |
 

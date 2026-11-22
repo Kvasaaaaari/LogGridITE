@@ -22,8 +22,10 @@ still need to be confirmed by running code.
 ## 1. Why port
 
 - ITensors only has **Abelian** symmetries (`QN`: U(1) and Z_n,
-  see [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md) §0). For the
-  spin-1/2 Heisenberg chain this means conserving S^z only.
+  see [`ref/itensor_symmetry.md`](../ref/itensor_symmetry.md) §0). For a
+  source-level comparison of ITensors and Telum symmetry protection internals,
+  see [`ref/telum_symmetry_comparison.md`](../ref/telum_symmetry_comparison.md).
+  For the spin-1/2 Heisenberg chain this means conserving S^z only.
 - Telum is a **non-Abelian** symmetric tensor library. Its tensor type
   `TLArray` stores each symmetry sector as Clebsch–Gordan metadata (`CGR`)
   plus a reduced matrix tensor (`RMT`) **[src: `TELUM_QUICK_REFERENCE.md`]**.
@@ -55,9 +57,9 @@ boundaries, `H = Σ_j S_j · S_{j+1}`, built with `OpSum`
 The equations, for reference:
 
 - Trapezoid: $(I + \tfrac{\Delta\tau}{2}(H - sI))\,|\psi_k\rangle = (I - \tfrac{\Delta\tau}{2}(H - sI))\,|\psi_{k-1}\rangle$,
-  solved as $(a_0 I + a_1 H)|x\rangle = |b\rangle$ with $a_0 = 1 - \tfrac{\Delta\tau}{2}s$, $a_1 = \tfrac{\Delta\tau}{2}$, initial guess $|x\rangle = |b\rangle$.
+  solved as $(a_0 I + a_1 H)|x\rangle = |b\rangle$ with $a_0 = 1 - \tfrac{\Delta\tau}{2}s$, $a_1 = \tfrac{\Delta\tau}{2}$, and stiffness-guarded initial guess `init_guess = :auto` (`|b⟩` in the non-stiff regime, falling back to `|ψ⟩` on stiff steps; production QN runs also pre-shift the MPO via $\hat H_s$).
 - Spectral: $((I_p - \tfrac{h}{2}s\,S_{\rm leg}) \otimes I + \tfrac{h}{2} S_{\rm leg} \otimes H)\,c = e_1 \otimes |\psi_a\rangle$,
-  endpoint $|\psi_b\rangle = |\psi_a\rangle + h s |c_0\rangle - h H |c_0\rangle$.
+  with stiffness-guarded `init_guess = :auto` and endpoint update `endpoint = :quadrature` ($|\psi_b\rangle = |\psi_a\rangle + h s |c_0\rangle - h H |c_0\rangle$) or `:modal` ($|\psi_b\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$, avoiding $\mathcal{O}(h\Lambda)$ truncation-error amplification under `maxdim` saturation; `Telum` port must carry over `:auto` init and `:modal` endpoint, or replace Gauss–Legendre with an L-stable Radau IIA stage scheme).
 - Heun: $|\tilde\psi\rangle = (I - hA)|\psi\rangle$, $|\psi_{\rm new}\rangle = |\psi\rangle - \tfrac{h}{2}A(|\psi\rangle + |\tilde\psi\rangle)$, $A = H - sI$.
 
 Full derivations: [`docs/trapezoid.md`](trapezoid.md),
@@ -86,7 +88,7 @@ Tensors and indices (`TLArray`, `TLIndex`, `Itag`), local spaces
 | Needed by this repo | In Telum? | Consequence |
 |---|---|---|
 | `MPS` / `MPO` types, `siteinds`, `MPS(sites, states)`, `random_mps` | no: chains are plain `Vector{TLArray}` (see `test/support/dmrg.jl`) | write a thin helper layer |
-| `OpSum` / AutoMPO | no: MPOs are assembled from local operators with `oplus` | hand-build the Heisenberg MPO |
+| `OpSum` / AutoMPO | no: MPOs are assembled from local operators with `oplus` | hand-build site-wise MPO factory (Tier A); see [`ref/opsum_mpo_design.md`](../ref/opsum_mpo_design.md) |
 | `apply(H, ψ)` (MPO × MPS with compression) | no | implement (§5.2) |
 | compressed MPS sum (`+` with `alg`) | no MPS-level sum; tensor-level `oplus` exists | implement via `oplus` on bond legs + sweep compression |
 | `linsolve` | no | port the solver (§5.1) |

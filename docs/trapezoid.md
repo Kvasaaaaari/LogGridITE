@@ -98,9 +98,14 @@ $$
 For the antiferromagnetic Heisenberg model $\hat H$ is negative definite and
 $E_0$ is its most negative eigenvalue, so the pole enters the spectrum as soon
 as $\Delta\tau>2/|E_0|$.  The first panel of the benchmark grid
-($\tau_{\max}=10$, $P=4$) already has $\Delta\tau=1.25>2/4.258=0.47$; an
-unshifted run is therefore expected to diverge `[RECON]`.  No unshifted
-control run is stored `[F8]`, so this is an analysis, not a measurement.
+($\tau_{\max}=10$, $P=4$) already has $\Delta\tau=1.25>2/4.258=0.47$; a
+completely unshifted (`shift = 0` on bare $\hat H$) run is therefore expected
+to diverge `[RECON]`.  No completely unshifted (`shift = 0`) control run is
+stored `[F8]`, so the pole divergence remains an analysis rather than a
+measurement; for the separate comparison between an **unshifted MPO** $\hat H$
+with scalar `shift = E0` (including the `add_cutoff`-compensated control
+`compare_trapezoid_unsh-fix_n16.csv`, Job `18090801`) and the distributed
+shifted MPO $\hat H_s$, see [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5.
 
 With the shift, $\lambda=E-E_0\in[0,\Lambda]$ and the pole is never reached:
 
@@ -110,10 +115,14 @@ a_0\hat I+a_1\hat H=\hat I+\tfrac{\Delta\tau}{2}(\hat H-E_0\hat I)
 \text{eigenvalues}=1+\tfrac{\Delta\tau}{2}\lambda\ \ge 1
 $$
 
-`[IMPL]` — [`src/trapezoid.jl:188-189`](../src/trapezoid.jl#L188-L189) passes
+`[IMPL]` — [`src/trapezoid.jl:241-244`](../src/trapezoid.jl#L241-L244) passes
 `a0 = 1 - c*shift` and `a1 = c` with `c = Δτ/2`, so the shifted form is what
 the solver sees, and `shift = E0` is a calling convention, not something the
-code infers.
+code infers.  Alternatively, constructing an explicitly shifted MPO
+$\hat H_s = \hat H - (E_0/L)\sum_{j=1}^L \hat I_j$ (`heisenberg_mpo(sites; shift = E0)`)
+and passing `shift = 0.0` keeps $D_H = 5$ and avoids $\mathcal{O}(c|E_0|)$
+cancellation inside `trapezoid_rhs` (mandatory for unbiased QN `densitymatrix`
+addition on $L = 100$).
 
 ### 1.4 Notation
 
@@ -247,7 +256,7 @@ $$
 
 i.e. the library contract $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$
 `[PAPER, App. B]`, `[IMPL]`
-[`src/trapezoid.jl:188-200`](../src/trapezoid.jl#L188-L200).
+[`src/trapezoid.jl:241-253`](../src/trapezoid.jl#L241-L253).
 
 Three structural facts matter downstream:
 
@@ -258,9 +267,13 @@ Three structural facts matter downstream:
 2. **$|b\rangle$ is one forward-Euler step of size $\Delta\tau/2$.**  Indeed
    $(1+cs)|\psi\rangle-c\hat H|\psi\rangle
    =(\hat I-\frac{\Delta\tau}{2}\hat H_s)|\psi\rangle$.  The paper uses
-   exactly this vector as the initial guess of the iterative solve
-   `[PAPER, App. B]`, and the code passes `copy(b)` as the starting iterate
-   `[IMPL]` [`src/trapezoid.jl:189`](../src/trapezoid.jl#L189).
+   this vector as the initial guess of the iterative solve `[PAPER, App. B]`;
+   in the code, `init_guess = :auto` (default) uses `copy(ψ)` on stiff steps
+   (`c * spectral_width > 1.0` when `spectral_width` is provided, else
+   `c * abs(shift) > 1.0` for `shift != 0`, or `c * Hψ_norm / nψ > 0.5` for
+   `shift == 0`) and uses `copy(b)` otherwise (see §5) `[IMPL]`
+   [`src/trapezoid.jl:203-204`](../src/trapezoid.jl#L203-L204),
+   [`src/trapezoid.jl:217-233`](../src/trapezoid.jl#L217-L233).
 3. **The operator is Hermitian but the solve is not a Krylov solve of the full
    vector.**  $\hat H$ is Hermitian, hence so is $a_0\hat I+a_1\hat H$ for real
    $a_0,a_1$; the MPS solve nevertheless works in a sequence of local bases
@@ -311,7 +324,7 @@ statements are irrelevant here `[RECON]`.
 |---|---|---|---|
 | forward Euler | $1-z$ | $z\le2$, i.e. $\Delta\tau\le2/\Lambda$ | fails once $\Delta\tau\Lambda>2$, from the first or second panel `[PAPER, App. A]` |
 | Heun (predictor–corrector) | $1-z+\frac{z^2}{2}$ | $0\le z\le2$, i.e. $\Delta\tau\le2/\Lambda$ | fails; see [`heun.md`](heun.md) |
-| trapezoid, no shift | Eq. (8) with $z=\Delta\tau E$ | pole at $E=-2/\Delta\tau$; diverges if $\lvert E_0\rvert\ge2/\Delta\tau$ | expected to fail; not measured `[F8]` |
+| trapezoid, no shift | Eq. (8) with $z=\Delta\tau E$ | pole at $E=-2/\Delta\tau$; diverges if $\lvert E_0\rvert\ge2/\Delta\tau$ | expected to fail; bare `shift=0` pole run not measured `[F8]` (unshifted-MPO + scalar `shift=E0` control `unsh-fix n=16` in [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5) |
 | trapezoid, shifted | Eq. (8), $z=\Delta\tau(E-E_0)\ge0$ | none | stable for any $\Delta\tau$ |
 
 The first two rows are the reason the paper needs an implicit method at all;
@@ -369,17 +382,26 @@ truncation rather than by the discretisation (see §7).
 ## 5. Algorithm
 
 One call of `trapezoid_step` performs three operations `[PAPER, App. B]`,
-`[IMPL]` [`src/trapezoid.jl:11-37`](../src/trapezoid.jl#L11-L37).
+`[IMPL]` [`src/trapezoid.jl:11-39`](../src/trapezoid.jl#L11-L39).
 
-1. **A1 — build the right-hand side.**
+1. **A1 — build the right-hand side (`_trapezoid_rhs_with_norm`).**
    $|b\rangle=(\hat I-\frac{\Delta\tau}{2}\hat H_s)|\psi\rangle$, by one
-   MPO–MPS product and one compressed MPS sum (§6.2).  Accuracy lost here:
-   $\epsilon_{\mathrm{disc}}$ on both operations.
+   MPO–MPS product and one compressed MPS sum (§6.2).  Pre-shifting the MPO
+   via $\hat H_s = \hat H - (E_0/L)\sum_{j=1}^L \hat I_j$ (`shift = 0.0`) avoids
+   $\mathcal{O}(c|E_0|)$ cancellation in both `apply` and QN `"densitymatrix"`
+   addition; when `shift != 0` on `"densitymatrix"`, `add_cutoff` is tightened
+   to $\max\!\big(10^{-15},\,\text{cutoff} / \max(1, \text{trace\_scale})\big)$
+   with $\text{trace\_scale} = (1+c\cdot\text{shift})^2\|\psi\|^2 + c^2\|\hat H\psi\|^2$
+   [`src/trapezoid.jl:120-128`](../src/trapezoid.jl#L120-L128) (note that the
+   `1e-15` hard floor caps further scaling once $c|E_0| \gg 10^{2.5}$ at
+   `cutoff = 1e-10`).
 2. **A2 — solve** $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$ with the
-   two-site DMRG-style solver, starting from $|b\rangle$.  Accuracy lost here:
-   $\epsilon_{\mathrm{disc}}$ at every bond, plus the GMRES tolerance and the
-   fact that a single sweep does not converge the global problem to machine
-   precision.
+   two-site DMRG-style solver (`ITensorMPS.linsolve`).  With `init_guess = :auto`,
+   the solver uses `copy(ψ)` on stiff steps (`c * spectral_width > 1.0` when
+   `spectral_width` is passed—keeping pre-shifted `H_s` stiff at late times—or
+   `c * abs(shift) > 1.0` when `shift != 0`, or `c * ||H_s ψ|| / ||ψ|| > 0.5`
+   otherwise) and `copy(b)` in the non-stiff regime
+   [`src/trapezoid.jl:217-233`](../src/trapezoid.jl#L217-L233).
 3. **A3 — post-process.**  Optionally normalise and, for the
    Anderson/METTS protocol, shift by the energy of the new state for the next
    step `[PAPER, App. D]`.
@@ -408,28 +430,26 @@ TDVP evolution `[PAPER, introduction]`.
 
 | item | location | role |
 |---|---|---|
-| module and A1/A2/A3 summary | [`src/trapezoid.jl:1-40`](../src/trapezoid.jl#L1-L40) | the three operations, and the "no solver is reimplemented" statement |
-| `trapezoid_rhs` signature | [`src/trapezoid.jl:92-99`](../src/trapezoid.jl#L92-L99) | `(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)` |
-| $c=\Delta\tau/2$ | [`src/trapezoid.jl:100`](../src/trapezoid.jl#L100) | $c$ of (7) |
-| MPO–MPS product | [`src/trapezoid.jl:101`](../src/trapezoid.jl#L101) | `apply(H, ψ; alg, maxdim, cutoff)` |
-| $(1+cs)\lvert\psi\rangle$ | [`src/trapezoid.jl:102`](../src/trapezoid.jl#L102) | the first term of (7) |
-| `add_alg` default | [`src/trapezoid.jl:108-110`](../src/trapezoid.jl#L108-L110) | `directsum` dense, `densitymatrix` for QN |
-| direct sum + truncation | [`src/trapezoid.jl:112-115`](../src/trapezoid.jl#L112-L115) | the direct sum of §6.2 |
-| density-matrix addition | [`src/trapezoid.jl:116-117`](../src/trapezoid.jl#L116-L117) | the QN path |
-| `trapezoid_step` signature | [`src/trapezoid.jl:160-173`](../src/trapezoid.jl#L160-L173) | defaults `nsweeps=1`, `krylovdim=10` `[PAPER, App. B]` |
-| `b = trapezoid_rhs(...)` | [`src/trapezoid.jl:180`](../src/trapezoid.jl#L180) | A1 |
-| `linsolve` call | [`src/trapezoid.jl:188-200`](../src/trapezoid.jl#L188-L200) | A2, with `1 - c*shift`, `c` |
-| optional `normalize!` | [`src/trapezoid.jl:202-204`](../src/trapezoid.jl#L202-L204) | A3 |
-| return value | [`src/trapezoid.jl:206`](../src/trapezoid.jl#L206) | `(; state, rhs, info=(; nsweeps, maxlinkdim))` |
+| module and A1/A2/A3 summary | [`src/trapezoid.jl:1-41`](../src/trapezoid.jl#L1-L41) | the three operations, and the "no solver is reimplemented" statement |
+| `_trapezoid_rhs_with_norm` & `trapezoid_rhs` | [`src/trapezoid.jl:94-146`](../src/trapezoid.jl#L94-L146) | `(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)`; guards `Δτ > 0`; returns `(; rhs, Hψ_norm)` internally or `rhs::MPS` |
+| $c=\Delta\tau/2$ & MPO–MPS product | [`src/trapezoid.jl:102-106`](../src/trapezoid.jl#L102-L106) | `Δτ > 0` check, `apply(H, ψ; alg, maxdim, cutoff)` and `(1 + c*shift)*ψ` |
+| `add_alg` default | [`src/trapezoid.jl:112-114`](../src/trapezoid.jl#L112-L114) | `directsum` dense, `densitymatrix` for QN |
+| direct sum + truncation | [`src/trapezoid.jl:116-119`](../src/trapezoid.jl#L116-L119) | the direct sum of §6.2 |
+| density-matrix addition & `add_cutoff` guard | [`src/trapezoid.jl:120-128`](../src/trapezoid.jl#L120-L128) | the QN path; tightens `add_cutoff` by trace scale when `shift != 0` |
+| `trapezoid_step` signature | [`src/trapezoid.jl:192-208`](../src/trapezoid.jl#L192-L208) | includes `init_guess = :auto`, `spectral_width = nothing`, `Δτ > 0` guard |
+| `b, Hψ_norm = _trapezoid_rhs_with_norm(...)` | [`src/trapezoid.jl:215`](../src/trapezoid.jl#L215) | A1 |
+| `init_guess` stiffness guard | [`src/trapezoid.jl:217-233`](../src/trapezoid.jl#L217-L233) | `:auto` switches from `copy(b)` to `copy(ψ)` on `c*spectral_width > 1`, `c*\|shift\| > 1`, or `c*\|\|Hψ\|\|/\|\|ψ\|\| > 0.5` |
+| `linsolve` call | [`src/trapezoid.jl:241-253`](../src/trapezoid.jl#L241-L253) | A2, with `1 - c*shift`, `c` |
+| optional `normalize!` & return | [`src/trapezoid.jl:255-259`](../src/trapezoid.jl#L255-L259) | A3; `(; state, rhs, info=(; nsweeps, maxlinkdim))` |
 
 ### 6.2 Which library call does what
 
 | operation | call | note |
 |---|---|---|
-| $|b\rangle=(1+cs)|\psi\rangle-c\hat H|\psi\rangle$ | `apply(H, ψ; alg="densitymatrix", maxdim, cutoff)` then `+` | order matters: the product is compressed before the sum |
-| sum of two MPSs | `+` with `alg="directsum"` then `truncate` | dense path `[IMPL, :114-115]`; the bond space is the direct sum, then compressed |
-| sum, QN-safe | `+` with `alg="densitymatrix"` | QN path `[IMPL, :117]`; `directsum` is unavailable for QN link indices |
-| $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$ | `ITensorMPS.linsolve(H, b, copy(b), a0, a1; ...)` | Appendix A |
+| $|b\rangle=(1+cs)|\psi\rangle-c\hat H|\psi\rangle$ | `apply(H, ψ; alg="densitymatrix", maxdim, cutoff)` then `+` | order matters: pre-shifted `H_s` (`shift = 0`) avoids `c*\|E0\|` cancellation |
+| sum of two MPSs | `+` with `alg="directsum"` then `truncate` | dense path `[IMPL, :116-119]`; the bond space is the direct sum, then compressed |
+| sum, QN-safe | `+` with `alg="densitymatrix"` | QN path `[IMPL, :120-128]`; scales `add_cutoff` when `shift != 0` (`directsum` unavailable for QN links) |
+| $(a_0\hat I+a_1\hat H)|x\rangle=|b\rangle$ | `ITensorMPS.linsolve(H, b, x0, a0, a1; ...)` | Appendix A; `x0` chosen by `init_guess` |
 | normalisation | `normalize!(x)` | A3 |
 | diagnostics | `maxlinkdim(x)` | returned in `info` |
 
@@ -465,7 +485,7 @@ Both work `[IMPL]`.  The only difference is the addition in A1: for
 QN-conserving MPSs the link indices of $|\psi\rangle$ and $\hat H|\psi\rangle$
 need not have matching directions, so `directsum` is unavailable and the
 density-matrix addition is used instead
-[`src/trapezoid.jl:104-117`](../src/trapezoid.jl#L104-L117).  The solve itself
+[`src/trapezoid.jl:112-128`](../src/trapezoid.jl#L112-L128).  The solve itself
 is QN-compatible because `linsolve` builds its local right-hand side with
 `dag(prime(b[k], "Link"))`, which flips index arrows; using `conj` instead
 would be correct only for dense indices.  The machinery is documented in
@@ -481,13 +501,13 @@ run, `NOT MEASURED` means no run exists.
 
 | claim | how it was checked | status |
 |---|---|---|
-| the code solves (3) / Eq. (4) of the paper | `trapezoid_rhs` builds `b=(1+c s)ψ-cHψ`; `linsolve(H,b,copy(b),1-c s,c)` | MATCH |
-| the $n$-steps-per-panel grid of the paper is what the benchmarks use | `panel_grid`, [`heisenberg_common.jl:87-94`](../test/mps_bench/heisenberg_common.jl#L87-L94) | MATCH |
+| the code solves (3) / Eq. (4) of the paper | `_trapezoid_rhs_with_norm` builds `b=(1+c s)ψ-cHψ`; `linsolve(H,b,x0,1-c s,c)` | MATCH |
+| the $n$-steps-per-panel grid of the paper is what the benchmarks use | `panel_grid`, [`heisenberg_common.jl:95-102`](../test/mps_bench/heisenberg_common.jl#L95-L102) | MATCH |
 | one step agrees with the dense solution of the same linear system | Test A | recorded; table is print-only `[F5]` |
-| QN and dense indices agree | Test A2 | **UNVERIFIED** — no stored output `[F5]` |
-| the evolved state converges as $O(n^{-2})$ | Test C | recorded ratios $\approx4$ for $n=4\to8$; print-only `[F5]` |
+| QN and dense indices agree | Test A2 (`\|ΔE\| = 8.4e-12` at $N=8$); distributed shifted MPO `H_s` at $L=100$ (`18090799–18090801`) | **RESOLVED** (`2026-11-20`; [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5) |
+| the evolved state converges as $O(n^{-2})$ | Test C (`N=8,10`); $L=100$ QN `H_s` (`9.24e-4 -> 2.22e-4 -> 8.86e-5` at $\tau=64$ for $n=4,8,16$) | MATCH (`2026-11-20` on $L=100$ with `H_s`) |
 | a second sweep changes the result only at the truncation floor | old benchmark note | **UNVERIFIED** — no stored output `[F5]` |
-| an unshifted step diverges | none | **NOT MEASURED** `[F8]` |
+| an unshifted step diverges | bare `shift=0` pole run not stored `[F8]`; unshifted-MPO (`H` + scalar `shift=E0`, `add_cutoff` compensated `compare_trapezoid_unsh-fix_n16.csv`, Job `18090801`) measured in [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5 | **NOT MEASURED** (bare `shift=0` `[F8]`); unshifted-MPO control measured (`2026-11-20`) |
 | the solve cost is approximately independent of $\Delta\tau$ | paper, App. B | not measured here |
 | the overlap-error metric saturates near $1.5\times10^{-8}$ | double-precision argument | `[RECON]` |
 
@@ -509,18 +529,30 @@ Caveats that follow from the code rather than from the paper:
 5. **The overlap error is not a distance.**  $\sqrt{1-|\langle
    a|b\rangle|^2}$ saturates at $\sim10^{-8}$ in double precision; a value at
    that level means "indistinguishable", not "wrong".
-6. **What is *not* covered here.**  The higher-order variant is
+6. **Positivity guard on `Δτ` (`[IMPL]`).**  Both `_trapezoid_rhs_with_norm`
+   ([`src/trapezoid.jl:102`](../src/trapezoid.jl#L102)) and `trapezoid_step`
+   ([`src/trapezoid.jl:208`](../src/trapezoid.jl#L208)) enforce `Δτ > 0` via
+   `ArgumentError`.
+7. **Late-time `init_guess = :auto` with pre-shifted `H_s` (`shift == 0.0`).**
+   Pass `spectral_width = Λ` when using a pre-shifted MPO $\hat H_s$ so `:auto`
+   evaluates `c * spectral_width > 1.0` continuously
+   ([`src/trapezoid.jl:222-223`](../src/trapezoid.jl#L222-L223)).  If
+   `spectral_width` is omitted and `shift == 0.0`, `:auto` falls back to
+   `c * Hψ_norm / nψ > 0.5`
+   ([`src/trapezoid.jl:226-229`](../src/trapezoid.jl#L226-L229)), which can
+   flip back to `copy(b)` near the ground state as $\|\hat H_s|\psi\rangle\|\to 0$.
+8. **What is *not* covered here.**  The higher-order variant is
    [`spectral.md`](spectral.md); the explicit comparison arm is
    [`heun.md`](heun.md); the recorded numbers are in
    [`test/mps_bench/README.md`](../test/mps_bench/README.md#implicit-trapezoid-step-trapezoid_heisenbergjl)
-   and the Fig. 1 pilot in [`benchmarks.md`](benchmarks.md).
+   and the Fig. 1 benchmarks in [`benchmarks.md`](benchmarks.md).
 
 ---
 
 ## Appendix A. What the delegated solver must do
 
 The linear algebra is not reimplemented: `trapezoid_step` calls
-`ITensorMPS.linsolve` `[IMPL, :188-200]`.  This appendix states the contract
+`ITensorMPS.linsolve` `[IMPL, :241-253]`.  This appendix states the contract
 the solver has to satisfy, in the minimum needed to read the algorithm.  The
 full formulas — mixed-canonical form, environments, projected operator,
 projected right-hand side, GMRES recurrences, SVD split — are in
@@ -578,7 +610,7 @@ last column says what to do if they are ever aligned.
 | quantity | paper | this note | code | action if renamed |
 |---|---|---|---|---|
 | Hamiltonian | $\hat H$ | $\hat H$ | `H::MPO` | — |
-| shifted operator | $\hat H-E_0\hat I$ | $\hat H_s$ | not constructed; `shift` is a scalar | — |
+| shifted operator | $\hat H-E_0\hat I$ | $\hat H_s$ | `heisenberg_mpo(sites; shift = E0)` (production `H_s`) or scalar `shift` keyword | — |
 | shift | $E_0$ | $s$ | `shift` | keep: it is a keyword, not an energy |
 | spectral width | — | $\Lambda=E_{\max}-E_0$ | — | document only |
 | step / panel width | $\Delta\tau_k$, $h$ | same | `Δτ`, `h` | — |

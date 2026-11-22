@@ -24,8 +24,9 @@
 #        (so the right-hand side is projected into the same mixed-canonical
 #        basis as the current iterate), solves each local problem with
 #        KrylovKit's GMRES, and SVD-splits/truncates the local solution with
-#        `cutoff` (discarded weight) and `maxdim`.  The initial guess is
-#        |b> itself, the forward-Euler half-step.
+#        `cutoff` (discarded weight) and `maxdim`.  The `:auto` initial
+#        guess uses `|b>` when non-stiff and switches to `|ψ>` once stiff to
+#        avoid high-energy amplification.
 #
 #   A3.  the state can be normalized after the step (`normalize_state`) and
 #        the Hamiltonian shifted by an energy (`shift`), as in the paper's
@@ -98,6 +99,7 @@ function _trapezoid_rhs_with_norm(
         alg::String = "densitymatrix",
         add_alg::Union{Nothing, String} = nothing
     )
+    Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
     c = Δτ / 2
     Hψ = apply(H, ψ; alg, maxdim, cutoff)
     Hψ_norm = norm(Hψ)
@@ -151,9 +153,10 @@ end
     trapezoid_step(H, ψ, Δτ; shift=0.0, maxdim=200, cutoff=1e-10,
                    nsweeps=1, krylovdim=10, gmres_maxiter=1, gmres_tol=1e-12,
                    alg="densitymatrix", add_alg=nothing,
-                   init_guess=:auto, normalize_state=false, outputlevel=0)
+                   init_guess=:auto, spectral_width=nothing,
+                   normalize_state=false, outputlevel=0)
 
-Advance the MPS `ψ` by one implicit trapezoid step of imaginary time `Δτ`,
+Advance the MPS `ψ` by one implicit trapezoid step of positive imaginary time `Δτ > 0`,
 
     (I + Δτ/2 (H - shift I)) |ψ_new> = (I - Δτ/2 (H - shift I)) |ψ> ,
 
@@ -164,11 +167,13 @@ Steps:
 1. [`trapezoid_rhs`](@ref) forms `|b>` with the density-matrix MPO-MPS
    algorithm and compresses the direct sum.
 2. `|x>` initial guess (`init_guess`): `:rhs` uses `|b>` (forward-Euler
-   half-step); `:state` uses `|ψ>`; `:auto` (default) uses `|b>` when
-   `(Δτ/2) * abs(shift) <= 1.0` (if `shift != 0`), or when the shifted-MPO
-   relative Euler perturbation `(Δτ/2) * ||H ψ|| / ||ψ|| <= 0.5` (if
-   `shift == 0`), and falls back to uncontaminated `|ψ>` otherwise to avoid
-   high-energy mode amplification in the initial guess.
+   half-step); `:state` uses `|ψ>`; `:auto` (default) uses `|ψ>` once
+   stiff and `|b>` otherwise.  If `spectral_width` is provided (recommended
+   when passing a pre-shifted MPO `H_s` with `shift = 0.0`), stiffness is
+   measured via `(Δτ/2) * spectral_width > 1.0` so late-time eigenstates
+   (`||H_s ψ|| -> 0`) do not revert to `|b>`.  Otherwise it falls back to
+   `(Δτ/2) * abs(shift) > 1.0` (when `shift != 0`) or
+   `(Δτ/2) * ||H ψ|| / ||ψ|| > 0.5`.
 3. The linear system `(a0 I + a1 H)|x> = |b>` with `a0 = 1 - Δτ shift/2` and
    `a1 = Δτ/2` is solved by `ITensorMPS.linsolve`, the two-site DMRG-style
    solver with projected right-hand side and KrylovKit GMRES local solves
@@ -196,9 +201,11 @@ function trapezoid_step(
         alg::String = "densitymatrix",
         add_alg::Union{Nothing, String} = nothing,
         init_guess::Symbol = :auto,
+        spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
         outputlevel::Int = 0
     )
+    Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
     c = Δτ / 2
 
     if outputlevel >= 1
@@ -212,7 +219,9 @@ function trapezoid_step(
     elseif init_guess === :rhs
         copy(b)
     elseif init_guess === :auto
-        use_state = if shift != 0.0
+        use_state = if !isnothing(spectral_width)
+            c * Float64(spectral_width) > 1.0
+        elseif shift != 0.0
             c * abs(shift) > 1.0
         else
             nψ = norm(ψ)

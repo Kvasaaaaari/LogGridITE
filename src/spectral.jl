@@ -342,12 +342,12 @@ end
 # Effective initial-guess policy (`:auto`, `:euler`, `:rhs`, `:damped`) and
 # damped Euler step width `c_eff`.
 function _resolve_init_mode(
-        init_guess::Symbol, p::Int, c::Real, shift::Real, χ_in::Int
+        init_guess::Symbol, p::Int, c::Real, stiff_scale::Real, χ_in::Int
     )
     init_guess in (:auto, :euler, :rhs, :damped) ||
         error("unknown init_guess = $init_guess (use :auto, :euler, :rhs, or :damped)")
     p == 1 && return :rhs, 0.0
-    stiff = c * abs(shift) > 1.0
+    stiff = c * stiff_scale > 1.0
     eff = if init_guess === :auto
         stiff ? (χ_in == 1 ? :damped : :rhs) : :euler
     elseif init_guess === :rhs && χ_in == 1
@@ -355,24 +355,26 @@ function _resolve_init_mode(
     else
         init_guess
     end
-    c_eff = eff === :damped ? c / (1.0 + c * abs(shift)) : Float64(c)
+    c_eff = eff === :damped ? c / (1.0 + c * stiff_scale) : Float64(c)
     return eff, c_eff
 end
 
 # Endpoint selection policy (`:quadrature`, `:modal`, `:auto`):
+# - `p < 2` never uses `:modal` (`R_1^modal(z) = (1 + z/2)^{-1}` is inconsistent).
 # - For `p >= 6`, modal evaluation already preserves low error once stiff
-#   (`c * abs(shift) > 1.0`) while eliminating `chi_stage = maxdim` saturation.
-# - For `p <= 5`, order-2p quadrature remains far more accurate on un-saturated
+#   (`c * stiff_scale > 1.0`) while eliminating `chi_stage = maxdim` saturation.
+# - For `2 <= p <= 5`, order-2p quadrature remains far more accurate on un-saturated
 #   panels (e.g. τ <= 2 at L=100), switching to `:modal` only once stage bond
-#   dimension hits `maxdim` or extreme stiff scaling `c * abs(shift) > 100.0`.
+#   dimension hits `maxdim` or extreme stiff scaling `c * stiff_scale > 100.0`.
 function _use_modal_endpoint(
-        endpoint::Symbol, p::Int, chi_stage::Int, maxdim::Int, c::Real, shift::Real
+        endpoint::Symbol, p::Int, chi_stage::Int, maxdim::Int, c::Real, stiff_scale::Real
     )
+    p < 2 && return false
     endpoint === :modal && return true
     endpoint === :quadrature && return false
-    return (p >= 6 && c * abs(shift) > 1.0) ||
+    return (p >= 6 && c * stiff_scale > 1.0) ||
            chi_stage >= maxdim ||
-           c * abs(shift) > 100.0
+           c * stiff_scale > 100.0
 end
 
 # Build initial guess for stage block (I_b - c*shift*T_blk)⊗I + c*T_blk⊗H
@@ -412,7 +414,8 @@ function _solve_stage_system(
         krylovdim::Int,
         gmres_maxiter::Int,
         gmres_tol::Real,
-        tol_sweep1::Union{Nothing, Real}
+        tol_sweep1::Union{Nothing, Real},
+        outputlevel::Int = 0
     )
     run_linsolve(cur, nsw, ns, tl) = ITensorMPS.linsolve(
         M, rhs, cur, 0.0, 1.0;
@@ -425,7 +428,8 @@ function _solve_stage_system(
             maxiter = gmres_maxiter,
             tol = tl,
             verbosity = 0,
-        )
+        ),
+        outputlevel
     )
     if isnothing(tol_sweep1) && nsweeps_1site == 0
         return run_linsolve(init, nsweeps, 2, gmres_tol)
@@ -453,10 +457,10 @@ end
                   nsweeps=4, nsweeps_1site=0, krylovdim=20, gmres_maxiter=1,
                   gmres_tol=1e-12, tol_sweep1=nothing,
                   init_guess=:auto, endpoint=:quadrature, solver=:coupled,
-                  normalize_state=false, outputlevel=0)
+                  spectral_width=nothing, normalize_state=false, outputlevel=0)
 
-Advance the MPS `ψ` over one panel `[a, a+h]` by `p`-stage Gauss-Legendre
-collocation of
+Advance the MPS `ψ` over one positive panel `[a, a+h]` (`h > 0`, `p >= 1`) by
+`p`-stage Gauss-Legendre collocation of
 
     d|ψ>/dτ = -(H - shift I)|ψ> ,
 
@@ -471,24 +475,31 @@ controls:
   (default `1e-12`), optional looser tolerance on sweep 1 (`tol_sweep1`), and
   optional trailing 1-site (`nsite = 1`) polish sweeps after the `nsweeps`
   2-site sweeps.
+- `spectral_width`: optional positive spectral-width scale `Λ` used by `:auto`
+  stiffness heuristics (`c * stiff_scale`), defaulting to `abs(shift)`.  Pass
+  `spectral_width = Λ` when using a pre-shifted MPO `H_s` (`shift = 0.0`) so
+  `:auto` initial guess and endpoint selection keep working.
 - `init_guess` (`:auto`, `:euler`, `:rhs`, `:damped`): `:auto` uses first-order
-  Legendre-Euler when `(h/2)*|shift| <= 1`, switches to `:rhs` (`e_1 ⊗ |ψ_a>`)
+  Legendre-Euler when `(h/2)*stiff_scale <= 1`, switches to `:rhs` (`e_1 ⊗ |ψ_a>`)
   on evolved stiff states (`maxlinkdim(ψ) > 1`), and uses `:damped`
-  (`c_eff = c / (1 + c*|shift|)`) on stiff rank-1 states (`maxlinkdim(ψ) == 1`).
+  (`c_eff = c / (1 + c*stiff_scale)`) on stiff rank-1 states (`maxlinkdim(ψ) == 1`).
 - `endpoint` (`:quadrature`, `:modal`, `:auto`): `:quadrature` evaluates
   `|ψ_a> + h*shift*|c_0> - h*H|c_0>`; `:modal` sums the solved Legendre
   coefficients at `x = +1` (`sum_m |c_m>`) without applying `H` or scaling by
-  `h`; `:auto` selects `:modal` when `(p >= 6 && (h/2)*|shift| > 1)`,
-  `chi_stage >= maxdim`, or `(h/2)*|shift| > 100`, keeping order-`2p`
+  `h` (requires `p >= 2`; reduces classical order to `p - 1` and adds L-damping);
+  `:auto` selects `:modal` (when `p >= 2`) if `(p >= 6 && (h/2)*stiff_scale > 1)`,
+  `chi_stage >= maxdim`, or `(h/2)*stiff_scale > 100`, keeping order-`2p`
   quadrature on un-truncated low-`p` panels.
 - `solver` (`:coupled`, `:schur`): `:coupled` solves the full `p × p` stage
   system in one `linsolve`; `:schur` applies the orthogonal Real Schur
   decomposition `S_leg = Z T Z'` and back-substitutes the `1×1` / `2×2` real
   diagonal blocks sequentially so each `linsolve` carries at most two modes.
 
-`p = 1` reduces to the implicit midpoint/trapezoid step.
+`p = 1` reduces to the implicit midpoint/trapezoid step (requires `:quadrature`
+or `:auto` endpoint).
 
-Returns `(; state, c0, info)` with `info = (; p, nsweeps, maxlinkdim, state_maxlinkdim)`,
+Returns `(; state, c0, info)` with
+`info = (; p, nsweeps, nsweeps_1site, maxlinkdim, state_maxlinkdim)`,
 where `maxlinkdim` is the stage-MPS bond dimension inside `linsolve` and
 `state_maxlinkdim` is the bond dimension of the endpoint physical MPS `state`.
 
@@ -511,27 +522,34 @@ function spectral_step(
         init_guess::Symbol = :auto,
         endpoint::Symbol = :quadrature,
         solver::Symbol = :coupled,
+        spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
         outputlevel::Int = 0
     )
+    h > 0 || throw(ArgumentError("h must be positive"))
+    p >= 1 || throw(ArgumentError("p must be >= 1"))
     length(H) >= 2 || error("spectral_step requires at least 2 sites")
     hasqns(H) == hasqns(ψ) ||
         error("H and ψ must both conserve QNs or both be dense")
     endpoint in (:quadrature, :modal, :auto) ||
         error("unknown endpoint = $endpoint (use :quadrature, :modal, or :auto)")
+    if endpoint === :modal && p < 2
+        throw(ArgumentError("endpoint = :modal requires p >= 2 (for p = 1 it is inconsistent, advancing by h/2)"))
+    end
     solver in (:coupled, :schur) ||
         error("unknown solver = $solver (use :coupled or :schur)")
 
     rule = spectral_rule(p)
     c = h / 2
-    eff_init, c_eff = _resolve_init_mode(init_guess, p, c, shift, maxlinkdim(ψ))
+    stiff_scale = isnothing(spectral_width) ? abs(shift) : Float64(spectral_width)
+    eff_init, c_eff = _resolve_init_mode(init_guess, p, c, stiff_scale, maxlinkdim(ψ))
     Hψ = eff_init === :rhs ? nothing : apply(H, ψ; alg = "densitymatrix", maxdim, cutoff)
     use_qns = hasqns(H)
 
     if outputlevel >= 1
         @printf(
-            "spectral panel: p=%d, h=%.6g, shift=%.6g, maxdim=%d, cutoff=%.1e, init=%s, solver=%s\n",
-            p, h, shift, maxdim, cutoff, eff_init, solver
+            "spectral panel: p=%d, h=%.6g, shift=%.6g, stiff_scale=%.6g, maxdim=%d, cutoff=%.1e, init=%s, solver=%s\n",
+            p, h, shift, stiff_scale, maxdim, cutoff, eff_init, solver
         )
     end
 
@@ -556,11 +574,11 @@ function spectral_step(
         Ψ = _solve_stage_system(
             M, rhs, init;
             nsweeps, nsweeps_1site, maxdim, cutoff,
-            krylovdim, gmres_maxiter, gmres_tol, tol_sweep1
+            krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel
         )
         chi_stage = maxlinkdim(Ψ)
         c0 = _coefficient(Ψ, t, 1)
-        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, shift)
+        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, stiff_scale)
         ψb = use_modal ? _modal_endpoint(Ψ, t; maxdim, cutoff) :
                          _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
     else
@@ -606,7 +624,7 @@ function spectral_step(
             Ψb = _solve_stage_system(
                 Mb, rhs_b, init_b;
                 nsweeps, nsweeps_1site, maxdim, cutoff,
-                krylovdim, gmres_maxiter, gmres_tol, tol_sweep1
+                krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel
             )
             chi_stage = max(chi_stage, maxlinkdim(Ψb))
             for (loc_i, glob_i) in enumerate(rng)
@@ -616,7 +634,7 @@ function spectral_step(
         end
 
         c0 = _sum_weighted_mps(y_blocks, @view(Z[1, :]); maxdim, cutoff)
-        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, shift)
+        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, stiff_scale)
         if use_modal
             w_out = Z' * ones(p)
             ψb = _sum_weighted_mps(y_blocks, w_out; maxdim, cutoff)
@@ -633,7 +651,7 @@ function spectral_step(
         @printf("  -> maxlinkdim = %d (stage = %d)\n", maxlinkdim(ψb), chi_stage)
     end
 
-    return (; state = ψb, c0, info = (; p, nsweeps, maxlinkdim = chi_stage, state_maxlinkdim = maxlinkdim(ψb)))
+    return (; state = ψb, c0, info = (; p, nsweeps, nsweeps_1site, maxlinkdim = chi_stage, state_maxlinkdim = maxlinkdim(ψb)))
 end
 
 end # module Spectral

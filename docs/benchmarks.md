@@ -43,7 +43,7 @@ flowchart TD
 
 2. **Tier 2: Paper-Scale Cluster Reproduction ($L = 100, \tau_{\max} = 1024 / 20, P = 16 / 8$)**  
    - **Canonical record**: [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md)
-   - **SLURM scripts & Runbook**: [`hpc/README.md`](../hpc/README.md), [`hpc/paper.sbatch`](../hpc/paper.sbatch)
+   - **SLURM scripts & Runbook**: [`hpc/README.md`](../hpc/README.md), [`hpc/paper.sbatch`](../hpc/paper.sbatch), [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch) (same-node `v3` fair-timing run)
    - **Data directory**: [`cluster_results/`](../cluster_results/)
    - **Purpose**: Exact quantitative reproduction of the paper's physical scale, reproducing the numerical stability boundaries (Fig. 2) and high-efficiency long-time convergence (Fig. 1).
 
@@ -75,8 +75,8 @@ Throughout all documentation, mathematical formulas, and analysis:
 | **Detailed Document** | [`docs/benchmarks_pilot_L16.md`](benchmarks_pilot_L16.md) | [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) |
 | **System Size** | $L = 16$ (`conserve_qns = false`) | $L = 100$ (`conserve_qns = true`, $S^z_{\text{tot}} = 0$) |
 | **Log-Grid Panels** | $P = 8$ ($\tau \in [0, 20]$) | Fig. 1 & Fig. 2: $P = 16$ ($\tau \in [0, 1024]$) |
-| **Platform** | Local workstation / Apple Silicon | LMU `kng` SLURM cluster (sequential QN, `BLAS = 1`) |
-| **Execution Time** | $\sim 40\text{ s}$ total | Fig. 1: `7 min` (`Trap n=4`)–`35 min` (`Trap n=16`), `9.5–10.7 min` (`Spec` base) / `3.0–5.2 min` (`Spec` refined `fast-v2` / `modal-hyb` / `modal-tol6`);<br/>Fig. 2: `~4 min` (`Heun`), `~27 min` (`TDVP` w/ threshold stop) |
+| **Platform** | Local workstation (`Julia 1.13.2`) / Apple Silicon | LMU `kng` SLURM cluster (`Julia 1.13.1`, sequential QN, `BLAS = 1`, heterogeneous nodes) |
+| **Execution Time** | $\sim 40\text{ s}$ total | Fig. 1 *(unnormalized across heterogeneous nodes; `tol=1e-6` Spec vs `1e-12` Trap)*: `414–952 s` (`Trap n=4`)–`1622–2107 s` (`Trap n=16 H_s`, `1622 s` on `262h03n4`), `181–353 s` (`Spec fast-v2` / `modal-hyb` / `modal-tol6`);<br/>Fig. 2 *(eval. vs `v1` `refs_cache_n16.jls`)*: `~4 min` (`Heun`), `~27 min` (`TDVP` w/ threshold stop) |
 | **DMRG $E_0$** | $-6.911737145556$ ($\chi_{\text{gs}} = 49$) | $-44.127739889959$ ($\chi_{\text{gs}} = 141$) |
 | **Ferromagnetic $E_{\max}$** | $+3.750000000000$ | $+24.750000000000$ |
 | **Spectral Width $\Lambda$** | $10.661737145556$ | $68.877739889959$ |
@@ -88,15 +88,15 @@ Throughout all documentation, mathematical formulas, and analysis:
 
 ## 4. Key Scientific Findings Across Scales
 
-1. **Second-Order Convergence of Implicit Trapezoid ($O(n^{-2})$ without `maxdim` Lock-In)**:
-   - At both $L = 16$ and $L = 100$ (using `conserve_qns = true`, `init_guess = :auto`, `nsweeps = 2`, `normalize_state = true`), doubling substeps per panel ($n = 4 \to 8 \to 16$) drops early/intermediate overlap error by $\approx 4\times$ before all three curves converge smoothly onto the `cutoff = 1e-10` MPS floor ($\sim 7.7 \times 10^{-5}$ at $\tau = 1024, \chi = 108$).
+1. **Second-Order Convergence of Implicit Trapezoid ($O(n^{-2})$ with `H_s`, Late-Time Compression Drift)**:
+   - At both $L = 16$ and $L = 100$ (using `conserve_qns = true`, distributed shifted MPO `H_s = heisenberg_mpo(sites; shift = E0)`, `init_guess = :auto`, `nsweeps = 2`, `normalize_state = true`; [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5), doubling substeps per panel ($n = 4 \to 8 \to 16$) yields monotonic $O(n^{-2})$ separation through the intermediate regime ($\tau = 64$: `9.24e-4` $\to$ `2.22e-4` $\to$ `8.86e-5`) against `refs_cache_v2_n4.jls` (resolving the `v1` unshifted QN `densitymatrix` cooling lag). At late times ($\tau \in [64, 1024]$), cumulative `cutoff = 1e-10` compression, non-L-stability ($g(\infty) = -1$), and the prior `shift = 0` `:auto` reversion to `copy(b)` (now fixed via `spectral_width = Λ`) caused `sh n=16` to drift monotonically upward (`8.86e-5 -> 1.73e-4`, period-2 $\chi$ oscillation `105/103..105/100`).
 2. **Preconditioned `Spectral` Collocation, Stiffness Mitigation & Bond-Dimension Dynamics**:
    - With zero-charge `Stage` QN conservation (`Index([QN() => p], "Stage")`), baseline `Spectral (p = 4, 6)` runs in `~9.5–10.7 min` at $L = 100$ and saturates `χ_stage = 200` on $\tau \in [4, 64]$ (`~2.2e-2` transient hump).
-   - Round-1/2 ablation improvements (`init_guess = :auto`, `endpoint = :modal`/`:auto`, `gmres_tol = 1e-6`, `2×2-site + 1×1-site` hybrid sweeps; [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.4) eliminate the `χ_stage = 200` saturation (`peak χ_stage = 145–161` in `modal-hyb`/`modal-tol6`), cut transient $\tau \in [4, 128]$ error to `1.1–3.4e-3` (`1.01–1.05e-4` final), and drop runtime to `181–309 s` (**`1.3–2.3×`** faster than `Trapezoid n=4`).
+   - Round-1/2 ablation improvements (`init_guess = :auto`, `endpoint = :modal`/`:auto`, `gmres_tol = 1e-6`, `2×2-site + 1×1-site` hybrid sweeps) eliminate `χ_stage = 200` saturation (`peak χ_stage = 145–161`) via $O(1/z)$ implicit L-damping at the cost of modal order reduction ($2p \to p - 1$); evaluated against `refs_cache_v2_n4.jls` (`p=6 :modal`, `cutoff_ref=1e-11`), `modal-tol6-v2` drops to **`1.84e-4`** at $\tau=32$ and **`1.02–3.66e-4`** across $\tau \in [8, 1024]$ in `352.68 s`, whereas `modal-hyb-v2` (`328.19 s`, `peak χ_stage = 145`) degrades by `5.2×–6.9×` vs `modal-tol6-v2` at $\tau = 16, 32$ (`1.11–1.27e-3`) — pending fair single-node `v3` timing & independent TDVP/tight-cutoff validation via [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch).
 3. **Explicit Heun Stability Thresholds**:
    - At $L = 100, P = 16, \tau_{\max} = 1024$ ($h_1 = 0.03125$), all four arms start inside the stable regime and cross $\Delta\tau_{\text{crit}} = 0.029037$ sequentially on Panels 3, 4, 5, and 6 ($\tau_{\text{crit}} = 0.0938, 0.1563, 0.2813, 0.5313$), matching Zima et al. Fig. 2.
-4. **Logarithmic-Grid TDVP Breakdown at $dt = 2.0$**:
-   - At $L = 100$, 2-site `ITensorMPS.tdvp` tracks the trajectory with error $\le 1.87 \times 10^{-3}$ while $dt \le 1.0$, then breaks down abruptly at $dt = 2.0$ ($\text{err} \in [0.27, 0.64]$) at geometrically spaced halting times $\tau = 4, 8, 16, 32$. (Historical dense runs & postmortem are archived in [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md).)
+4. **Logarithmic-Grid TDVP Breakdown at $dt = 2.0$ (Backward-Step Overflow)**:
+   - At $L = 100$, 2-site `ITensorMPS.tdvp` tracks the trajectory with error $\le 1.87 \times 10^{-3}$ *(measured vs `v1` `refs_cache_n16.jls`)* while $dt \le 1.0$ ($e^{+(dt/2)\Lambda} \approx 9\times 10^{14} < 1/\epsilon_{\mathrm{mach}}$), then breaks down abruptly at $dt = 2.0$ ($\text{err} \in [0.27, 0.64]$, $e^{+(dt/2)\Lambda} \approx 8\times 10^{29} \gg 1/\epsilon_{\mathrm{mach}}$ exceeding `Float64` dynamic range during the backward 1-site evolution) at geometrically spaced halting times $\tau = 4, 8, 16, 32$. (Historical dense runs & postmortem are archived in [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md).)
 
 ---
 

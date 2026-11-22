@@ -90,6 +90,12 @@
   error budgeting (`nsweeps`, `krylovdim`), multi-MPS decoupling tradeoffs, stiffness traps, and bond-dimension growth/collapse mechanisms.
 - **QN / symmetry investigation** — [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md):
   arrow and flux rules behind the QN path and the zero-charge QN spectral stage.
+- **ITensor vs. Telum symmetry comparison** — [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md):
+  verification audit of `itensor_symmetry.md` plus source-level comparison of
+  ITensors Abelian block-sparse guards vs. Telum non-Abelian SoA CGR/RMT symmetry protection.
+- **MPO construction & `OpSum` assessment** — [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md):
+  feasibility audit of porting `OpSum` to Telum.jl, `ITensorMPS.svdMPO`/`qn_svdMPO`
+  mechanics, non-Abelian IROP obstructions, and tiered Tier A/B MPO factory designs.
 
 ## Strong relationship chains
 
@@ -114,8 +120,10 @@
 - [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) <-> [`docs/trapezoid.md`](docs/trapezoid.md)
   and [`docs/spectral.md`](docs/spectral.md): the QN rules explain the
   density-matrix additions and zero-charge `Stage` index.
-- [`docs/telum_migration.md`](docs/telum_migration.md) <-> [`AGENTS.md`](AGENTS.md):
-  migration plan and reserved Phase 2 namespaces (`src/telum/`, `env/telum/`, `test/telum/`).
+- [`docs/telum_migration.md`](docs/telum_migration.md) <-> [`AGENTS.md`](AGENTS.md)
+  and [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md):
+  migration plan, reserved Phase 2 namespaces (`src/telum/`, `env/telum/`, `test/telum/`),
+  and ITensor-vs-Telum symmetry protection internals.
 
 ## Document index
 
@@ -124,7 +132,7 @@
 | [`README.md`](README.md) | entry point, environment, quick commands | current | MOC |
 | [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-11-03) | README, MOC, benchmarks, hpc |
 | [`AGENTS.md`](AGENTS.md) | coding, layout, and folder/naming rules | current | README, MOC, ref, telum_migration |
-| [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; numbers pre-audit | README, MOC, spectral, heun, bench |
+| [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; 2026-11-20 shifted-MPO QN fix verified | README, MOC, spectral, heun, bench |
 | [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`, dense & QN); 2026-11-20 Two-Round ablation resolved | README, MOC, trapezoid, bench |
 | [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; Fig. 2 thresholds recorded | README, MOC, trapezoid, test |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Central benchmark index | current (dual-tier architecture) | README, MOC, PROJECT, test/fig |
@@ -138,7 +146,9 @@
 | [`reports/README.md`](reports/README.md) | dated audit & canonical-map index | current (read-only archive) | MOC |
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
 | [`ref/custom_linsolver.md`](ref/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
-| [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation | reference | ref, MOC, docs |
+| [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation (audited 2026-11-21) | reference | ref, MOC, docs, telum_symmetry_comparison |
+| [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md) | ITensors vs. Telum.jl symmetry protection comparison | reference (2026-11-21) | ref, MOC, telum_migration, opsum_mpo_design |
+| [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md) | `OpSum` porting feasibility, `svdMPO` mechanics & Telum MPO factory design | reference (2026-11-21) | ref, MOC, telum_migration |
 | [`ref/mps_solvers_and_stiffness.md`](ref/mps_solvers_and_stiffness.md) | solver sizing, stiffness & bond-dim dynamics | reference | ref, MOC, docs |
 
 ## Known documentation gaps

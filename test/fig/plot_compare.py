@@ -43,14 +43,44 @@ def load_csv(fname):
 # Colors/markers follow Zima et al. Fig. 1 (k 's' TDVP, blue '^' Trap n=4,
 # green '^' Trap n=8, orange '^' Trap n=16, red 'o' Spectral p=4); extra curves
 # not plotted in the paper (Spectral p=6) use distinct purple 'v' '--'.
+has_v2_trap = (
+    str(N) == "100"
+    and os.path.isfile(os.path.join(data_dir, "compare_trapezoid_sh_n4.csv"))
+    and os.path.isfile(os.path.join(data_dir, "compare_trapezoid_sh_n16.csv"))
+)
+has_v2_spec = (
+    str(N) == "100"
+    and os.path.isfile(os.path.join(data_dir, "compare_spectral_modal-tol6-v2_p6.csv"))
+)
+
 fig1_series = [
-    ("compare_tdvp.csv",          r"TDVP ($\Delta\tau=0.1$)", "k",          "s", "-",  3.0),
-    ("compare_trapezoid_n4.csv",  r"Trapezoid ($n=4$)",       "tab:blue",   "^", "-",  3.8),
-    ("compare_trapezoid_n8.csv",  r"Trapezoid ($n=8$)",       "tab:green",  "^", "-",  3.2),
-    ("compare_trapezoid_n16.csv", r"Trapezoid ($n=16$)",      "tab:orange", "^", "-",  3.0),
-    ("compare_spectral_p4.csv",   r"Spectral ($p=4$)",        "tab:red",    "o", "-",  3.8),
-    ("compare_spectral_p6.csv",   r"Spectral ($p=6$)",        "tab:purple", "v", "--", 3.8),
+    ("compare_tdvp.csv", r"TDVP ($\Delta\tau=0.1$)", "k", "s", "-", 3.0),
+    (
+        "compare_trapezoid_sh_n4.csv" if has_v2_trap else "compare_trapezoid_n4.csv",
+        r"Trapezoid ($n=4$, $H_s$)" if has_v2_trap else r"Trapezoid ($n=4$)",
+        "tab:blue", "^", "-", 3.8,
+    ),
+    (
+        "compare_trapezoid_sh_n8.csv" if has_v2_trap else "compare_trapezoid_n8.csv",
+        r"Trapezoid ($n=8$, $H_s$)" if has_v2_trap else r"Trapezoid ($n=8$)",
+        "tab:green", "^", "-", 3.2,
+    ),
+    (
+        "compare_trapezoid_sh_n16.csv" if has_v2_trap else "compare_trapezoid_n16.csv",
+        r"Trapezoid ($n=16$, $H_s$)" if has_v2_trap else r"Trapezoid ($n=16$)",
+        "tab:orange", "^", "-", 3.0,
+    ),
 ]
+if has_v2_spec:
+    fig1_series.extend([
+        ("compare_spectral_modal-tol6-v2_p6.csv", r"Spectral ($p=6$, modal-tol6)", "tab:red", "o", "-", 3.8),
+        ("compare_spectral_modal-hyb-v2_p6.csv",  r"Spectral ($p=6$, modal-hyb)",  "tab:purple", "v", "--", 3.8),
+    ])
+else:
+    fig1_series.extend([
+        ("compare_spectral_p4.csv", r"Spectral ($p=4$)", "tab:red", "o", "-", 3.8),
+        ("compare_spectral_p6.csv", r"Spectral ($p=6$)", "tab:purple", "v", "--", 3.8),
+    ])
 
 
 def _plot_last_decade_fit(ax, tau, t, color="0.55", lw=1.3):
@@ -97,7 +127,7 @@ def render_fig1(y_scale_time, out_stem, title_suffix=""):
         axin_chi.plot(tau, chi, ls, color=color, marker=marker, ms=2.0, lw=0.7, alpha=0.9)
         if axin_zoom is not None:
             axin_zoom.plot(tau, t, ls, color=color, marker=marker, ms=2.5, lw=0.8, alpha=0.92)
-            if "spectral" in fname or "trapezoid_n4" in fname:
+            if "spectral" in fname or "trapezoid_n4" in fname or "trapezoid_sh_n4" in fname:
                 spectral_curves.append((tau, t))
         if y_scale_time == "linear" and ("trapezoid" in fname or "spectral" in fname):
             _plot_last_decade_fit(ax1, tau, t)
@@ -397,16 +427,18 @@ if str(N) == "100" and loaded_fig1:
             if np.any(good):
                 ax_err.plot(tau[good], err[good], ms=ms * 0.9, **kw)
 
-        ax_t.legend(
+        leg = ax_t.legend(
             loc="lower right",
-            bbox_to_anchor=(0.985, 0.42),
-            fontsize=6.8,
+            bbox_to_anchor=(0.985, 0.50),
+            fontsize=6.4,
             title="Dashed / open: QN Repro\n(Solid / filled: Paper Fig. 1)",
-            title_fontsize=6.6,
+            title_fontsize=6.2,
+            labelspacing=0.35,
             frameon=True,
             facecolor="white",
-            framealpha=0.90,
+            framealpha=0.94,
         )
+        leg.set_zorder(20)
         fig_ov1.suptitle(
             r"Direct Overlay: Zima et al. Fig. 1 (Solid) vs. QN Reproduction (Dashed, $L=100$)",
             fontsize=9.6,
@@ -538,21 +570,27 @@ if str(N) == "100":
         "compare_spectral_modal-tol6_p6.csv",
         "compare_spectral_modal-hyb_p6.csv",
         "compare_spectral_fast-v2_p4.csv",
+        "compare_spectral_modal-tol6-v2_p6.csv",
+        "compare_spectral_modal-hyb-v2_p6.csv",
     ]
     if any(os.path.isfile(os.path.join(data_dir, f)) for f in ablation_files):
         ablation_series = [
-            ("compare_trapezoid_n4.csv",        r"Trapezoid ($n=4$, 414s)",                         "#1f77b4", "^", "--", 1.20, 0.70, 3.6),
-            ("compare_spectral_p4.csv",         r"Base $p=4$ (euler+quad, 641s)",                   "#d62728", "o", ":",  1.15, 0.70, 3.3),
-            ("compare_spectral_p6.csv",         r"Base $p=6$ (euler+quad, 569s)",                   "#9467bd", "v", ":",  1.15, 0.70, 3.3),
-            ("compare_spectral_init_p4.csv",    r"R1 init ($p=4$, auto+quad, 530s)",                "#ff7f0e", "s", "--", 1.20, 0.80, 3.4),
-            ("compare_spectral_schur_p4.csv",   r"R1 schur ($p=4$, schur+modal, 559s)",             "#8c564b", "x", "-.", 1.15, 0.75, 3.8),
-            ("compare_spectral_modal_p6.csv",   r"R1 modal ($p=6$, 3x2s tol=1e-12, 438s)",          "#2ca02c", "D", "--", 1.35, 0.85, 3.6),
-            ("compare_spectral_modal-tol6_p6.csv", r"R2 modal-tol6 ($p=6$, 3x2s tol=1e-6, 309s)",   "#17becf", "P", "-",  1.50, 0.95, 4.0),
-            ("compare_spectral_modal-hyb_p6.csv",  r"R2 modal-hyb ($p=6$, 2x2s+1x1s, 221s)",        "#006d2c", "D", "-",  1.70, 1.00, 4.2),
-            ("compare_spectral_fast_p4.csv",    r"R1 fast ($p=4$, auto>15, 219s)",                  "#fb9a99", "o", "--", 1.25, 0.80, 3.4),
-            ("compare_spectral_fast-v2_p4.csv", r"R2 fast-v2 ($p=4$, auto>100 tol=1e-6, 181s)",     "#e31a1c", "o", "-",  1.70, 1.00, 4.0),
+            ("compare_trapezoid_sh_n4.csv" if has_v2_trap else "compare_trapezoid_n4.csv",
+             r"Trapezoid ($n=4$, $H_s$)" if has_v2_trap else r"Trapezoid ($n=4$, 414s)",
+             "#1f77b4", "^", "--", 1.20, 0.75, 3.6),
+            ("compare_spectral_p4.csv",         r"Base $p=4$ (euler+quad, 641s)",                     "#d62728", "o", ":",  1.15, 0.70, 3.3),
+            ("compare_spectral_p6.csv",         r"Base $p=6$ (euler+quad, 569s)",                     "#9467bd", "v", ":",  1.15, 0.70, 3.3),
+            ("compare_spectral_init_p4.csv",    r"R1 init ($p=4$, auto+quad, 530s)",                  "#ff7f0e", "s", "--", 1.20, 0.80, 3.4),
+            ("compare_spectral_schur_p4.csv",   r"R1 schur ($p=4$, schur+modal, 559s)",               "#8c564b", "x", "-.", 1.15, 0.75, 3.8),
+            ("compare_spectral_modal_p6.csv",   r"R1 modal ($p=6$, tol=1e-12, v1 ref, 438s)",         "#66c2a5", "D", "--", 1.25, 0.80, 3.5),
+            ("compare_spectral_modal-tol6_p6.csv",    r"R2 modal-tol6 ($p=6$, v1 ref, 309s)",         "#80cdc1", "P", ":",  1.30, 0.80, 3.7),
+            ("compare_spectral_modal-tol6-v2_p6.csv", r"R2 modal-tol6 ($p=6$, v2 ref, 353s)",         "#018571", "P", "-",  1.75, 1.00, 4.1),
+            ("compare_spectral_modal-hyb_p6.csv",     r"R2 modal-hyb ($p=6$, v1 ref, 221s)",          "#74c476", "D", ":",  1.30, 0.80, 3.6),
+            ("compare_spectral_modal-hyb-v2_p6.csv",  r"R2 modal-hyb ($p=6$, v2 ref, 328s)",          "#006d2c", "D", "-",  1.75, 1.00, 4.1),
+            ("compare_spectral_fast_p4.csv",    r"R1 fast ($p=4$, auto>15, 219s)",                    "#fb9a99", "o", "--", 1.25, 0.80, 3.4),
+            ("compare_spectral_fast-v2_p4.csv", r"R2 fast-v2 ($p=4$, auto>100 tol=1e-6, 181s)",       "#e31a1c", "o", "-",  1.70, 1.00, 4.0),
         ]
-        fig_ab, (ax_t, ax_c, ax_e) = plt.subplots(3, 1, figsize=(6.6, 7.6), sharex=True)
+        fig_ab, (ax_t, ax_c, ax_e) = plt.subplots(3, 1, figsize=(6.8, 7.9), sharex=True)
         for fname, lbl, color, marker, ls, lw, alpha, ms in ablation_series:
             d = load_csv(fname)
             if d is None:
@@ -575,7 +613,7 @@ if str(N) == "100":
         ax_t.set_xlim(2.5e-2, 1.3e3)
         ax_t.set_ylabel("CPU time (s)", fontsize=9.5)
         ax_t.grid(True, which="major", alpha=0.25)
-        ax_t.legend(loc="upper left", fontsize=6.1, ncol=2, frameon=True, framealpha=0.92, columnspacing=0.9)
+        ax_t.legend(loc="upper left", fontsize=5.8, ncol=2, frameon=True, framealpha=0.92, columnspacing=0.8)
 
         ax_c.set_xscale("log")
         ax_c.set_yscale("log")
@@ -605,3 +643,69 @@ if str(N) == "100":
         fig_ab.savefig(ab_pdf, bbox_inches="tight")
         plt.close(fig_ab)
         print("wrote", ab_png)
+
+    # Shifted-MPO Trapezoid & v2 reference ablation plot
+    if os.path.isfile(os.path.join(data_dir, "compare_trapezoid_sh_n16.csv")):
+        trap_ab_series = [
+            ("compare_trapezoid_n4.csv",              r"Old unshifted $n=4$ (v1 ref, 414s)",              "#6baed6", "^", ":",  1.15, 0.70, 3.0),
+            ("compare_trapezoid_n8.csv",              r"Old unshifted $n=8$ (v1 ref, 1133s)",             "#74c476", "^", ":",  1.15, 0.70, 2.8),
+            ("compare_trapezoid_n16.csv",             r"Old unshifted $n=16$ (v1 ref, 2107s)",            "#fdae6b", "^", ":",  1.15, 0.70, 2.6),
+            ("compare_trapezoid_unsh-fix_n16.csv",    r"unsh-fix $n=16$ ($H$ + add\_cutoff, 262h, 3511s)", "#9467bd", "s", "-.", 1.50, 0.90, 3.2),
+            ("compare_trapezoid_sh_n4.csv",           r"Shifted $H_s$ $n=4$ (hua02, 952s)",               "#1f77b4", "^", "-",  1.60, 0.95, 3.8),
+            ("compare_trapezoid_sh_n8.csv",           r"Shifted $H_s$ $n=8$ (hua02, 2567s)",              "#2ca02c", "^", "-",  1.60, 0.95, 3.5),
+            ("compare_trapezoid_sh_n16.csv",          r"Shifted $H_s$ $n=16$ (262h, 1622s)",              "#ff7f0e", "^", "-",  1.70, 1.00, 3.3),
+            ("compare_spectral_modal-tol6-v2_p6.csv", r"Spectral $p=6$ modal-tol6 (v2 ref, 353s)",        "#d62728", "o", "-",  1.70, 1.00, 3.9),
+        ]
+        fig_ta, (ax_tt, ax_tc, ax_te) = plt.subplots(3, 1, figsize=(6.8, 7.9), sharex=True)
+        for fname, lbl, color, marker, ls, lw, alpha, ms in trap_ab_series:
+            d = load_csv(fname)
+            if d is None:
+                continue
+            tau = d["tau"]
+            t_mask = np.isfinite(tau) & np.isfinite(d["time"]) & (tau > 0)
+            c_mask = np.isfinite(tau) & np.isfinite(d["chi"]) & (tau > 0) & (d["chi"] > 0)
+            e_mask = np.isfinite(tau) & np.isfinite(d["err"]) & (tau > 0) & (d["err"] > 0)
+            if np.any(t_mask):
+                ax_tt.plot(tau[t_mask], d["time"][t_mask], ls, color=color, marker=marker,
+                           lw=lw, ms=ms, alpha=alpha, label=lbl)
+            if np.any(c_mask):
+                ax_tc.plot(tau[c_mask], d["chi"][c_mask], ls, color=color, marker=marker,
+                           lw=lw, ms=ms, alpha=alpha)
+            if np.any(e_mask):
+                ax_te.plot(tau[e_mask], d["err"][e_mask], ls, color=color, marker=marker,
+                           lw=lw, ms=ms, alpha=alpha)
+
+        ax_tt.set_xscale("log")
+        ax_tt.set_xlim(2.5e-2, 1.3e3)
+        ax_tt.set_ylabel("CPU time (s)", fontsize=9.5)
+        ax_tt.grid(True, which="major", alpha=0.25)
+        ax_tt.legend(loc="upper left", fontsize=5.8, ncol=2, frameon=True, framealpha=0.92, columnspacing=0.8)
+
+        ax_tc.set_xscale("log")
+        ax_tc.set_yscale("log")
+        ax_tc.axhline(200.0, color="0.45", ls=":", lw=0.9)
+        ax_tc.text(3.0e-2, 212.0, "maxdim = 200", fontsize=7.2, color="0.35")
+        ax_tc.set_ylim(1.8, 290.0)
+        ax_tc.set_ylabel(r"$\chi_{\max}$ / $\chi_{\mathrm{stage}}$", fontsize=9.5)
+        ax_tc.grid(True, which="major", alpha=0.25)
+
+        ax_te.set_xscale("log")
+        ax_te.set_yscale("log")
+        ax_te.set_ylim(5e-6, 1.2e-1)
+        ax_te.set_ylabel("Overlap error", fontsize=9.5)
+        ax_te.set_xlabel(r"$\tau$", fontsize=10)
+        ax_te.grid(True, which="major", alpha=0.25)
+
+        fig_ta.suptitle(
+            rf"Shifted-MPO Trapezoid & v2 Reference Ablation ($L={N}$, $\tau_{{\max}}={tau_max}$, $P=16$, QN)",
+            fontsize=10.0,
+            fontweight="bold",
+            y=0.992,
+        )
+        fig_ta.tight_layout(rect=(0, 0, 1, 0.975), h_pad=0.6)
+        ta_png = os.path.join(data_dir, f"fig1_trapezoid_shift_ablation_L{N}.png")
+        ta_pdf = os.path.join(data_dir, f"fig1_trapezoid_shift_ablation_L{N}.pdf")
+        fig_ta.savefig(ta_png, dpi=200, bbox_inches="tight")
+        fig_ta.savefig(ta_pdf, bbox_inches="tight")
+        plt.close(fig_ta)
+        print("wrote", ta_png)

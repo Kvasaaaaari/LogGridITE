@@ -8,6 +8,8 @@ part of the production path.  Production code lives in
 | File | Contents |
 |---|---|
 | [`itensor_symmetry.md`](itensor_symmetry.md) | investigation of QN / symmetry protection in ITensors and ITensorMPS (Index arrows, flux, block-sparse tensors, MPS, MPO, factorizations, fermions) |
+| [`telum_symmetry_comparison.md`](telum_symmetry_comparison.md) | verification audit of `itensor_symmetry.md` and source-level comparison of ITensors Abelian QN protection vs. Telum.jl non-Abelian CGR/RMT protection |
+| [`opsum_mpo_design.md`](opsum_mpo_design.md) | feasibility audit of porting ITensor's `OpSum` to Telum.jl, `svdMPO`/`qn_svdMPO` algorithm breakdown, non-Abelian IROP obstructions, and Tier A/B Telum MPO factory designs |
 | [`mps_solvers_and_stiffness.md`](mps_solvers_and_stiffness.md) | pedagogical & complexity analysis of MPS linear solvers (`linsolve`, Option 1 vs. multi-MPS decoupling), `nsweeps`/`krylovdim` sizing, stiffness traps, and bond-dimension ($\chi$) dynamics |
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
 | `test_custom_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |

@@ -15,15 +15,16 @@
 #      - Overlap errors are evaluated directly on the MPS manifold via
 #        `inner(ψ, ψ_ref)` in O(N χ^3 d) time.
 #   2. High-precision MPS reference trajectory |ψ_ref(τ)⟩ (`cutoff_ref = 1e-12`,
-#      `maxdim_ref = 400`) on the finest logarithmic sub-grid (n_ref = 16) merged
-#      with uniform-TDVP checkpoints:
-#      - `:hybrid` (default): high-precision 2-site TDVP (`ITensorMPS.tdvp`,
-#        substep <= 0.025) on small steps (δτ <= 0.05) + 8th-order Legendre-basis
-#        spectral collocation (`p = 4`, `cutoff = 1e-12`, `maxdim = 400`) on
-#        larger sub-intervals.
+#      `maxdim_ref = 300`, `refs_cache_v3_n<n_ref>.jls`) on the finest logarithmic
+#      sub-grid (n_ref = 16) merged with optional uniform-TDVP checkpoints:
+#      - `:hybrid` (default): high-precision pre-shifted 2-site TDVP
+#        (`ITensorMPS.tdvp` on `H_s`, substep <= 0.025 for `dτ <= 0.05` and
+#        <= 0.1 for `0.05 < dτ <= 0.5`) + pre-shifted `p = 6` Gauss-Legendre
+#        spectral collocation (`cutoff = 1e-12`, `maxdim = 300`, `gmres_tol = 1e-9`)
+#        on larger intervals (`dτ > 0.5`).
 #      - `:tdvp`: pure fine-step 2-site TDVP (`ITensorMPS.tdvp` with step <= 0.025)
 #        for direct TDVP reference comparison at small/moderate τ_max.
-#      - `:spectral`: pure sub-panel spectral (`p = 4`, n_ref = 16) reference.
+#      - `:spectral`: pure sub-panel spectral (`p = 6`, n_ref = 16) reference.
 #   3. In-process `ITensorMPS.tdvp` (sharing the exact same `sites` indices),
 #      eliminating the obsolete `ITensorTDVP.jl` subprocess.
 #
@@ -52,28 +53,35 @@ const TAU_KEY_DIGITS = 10
 tau_key(τ::Real) = round(Float64(τ); digits = TAU_KEY_DIGITS)
 
 """
-    advance_ref_interval(H, ψ, dτ; E0, ref_mode, maxdim_ref, cutoff_ref, tdvp_substep)
+    advance_ref_interval(H_s, ψ, dτ; Λ, ref_mode, maxdim_ref, cutoff_ref, tdvp_substep, tdvp_max_dt, tdvp_switch)
 
 Advance the reference MPS `ψ` across a single checkpoint interval `dτ > 0`
-using high-precision truncation (`maxdim_ref`, `cutoff_ref`).
+using the pre-shifted Hamiltonian `H_s = H - E0*I` and high-precision
+truncation (`maxdim_ref`, `cutoff_ref`).  In `:hybrid` mode, intervals with
+`dτ <= tdvp_switch` (`0.5`, covering `τ <= 16` at `n_ref = 16`) use 2-site
+`ITensorMPS.tdvp` with substep `<= 0.1` (`<= 0.025` for `dτ <= 0.05`), providing
+an independent reference method across the early-to-mid transient regime before
+switching to `p = 6` spectral collocation for the stiff late-time panels.
 """
 function advance_ref_interval(
-        H::MPO, ψ::MPS, dτ::Float64;
-        E0::Float64,
+        H_s::MPO, ψ::MPS, dτ::Float64;
+        Λ::Float64,
         ref_mode::Symbol = :hybrid,
-        maxdim_ref::Int = 400,
+        maxdim_ref::Int = 300,
         cutoff_ref::Float64 = 1e-12,
         tdvp_substep::Float64 = 0.025,
-        tdvp_switch::Float64 = 0.05
+        tdvp_max_dt::Float64 = 0.1,
+        tdvp_switch::Float64 = 0.5
     )
     use_tdvp = (ref_mode === :tdvp) || (ref_mode === :hybrid && dτ <= tdvp_switch)
     if use_tdvp
-        nsub = max(1, ceil(Int, dτ / tdvp_substep))
+        step_cap = dτ <= 0.05 ? tdvp_substep : tdvp_max_dt
+        nsub = max(1, ceil(Int, dτ / step_cap))
         dt = dτ / nsub
         ψ_cur = ψ
         for _ in 1:nsub
             ψ_cur = tdvp(
-                H, -dt, ψ_cur;
+                H_s, -dt, ψ_cur;
                 nsteps = 1,
                 maxdim = maxdim_ref,
                 cutoff = cutoff_ref,
@@ -84,9 +92,10 @@ function advance_ref_interval(
         return ψ_cur
     elseif ref_mode === :hybrid || ref_mode === :spectral
         res = Spectral.spectral_step(
-            H, ψ, dτ;
+            H_s, ψ, dτ;
             p = 6,
-            shift = E0,
+            shift = 0.0,
+            spectral_width = Λ,
             maxdim = maxdim_ref,
             cutoff = cutoff_ref,
             nsweeps = 4,
@@ -165,8 +174,9 @@ function main()
 
     maxdim = parse(Int, get(ENV, "ITE_MAXDIM", "200"))
     cutoff = parse(Float64, get(ENV, "ITE_CUTOFF", "1e-10"))
-    maxdim_ref = parse(Int, get(ENV, "ITE_MAXDIM_REF", "260"))
-    cutoff_ref = parse(Float64, get(ENV, "ITE_CUTOFF_REF", "1e-11"))
+    maxdim_ref = parse(Int, get(ENV, "ITE_MAXDIM_REF", "300"))
+    cutoff_ref = parse(Float64, get(ENV, "ITE_CUTOFF_REF", "1e-12"))
+    build_ref_only = get(ENV, "ITE_BUILD_REF_ONLY", "0") in ("1", "true", "yes")
     Δτ_tdvp = parse(Float64, get(ENV, "ITE_DT_TDVP", "0.1"))
     τmax_tdvp = min(τmax, parse(Float64, get(ENV, "ITE_TAU_MAX_TDVP", "200.0")))
     tdvp_max_steps = parse(Int, get(ENV, "ITE_TDVP_MAX_STEPS", "20000"))
@@ -202,10 +212,12 @@ function main()
     spec_init_guess = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_INIT", "auto")))
     spec_endpoint = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_ENDPOINT", "auto")))
     spec_solver = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_SOLVER", "coupled")))
+    spec_shifted_mpo = get(ENV, "ITE_SPECTRAL_SHIFTED_MPO", "1") in ("1", "true", "yes")
     spec_tag = strip(get(ENV, "ITE_SPECTRAL_TAG", ""))
     spec_csv_name(p::Int) = isempty(spec_tag) ?
         "compare_spectral_p$(p).csv" :
         "compare_spectral_$(spec_tag)_p$(p).csv"
+    fig2_shifted_mpo = get(ENV, "ITE_FIG2_SHIFTED_MPO", "1") in ("1", "true", "yes")
 
     edges = [j == 0 ? 0.0 : τmax / 2.0^(P - j) for j in 0:P]
     widths = diff(edges)
@@ -222,10 +234,10 @@ function main()
             isempty(trap_tag) ? "" : ", tag=$trap_tag")
     println("spectral config      = sweeps=$spec_nsweeps+$spec_nsweeps_1site(1s), krylov=$spec_krylovdim, tol=$spec_tol",
             isnothing(spec_tol_sweep1) ? "" : " (sw1=$spec_tol_sweep1)",
-            ", init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver",
+            ", init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver, shifted_mpo=$spec_shifted_mpo",
             isempty(spec_tag) ? "" : ", tag=$spec_tag")
-    println("tdvp_log_stop_err    = $tdvp_log_stop_err")
-    println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref)")
+    println("fig2 config          = shifted_mpo=$fig2_shifted_mpo, tdvp_log_stop_err=$tdvp_log_stop_err")
+    println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref, build_ref_only = $build_ref_only)")
     println("overlap metric       = $metric (",
             metric === :paper ? "sqrt(1 - |<ψ|ψ_ref>|)" : "sqrt(1 - |<ψ|ψ_ref>|^2)", ")")
     println("ITensors / ITensorMPS= ", pkgversion(ITensors), " / ", pkgversion(ITensorMPS))
@@ -348,7 +360,7 @@ function main()
         end
     end
 
-    any_needed = !isempty(need_trap) || !isempty(need_spec) || need_tdvp || !isempty(need_heun) || !isempty(need_tdvp_log)
+    any_needed = build_ref_only || !isempty(need_trap) || !isempty(need_spec) || need_tdvp || !isempty(need_heun) || !isempty(need_tdvp_log)
 
     if !any_needed
         println("\nAll requested benchmark curves are complete in $outdir. Skipping evolution.")
@@ -361,18 +373,19 @@ function main()
             shift = 0.0, maxdim = 32, cutoff = 1e-8,
             nsweeps = trap_nsweeps, krylovdim = trap_krylovdim,
             gmres_tol = trap_tol, init_guess = trap_init_guess,
+            spectral_width = Λ,
             normalize_state = true
         )
-        Spectral.spectral_step(H, ψ0, 0.05; p = 2, shift = E0, maxdim = 32,
-                               cutoff = 1e-8, nsweeps = 2,
+        Spectral.spectral_step(H_s, ψ0, 0.05; p = 2, shift = 0.0, spectral_width = Λ,
+                               maxdim = 32, cutoff = 1e-8, nsweeps = 2,
                                nsweeps_1site = spec_nsweeps_1site,
                                krylovdim = 10, gmres_tol = spec_tol,
                                tol_sweep1 = spec_tol_sweep1,
                                init_guess = spec_init_guess,
                                endpoint = spec_endpoint,
                                solver = spec_solver)
-        Heun.heun_step(H, ψ0, 0.01; shift = E0, maxdim = 32, cutoff = 1e-8)
-        tdvp(H, -0.05, ψ0; nsteps = 1, maxdim = 32, cutoff = 1e-8, normalize = true)
+        Heun.heun_step(H_s, ψ0, 0.01; shift = 0.0, maxdim = 32, cutoff = 1e-8)
+        tdvp(H_s, -0.05, ψ0; nsteps = 1, maxdim = 32, cutoff = 1e-8, normalize = true)
         println("(JIT warmup complete)\n")
         flush(stdout)
 
@@ -385,11 +398,13 @@ function main()
 
         refs = Dict{Float64, MPS}()
         cache_to_load = ""
-        for cand_n in (16, 8, 4)
-            cand_path = joinpath(outdir, "refs_cache_v2_n$(cand_n).jls")
-            if cand_n >= n_ref && isfile(cand_path)
-                cache_to_load = cand_path
-                break
+        if !build_ref_only || skip_existing
+            for cand_n in (16, 8, 4)
+                cand_path = joinpath(outdir, "refs_cache_v3_n$(cand_n).jls")
+                if cand_n >= n_ref && isfile(cand_path)
+                    cache_to_load = cand_path
+                    break
+                end
             end
         end
 
@@ -415,7 +430,7 @@ function main()
 
         if isempty(refs)
             println("-"^84)
-            println("Building MPS reference trajectory |ψ_ref(τ)⟩ (n_ref = $n_ref, mode = $ref_mode)")
+            println("Building MPS reference trajectory |ψ_ref(τ)⟩ (n_ref = $n_ref, mode = $ref_mode, H_s)")
             println("-"^84)
             checkpoints = build_reference_checkpoints(
                 edges, Δτ_tdvp;
@@ -430,8 +445,8 @@ function main()
                 dτ = τ_next - τ_prev
                 te = @elapsed begin
                     ψ_ref = advance_ref_interval(
-                        H, ψ_ref, dτ;
-                        E0, ref_mode, maxdim_ref, cutoff_ref
+                        H_s, ψ_ref, dτ;
+                        Λ, ref_mode, maxdim_ref, cutoff_ref
                     )
                 end
                 t_ref_tot += te
@@ -446,8 +461,8 @@ function main()
             end
             println()
 
-            cache_save_path = joinpath(outdir, "refs_cache_v2_n$(n_ref).jls")
-            cache_tmp_path = joinpath(outdir, "refs_cache_v2_n$(n_ref).tmp.$(getpid()).jls")
+            cache_save_path = joinpath(outdir, "refs_cache_v3_n$(n_ref).jls")
+            cache_tmp_path = joinpath(outdir, "refs_cache_v3_n$(n_ref).tmp.$(getpid()).jls")
             try
                 open(io -> serialize(io, refs), cache_tmp_path, "w")
                 mv(cache_tmp_path, cache_save_path; force = true)
@@ -456,6 +471,15 @@ function main()
                 @warn "Failed to save reference cache" exception = e
                 isfile(cache_tmp_path) && rm(cache_tmp_path; force = true)
             end
+        end
+
+        if haskey(refs, tau_key(τmax))
+            ψ_ref_end = refs[tau_key(τmax)]
+            err_ref_gs = overlap_error(ψ_ref_end, ψ_gs; metric)
+            ΔE_ref_gs = mps_energy(ψ_ref_end, H) - E0
+            @printf("Reference end check (τ=%.4f vs DMRG ψ_gs): χ_ref=%d, ΔE=%.2e, err_gs=%.2e\n\n",
+                    τmax, maxlinkdim(ψ_ref_end), ΔE_ref_gs, err_ref_gs)
+            flush(stdout)
         end
 
         # ==================================================================
@@ -484,6 +508,7 @@ function main()
                             krylovdim = trap_krylovdim,
                             gmres_tol = trap_tol,
                             init_guess = trap_init_guess,
+                            spectral_width = Λ,
                             normalize_state = true
                         ).state
                     end
@@ -499,6 +524,9 @@ function main()
                         flush(stdout)
                     end
                 end
+                @printf("  [Trapezoid n=%d vs DMRG ψ_gs at τ=%.4f: err_gs=%.2e, ΔE=%.2e]\n",
+                        nper, τ, overlap_error(ψ, ψ_gs; metric), mps_energy(ψ, H) - E0)
+                flush(stdout)
                 write_compare_csv(joinpath(outdir, trap_csv_name(nper)), rows)
                 if nper == 4 && isempty(trap_tag)
                     write_compare_csv(joinpath(outdir, "compare_trapezoid.csv"), rows)
@@ -508,8 +536,10 @@ function main()
             # 1B. Spectral (Gauss-Legendre collocation) with p = 4, 6 (1 solve / panel)
             for p in need_spec
                 println("-"^84)
-                println("Fig. 1 — Spectral Collocation, p = $p (solver=$spec_solver, init=$spec_init_guess, endpoint=$spec_endpoint)")
+                println("Fig. 1 — Spectral Collocation, p = $p (solver=$spec_solver, init=$spec_init_guess, endpoint=$spec_endpoint, shifted_mpo=$spec_shifted_mpo)")
                 println("-"^84)
+                H_spec = spec_shifted_mpo ? H_s : H
+                shift_spec = spec_shifted_mpo ? 0.0 : E0
                 ψ = copy(ψ0)
                 τ = 0.0
                 ttot = 0.0
@@ -518,8 +548,8 @@ function main()
                     local res
                     te = @elapsed begin
                         res = Spectral.spectral_step(
-                            H, ψ, h;
-                            p, shift = E0, maxdim, cutoff,
+                            H_spec, ψ, h;
+                            p, shift = shift_spec, maxdim, cutoff,
                             nsweeps = spec_nsweeps,
                             nsweeps_1site = spec_nsweeps_1site,
                             krylovdim = spec_krylovdim,
@@ -528,6 +558,7 @@ function main()
                             init_guess = spec_init_guess,
                             endpoint = spec_endpoint,
                             solver = spec_solver,
+                            spectral_width = Λ,
                             normalize_state = true
                         )
                         ψ = res.state
@@ -544,6 +575,9 @@ function main()
                             j, h, τ, ttot, χ_stage, χ_state, E_cur, err)
                     flush(stdout)
                 end
+                @printf("  [Spectral p=%d vs DMRG ψ_gs at τ=%.4f: err_gs=%.2e, ΔE=%.2e]\n",
+                        p, τ, overlap_error(ψ, ψ_gs; metric), mps_energy(ψ, H) - E0)
+                flush(stdout)
                 write_compare_csv(joinpath(outdir, spec_csv_name(p)), rows)
             end
 
@@ -589,11 +623,14 @@ function main()
         # FIG. 2 BENCHMARKS: Explicit Heun & Log-Grid TDVP (n = 2, 4, 8, 16)
         # ==================================================================
         if run_figs in ("both", "2", "fig2")
+            H_f2 = fig2_shifted_mpo ? H_s : H
+            shift_f2 = fig2_shifted_mpo ? 0.0 : E0
+
             # 2A. Explicit Heun on the logarithmic panel grid
             heun_crit_rows = Tuple{Int, Float64, Float64}[]
             for nper in need_heun
                 println("-"^84)
-                println("Fig. 2 (Top) — Explicit Heun on log grid, n = $nper steps per panel")
+                println("Fig. 2 (Top) — Explicit Heun on log grid, n = $nper steps per panel (shifted_mpo=$fig2_shifted_mpo)")
                 println("-"^84)
                 ψ = copy(ψ0)
                 τ = 0.0
@@ -611,8 +648,8 @@ function main()
                     for k in 1:nper
                         te = @elapsed begin
                             ψ = Heun.heun_step(
-                                H, ψ, dt;
-                                shift = E0, maxdim, cutoff, normalize_state = false
+                                H_f2, ψ, dt;
+                                shift = shift_f2, maxdim, cutoff, normalize_state = false
                             ).state
                         end
                         τ += dt
@@ -656,7 +693,7 @@ function main()
             # 2B. Logarithmic-grid 2-site TDVP
             for nper in need_tdvp_log
                 println("-"^84)
-                println("Fig. 2 (Bottom) — Logarithmic-grid 2-site TDVP, n = $nper steps per panel")
+                println("Fig. 2 (Bottom) — Logarithmic-grid 2-site TDVP, n = $nper steps per panel (shifted_mpo=$fig2_shifted_mpo)")
                 println("-"^84)
                 ψ = copy(ψ0)
                 τ = 0.0
@@ -669,7 +706,7 @@ function main()
                         try
                             te = @elapsed begin
                                 ψ = tdvp(
-                                    H, -dt, ψ;
+                                    H_f2, -dt, ψ;
                                     nsteps = 1,
                                     maxdim,
                                     cutoff,

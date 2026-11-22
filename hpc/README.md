@@ -123,6 +123,22 @@ ITE_FIGS=1 sbatch hpc/paper.sbatch     # Fig. 1: Trapezoid (n=4,8,16), Spectral 
 ITE_FIGS=2 sbatch hpc/paper.sbatch     # Fig. 2: Explicit Heun & Log-grid TDVP (n=2,4,8,16)
 ```
 
+### Same-Node Fair-Timing & `v3` Independent Reference (`hpc/paper_samenode.sbatch`)
+
+Because LMU `kng` compute nodes span heterogeneous CPU generations (up to `~2.2×` walltime spread between `th-cl-hua02` and `th-cl-262h03n4` / `th-cl-rome*`), use [`paper_samenode.sbatch`](paper_samenode.sbatch) when comparing CPU times across Fig. 1 and Fig. 2 under identical hardware, matched GMRES tolerance (`1e-6`), pre-shifted `H_s`, and the `v3` independent reference cache (`refs_cache_v3_n16.jls`, `cutoff_ref = 1e-12`, `maxdim_ref = 300`):
+
+```bash
+# Inspect node features first to optionally pin a fast CPU class
+sinfo -p cluster -N -o "%N %c %m %f %T" | head -30
+
+# Two-stage run: build refs_cache_v3_n16.jls first, then run all Fig. 1 + Fig. 2 curves on one node
+JREF=$(ITE_STAGE=ref sbatch --parsable --job-name=zima-ref-v3 hpc/paper_samenode.sbatch)
+ITE_STAGE=bench sbatch --dependency=afterok:$JREF --job-name=zima-bench-v3 hpc/paper_samenode.sbatch
+
+# Verify walltime, total CPU, and peak RSS after completion
+sacct -j <jobid> --format=JobID,NodeList,Elapsed,TotalCPU,MaxRSS,State
+```
+
 The output CSVs and logs are written to `$SCRATCH/runs/paper-L100-P16-*/`.
 To regenerate the figures on the cluster:
 
