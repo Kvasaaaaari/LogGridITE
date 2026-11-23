@@ -1,0 +1,11 @@
+host=th-cl-hua27.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz
+job=18131483 partition=cluster cpus=4
+date=2026-11-23T03:29:37+01:00
+stage=bench
+commit=6f0b4c523dfbc2ca8898442d5a58e614b2679679
+dirty=13
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18131483:/project/theorie/z/Zhiyue.Chen/.julia:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12

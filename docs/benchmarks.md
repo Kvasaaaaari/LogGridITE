@@ -75,28 +75,27 @@ Throughout all documentation, mathematical formulas, and analysis:
 | **Detailed Document** | [`docs/benchmarks_pilot_L16.md`](benchmarks_pilot_L16.md) | [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) |
 | **System Size** | $L = 16$ (`conserve_qns = false`) | $L = 100$ (`conserve_qns = true`, $S^z_{\text{tot}} = 0$) |
 | **Log-Grid Panels** | $P = 8$ ($\tau \in [0, 20]$) | Fig. 1 & Fig. 2: $P = 16$ ($\tau \in [0, 1024]$) |
-| **Platform** | Local workstation (`Julia 1.13.2`) / Apple Silicon | LMU `kng` SLURM cluster (`Julia 1.13.1`, sequential QN, `BLAS = 1`, heterogeneous nodes) |
-| **Execution Time** | $\sim 40\text{ s}$ total | Fig. 1 *(unnormalized across heterogeneous nodes; `tol=1e-6` Spec vs `1e-12` Trap)*: `414–952 s` (`Trap n=4`)–`1622–2107 s` (`Trap n=16 H_s`, `1622 s` on `262h03n4`), `181–353 s` (`Spec fast-v2` / `modal-hyb` / `modal-tol6`);<br/>Fig. 2 *(eval. vs `v1` `refs_cache_n16.jls`)*: `~4 min` (`Heun`), `~27 min` (`TDVP` w/ threshold stop) |
-| **DMRG $E_0$** | $-6.911737145556$ ($\chi_{\text{gs}} = 49$) | $-44.127739889959$ ($\chi_{\text{gs}} = 141$) |
+| **Platform** | Local workstation (`Julia 1.13.2`) / Apple Silicon | LMU `kng` SLURM cluster (`Julia 1.13.1`, sequential QN, `BLAS = 1`, same-node `v3` on `th-cl-hua27`) |
+| **Execution Time** | $\sim 40\text{ s}$ total | Canonical `v3` same-node (`th-cl-hua27`, matched `tol = 1e-6`, `H_s`): Fig. 1 `307 s` (`Trap n=4 sw=1`) / `460–1444 s` (`Trap n=4/8/16 sw=2`), `269–522 s` (`Spec fast-v2 / modal-hyb / modal-tol6`);<br/>Fig. 2: `~5.9 min` (`Heun`), `~132 min` (`TDVP` to $\tau=136$) |
+| **DMRG $E_0$** | $-6.911737145556$ ($\chi_{\text{gs}} = 49$) | $-44.127739892938$ ($\chi_{\text{gs}} = 182$ at `cutoff_ref = 1e-12`, `maxdim_ref = 300`; `-44.127739889959` at `1e-11`, $\chi_{\text{gs}} = 141$) |
 | **Ferromagnetic $E_{\max}$** | $+3.750000000000$ | $+24.750000000000$ |
-| **Spectral Width $\Lambda$** | $10.661737145556$ | $68.877739889959$ |
-| **Heun Threshold $\Delta\tau_{\text{crit}} = 2/\Lambda$** | $\mathbf{0.1875866918}$ | $\mathbf{0.029036957415}$ |
-| **Fig. 1 Status** | Deprecated (`test/fig/figures/fig1_compare_N16.png`) | Complete (`cluster_results/paper-L100-P16-fig1-notdvp/`) |
-| **Fig. 2 Status** | Deprecated (`test/fig/figures/fig2_compare_N16.png`) | Complete (`cluster_results/paper-L100-P16-fig2/`) |
+| **Spectral Width $\Lambda$** | $10.661737145556$ | $68.877739892938$ |
+| **Heun Threshold $\Delta\tau_{\text{crit}} = 2/\Lambda$** | $\mathbf{0.1875866918}$ | $\mathbf{0.029036957413}$ |
+| **Fig. 1 Status** | Deprecated (`test/fig/figures/fig1_compare_N16.png`) | Complete (`cluster_results/paper-itensor-L100-P16-fig12-samenode/`) |
+| **Fig. 2 Status** | Deprecated (`test/fig/figures/fig2_compare_N16.png`) | Complete (`cluster_results/paper-itensor-L100-P16-fig12-samenode/`) |
 
 ---
 
 ## 4. Key Scientific Findings Across Scales
 
-1. **Second-Order Convergence of Implicit Trapezoid ($O(n^{-2})$ with `H_s`, Late-Time Compression Drift)**:
-   - At both $L = 16$ and $L = 100$ (using `conserve_qns = true`, distributed shifted MPO `H_s = heisenberg_mpo(sites; shift = E0)`, `init_guess = :auto`, `nsweeps = 2`, `normalize_state = true`; [`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5), doubling substeps per panel ($n = 4 \to 8 \to 16$) yields monotonic $O(n^{-2})$ separation through the intermediate regime ($\tau = 64$: `9.24e-4` $\to$ `2.22e-4` $\to$ `8.86e-5`) against `refs_cache_v2_n4.jls` (resolving the `v1` unshifted QN `densitymatrix` cooling lag). At late times ($\tau \in [64, 1024]$), cumulative `cutoff = 1e-10` compression, non-L-stability ($g(\infty) = -1$), and the prior `shift = 0` `:auto` reversion to `copy(b)` (now fixed via `spectral_width = Λ`) caused `sh n=16` to drift monotonically upward (`8.86e-5 -> 1.73e-4`, period-2 $\chi$ oscillation `105/103..105/100`).
-2. **Preconditioned `Spectral` Collocation, Stiffness Mitigation & Bond-Dimension Dynamics**:
-   - With zero-charge `Stage` QN conservation (`Index([QN() => p], "Stage")`), baseline `Spectral (p = 4, 6)` runs in `~9.5–10.7 min` at $L = 100$ and saturates `χ_stage = 200` on $\tau \in [4, 64]$ (`~2.2e-2` transient hump).
-   - Round-1/2 ablation improvements (`init_guess = :auto`, `endpoint = :modal`/`:auto`, `gmres_tol = 1e-6`, `2×2-site + 1×1-site` hybrid sweeps) eliminate `χ_stage = 200` saturation (`peak χ_stage = 145–161`) via $O(1/z)$ implicit L-damping at the cost of modal order reduction ($2p \to p - 1$); evaluated against `refs_cache_v2_n4.jls` (`p=6 :modal`, `cutoff_ref=1e-11`), `modal-tol6-v2` drops to **`1.84e-4`** at $\tau=32$ and **`1.02–3.66e-4`** across $\tau \in [8, 1024]$ in `352.68 s`, whereas `modal-hyb-v2` (`328.19 s`, `peak χ_stage = 145`) degrades by `5.2×–6.9×` vs `modal-tol6-v2` at $\tau = 16, 32$ (`1.11–1.27e-3`) — pending fair single-node `v3` timing & independent TDVP/tight-cutoff validation via [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch).
+1. **Second-Order Convergence of Implicit Trapezoid ($O(n^{-2})$ with `H_s`, App. B `nsweeps=1`, Late-Time Drift)**:
+   - On the same physical node (`th-cl-hua27`) with `conserve_qns = true`, distributed shifted MPO `H_s = heisenberg_mpo(sites; shift = E0)`, `spectral_width = Λ`, and `gmres_tol = 1e-6` ([`docs/benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.1–§2.2), doubling substeps ($n = 4 \to 8 \to 16$) yields monotonic $\mathcal{O}(n^{-2})$ separation through $\tau = 64$ (`9.15e-4` $\to$ `2.23e-4` $\to$ `9.30e-5`, `460 -> 812 -> 1444 s`) against independent `refs_cache_v3_n16.jls` (`err_gs = 6.51e-6`), and `nsweeps = 1` cuts `n=4` time to **`307.24 s`** with identical accuracy. Past $\tau = 64$, `sh n=16` still drifts slightly upward (`9.30e-5 -> 1.77e-4` with period-2 $\chi$ oscillation `105/104..104/100`) due to non-L-stability ($g(\infty) = -1$) and cumulative `cutoff = 1e-10` compression.
+2. **Preconditioned `Spectral` Collocation (`modal-tol6-v2` vs `fast-v2` / `modal-hyb-v2`) under Fair Timing & Independent `TDVP` Ref**:
+   - At matched `tol = 1e-6` and `H_s` on `th-cl-hua27`, **`Spectral modal-tol6-v2` (`p=6`, `521.77 s`) achieves `2.00e-4` at $\tau = 16$ against the 100% independent 2-site `TDVP` segment of `refs_cache_v3_n16.jls` (`2.77×` faster than `Trapezoid n=16`, `1.56×` faster than `n=8`) and finishes at `1.10e-4` vs $|\psi_{\text{gs}}\rangle$**. `fast-v2` (`p=4`, `269.20 s`) runs **`5.36×` faster than `n=16`** (`1.71×` vs `n=4 sw=2`, `1.14×` vs `sw=1`), whereas `modal-hyb-v2` (`423.95 s`, `peak χ_stage = 200`) degrades **`7.3×` (`1.45e-3`)** at $\tau = 16$.
 3. **Explicit Heun Stability Thresholds**:
    - At $L = 100, P = 16, \tau_{\max} = 1024$ ($h_1 = 0.03125$), all four arms start inside the stable regime and cross $\Delta\tau_{\text{crit}} = 0.029037$ sequentially on Panels 3, 4, 5, and 6 ($\tau_{\text{crit}} = 0.0938, 0.1563, 0.2813, 0.5313$), matching Zima et al. Fig. 2.
-4. **Logarithmic-Grid TDVP Breakdown at $dt = 2.0$ (Backward-Step Overflow)**:
-   - At $L = 100$, 2-site `ITensorMPS.tdvp` tracks the trajectory with error $\le 1.87 \times 10^{-3}$ *(measured vs `v1` `refs_cache_n16.jls`)* while $dt \le 1.0$ ($e^{+(dt/2)\Lambda} \approx 9\times 10^{14} < 1/\epsilon_{\mathrm{mach}}$), then breaks down abruptly at $dt = 2.0$ ($\text{err} \in [0.27, 0.64]$, $e^{+(dt/2)\Lambda} \approx 8\times 10^{29} \gg 1/\epsilon_{\mathrm{mach}}$ exceeding `Float64` dynamic range during the backward 1-site evolution) at geometrically spaced halting times $\tau = 4, 8, 16, 32$. (Historical dense runs & postmortem are archived in [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md).)
+4. **Logarithmic-Grid TDVP Breakdown Shift (`dt = 8.0` on `H_s` vs `dt = 2.0` on Unshifted `H`)**:
+   - Driving Log-Grid 2-site `ITensorMPS.tdvp` with pre-shifted `H_s` (`18131483`) eliminates the global $-E_0 = +44.13$ backward-step gauge amplification, allowing all four $n$ arms to track `refs_cache_v3_n16.jls` cleanly (`5.7–7.1e-5` error) through `dt = 4.0` before collapsing sharply at **`dt = 8.0`** ($\tau = 24, 40, 72, 136$, halting points $\tau = 16, 32, 64, 128$ in close agreement with Zima et al. Fig. 2). (Historical dense runs & postmortem are archived in [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md).)
 
 ---
 

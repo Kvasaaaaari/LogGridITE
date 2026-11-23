@@ -72,6 +72,10 @@ fig1_series = [
     ),
 ]
 if has_v2_spec:
+    if os.path.isfile(os.path.join(data_dir, "compare_spectral_fast-v2_p4.csv")):
+        fig1_series.append(
+            ("compare_spectral_fast-v2_p4.csv", r"Spectral ($p=4$, fast-v2)", "tab:cyan", "D", "-", 3.6)
+        )
     fig1_series.extend([
         ("compare_spectral_modal-tol6-v2_p6.csv", r"Spectral ($p=6$, modal-tol6)", "tab:red", "o", "-", 3.8),
         ("compare_spectral_modal-hyb-v2_p6.csv",  r"Spectral ($p=6$, modal-hyb)",  "tab:purple", "v", "--", 3.8),
@@ -429,11 +433,11 @@ if str(N) == "100" and loaded_fig1:
 
         leg = ax_t.legend(
             loc="lower right",
-            bbox_to_anchor=(0.985, 0.50),
-            fontsize=6.4,
+            bbox_to_anchor=(0.985, 0.455),
+            fontsize=6.0,
             title="Dashed / open: QN Repro\n(Solid / filled: Paper Fig. 1)",
-            title_fontsize=6.2,
-            labelspacing=0.35,
+            title_fontsize=5.8,
+            labelspacing=0.30,
             frameon=True,
             facecolor="white",
             framealpha=0.94,

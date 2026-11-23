@@ -18,66 +18,67 @@ Canonical record of the $U(1)$ quantum-number-conserving (`conserve_qns = true`)
 | Model | 1D Antiferromagnetic Heisenberg chain ($J=1$, OBC) | $\hat{H} = \sum_{j=1}^{L-1} \left[ \frac{1}{2}(S^+_j S^-_{j+1} + S^-_j S^+_{j+1}) + S^z_j S^z_{j+1} \right]$ |
 | System Size & Grid | $L$, $\tau_{\max}$, $P$ | $L = 100$, $\tau_{\max} = 1024$, $P = 16$ ($\tau_j = 1024 / 2^{16-j}$) |
 | Initial State & Symmetry | $\lvert\psi_0\rangle$, $S^z_{\text{tot}}$ sector | Néel product state $\lvert\uparrow\downarrow\uparrow\downarrow\dots\rangle$ (`conserve_qns = true`, $S^z_{\text{tot}} = 0$) |
-| DMRG Ground-State Energy | $E_0$ | `-44.127739889959` ($\chi_{\text{gs}} = 141$, `84.48 s` in `fig1-qn-base`) |
+| DMRG Ground-State Energy | $E_0$ | `-44.127739892938` ($\chi_{\text{gs}} = 182$ at `cutoff_ref = 1e-12`, `maxdim_ref = 300`; `120.64 s` on `th-cl-rome01n3`, `150.08–155.60 s` on `th-cl-hua27`; earlier `cutoff_ref = 1e-11` gave `-44.127739889959`, $\chi_{\text{gs}} = 141$) |
 | Exact Ferromagnetic Energy | $E_{\max} = (L-1)/4$ | `+24.750000000000` |
-| Full Spectral Width | $\Lambda = E_{\max} - E_0$ | `68.877739889959` |
-| Explicit Stability Threshold | $\Delta\tau_{\text{crit}} = 2 / \Lambda$ | **`0.029036957415`** |
-| Execution Profile | Threading, BLAS & Runtime | Sequential $U(1)$ block-sparse (`threads = 1`, `BLAS = 1`, `threaded_blocksparse = false`); cluster runs execute on LMU `kng` `Julia 1.13.1` (`Manifest.toml` locked on `1.13.2` locally); Round 3 (`18090798–18090802`) ran atop `d104ffb` (`dirty = 13`), pending clean `v3` same-node rerun (`hpc/paper_samenode.sbatch`) |
+| Full Spectral Width | $\Lambda = E_{\max} - E_0$ | `68.877739892938` |
+| Explicit Stability Threshold | $\Delta\tau_{\text{crit}} = 2 / \Lambda$ | **`0.029036957413`** |
+| Execution Profile | Threading, BLAS & Runtime | Sequential $U(1)$ block-sparse (`threads = 1`, `BLAS = 1`, `threaded_blocksparse = false`); LMU `kng` `Julia 1.13.1` (`Manifest.toml` locked on `1.13.2` locally); canonical `v3` same-node campaign (`18131482` `th-cl-rome01n3` AMD EPYC 7352 `Elapsed 03:46:14`, `MaxRSS 2.10 GiB`; `18131483` `th-cl-hua27` Intel Xeon E5-2680 v4 `Elapsed 03:59:37`, `TotalCPU 04:00:40`, `MaxRSS 2.50 GiB`; commit `6f0b4c52`, `dirty = 13`) |
 
 ---
 
 ## 2. Fig. 1 Reproduction: High-Accuracy Convergence on Logarithmic Grids ($L=100, \tau_{\max}=1024, P=16$)
 
-- **Status**: **Completed** across two reference generations (`v1` legacy baseline + `v2` `p=6 :modal` reference; CSVs and manifests in [`cluster_results/paper-L100-P16-fig1-notdvp/`](../cluster_results/paper-L100-P16-fig1-notdvp/), consolidated plots in [`test/fig/figures/`](../test/fig/figures/)), with a clean single-node `v3` pipeline prepared in [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch).
+- **Status**: **Completed (Canonical Same-Node `v3` Campaign + Historical `v1`/`v2` Ablations)**. Same-node Fig. 1 + Fig. 2 CSVs and manifests live in [`cluster_results/paper-itensor-L100-P16-fig12-samenode/`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/), consolidated plots in [`test/fig/figures/`](../test/fig/figures/), and prior `v1`/`v2` ablation runs in [`cluster_results/paper-L100-P16-fig1-notdvp/`](../cluster_results/paper-L100-P16-fig1-notdvp/).
 - **SLURM Jobs & Logs**:
-  - **2026-11-20 (`v2` Shifted-MPO `Trapezoid` & `p=6` `refs_cache_v2_n4.jls`)**: [`fig1-spec-tol6-v2-18090798.out`](../cluster_results/logs/fig1-spec-tol6-v2-18090798.out) (builds `refs_cache_v2_n4.jls` in `2769.70 s` + `modal-tol6-v2`), [`fig1-trap-sh48-18090799.out`](../cluster_results/logs/fig1-trap-sh48-18090799.out) (`H_s n=4, 8`), [`fig1-trap-sh16-18090800.out`](../cluster_results/logs/fig1-trap-sh16-18090800.out) (`H_s n=16`), [`fig1-trap-unsh16-18090801.out`](../cluster_results/logs/fig1-trap-unsh16-18090801.out) (`unsh-fix n=16` control), [`fig1-spec-hyb-v2-18090802.out`](../cluster_results/logs/fig1-spec-hyb-v2-18090802.out) (`modal-hyb-v2`).
-  - **2026-11-17 (`v1` Baseline)**: [`fig1-qn-base-18026685.out`](../cluster_results/logs/fig1-qn-base-18026685.out) (`Spectral p=4,6` + `Trapezoid n=4` + `refs_cache_n4.jls` in `3498.70 s`) and [`fig1-qn-trap-18026686.out`](../cluster_results/logs/fig1-qn-trap-18026686.out) (`Trapezoid n=8, 16`).
-- **MPS Reference (`refs_cache_v2_n4.jls`) & Caveats**: Hybrid 2-site TDVP ($\delta\tau \le 0.05$) + $p=6$ QN Spectral (`init_guess = :auto`, `endpoint = :auto` $\to$ `:modal`, `gmres_tol = 1e-9`) for $\delta\tau > 0.05$, $\chi_{\text{ref}} \le 137$, $\text{cutoff}_{\text{ref}} = 10^{-11}$, `maxdim_ref = 260`. *(Important caveats: first, because `v2` uses `p=6 :modal` beyond $\tau > 0.25$, it shares solver family and `:modal` discretization bias with `Spectral p=6 modal`; second, `cutoff_ref = 1e-11` gives an amplitude floor only $\sqrt{10}\times$ tighter than `cutoff = 1e-10`, leaving $\chi_{\text{ref}} = 133 < \chi_{\text{gs}} = 141$ and $\Delta E = 2.9\times 10^{-9}$ at $\tau = 1024$. Both motivate the upgraded `refs_cache_v3_n16.jls` — 2-site TDVP on $H_s$ through `dτ <= 0.5` / $\tau \le 16$, `cutoff_ref = 1e-12`, `maxdim_ref = 300` — in `hpc/paper_samenode.sbatch`. Meanwhile, `refs_cache_n4.jls` [`v1`] carried a `1.1–3.4e-3` pre-fix `p=4 :quadrature` bias on $\tau \in [4, 128]$; see §2.5.)*
+  - **2026-11-22/23 (`v3` Independent Reference & Fair Same-Node Run)**: [`zima-ref-v3-18131482.out`](../cluster_results/logs/zima-ref-v3-18131482.out) (`th-cl-rome01n3`, builds `refs_cache_v3_n16.jls` in `13191.69 s` / `3.66 h`) and [`zima-bench-v3-18131483.out`](../cluster_results/logs/zima-bench-v3-18131483.out) (`th-cl-hua27`, sequential execution of all Fig. 1 + Fig. 2 arms on one physical CPU node in `03:59:37`).
+  - **2026-11-20 (`v2` Shifted-MPO `Trapezoid` & `p=6` `refs_cache_v2_n4.jls` Ablations)**: [`fig1-spec-tol6-v2-18090798.out`](../cluster_results/logs/fig1-spec-tol6-v2-18090798.out), [`fig1-trap-sh48-18090799.out`](../cluster_results/logs/fig1-trap-sh48-18090799.out), [`fig1-trap-sh16-18090800.out`](../cluster_results/logs/fig1-trap-sh16-18090800.out), [`fig1-trap-unsh16-18090801.out`](../cluster_results/logs/fig1-trap-unsh16-18090801.out), [`fig1-spec-hyb-v2-18090802.out`](../cluster_results/logs/fig1-spec-hyb-v2-18090802.out).
+  - **2026-11-17 (`v1` Baseline)**: [`fig1-qn-base-18026685.out`](../cluster_results/logs/fig1-qn-base-18026685.out) and [`fig1-qn-trap-18026686.out`](../cluster_results/logs/fig1-qn-trap-18026686.out).
+- **MPS Reference (`refs_cache_v3_n16.jls`)**: Constructed on pre-shifted `H_s` at `n_ref = 16`, `cutoff_ref = 1e-12`, `maxdim_ref = 300`. Across Panels 1–10 (`dτ <= 0.5`, $\tau \in [0, 16]$, 160 checkpoints), `advance_ref_interval` uses **independent 2-site `ITensorMPS.tdvp`** (`dt <= 0.025` for `dτ <= 0.05`, `dt <= 0.1` otherwise), completely decoupling the early-to-mid reference from `Spectral`; across Panels 11–16 ($\tau \in (16, 1024]$), it uses `p = 6` `Spectral` (`H_s`, `spectral_width = Λ`, `gmres_tol = 1e-9`). Terminal cross-check against `ITensorMPS.dmrg` $|\psi_{\text{gs}}\rangle$ ($\tau = 1024$): `χ_ref = 170`, `ΔE = 3.12e-10`, **`err_gs = 6.51e-06`**. *(Historical caveat notes for `v1` `refs_cache_n4.jls` and `v2` `refs_cache_v2_n4.jls` are preserved in §2.5.)*
 
-### 2.1 Solver Settings and Summary Table
+### 2.1 Same-Node Solver Settings and Canonical Fig. 1 Summary (`18131483` on `th-cl-hua27`)
 
-All Fig. 1 arms use `maxdim = 200`, `cutoff = 1e-10`, and per-step/per-panel normalization (`normalize_state = true`). `Trapezoid` `v2` arms use the distributed shifted MPO `H_s = heisenberg_mpo(sites; shift = E0)` (`shift = 0.0`, `nsweeps = 2`, `krylovdim = 10`, `gmres_tol = 1e-12`, `init_guess = :auto`), whereas refined `Spectral` arms use unshifted `H` (`shift = E0`) and `gmres_tol = 1e-6` — an explicit solver-tolerance asymmetry against `Trapezoid` (`1e-12`) to be equalized at `tol = 1e-6` on a single node in `hpc/paper_samenode.sbatch`. Because compute nodes span a `2.2×` clock-speed spread (`79.81 s` DMRG on `th-cl-262h03n4` vs `176.57 s` on `th-cl-hua02`), the table below reports **DMRG-normalized ratios (`walltime / t_dmrg`)** alongside raw seconds as an approximate first-order calibration (note that exact cross-method comparison still requires same-node sequential runs due to Roofline and shared-node contention differences):
+All canonical Fig. 1 arms ran sequentially inside one SLURM allocation on **`th-cl-hua27`** (`Intel Xeon E5-2680 v4`, sequential QN `threads = 1, BLAS = 1`, `maxdim = 200`, `cutoff = 1e-10`, distributed pre-shifted MPO `H_s = heisenberg_mpo(sites; shift = E0)`, `shift = 0.0`, `spectral_width = Λ`, matched local GMRES tolerance `gmres_tol = 1e-6`, `normalize_state = true`; DMRG warmup consistency `150.08–155.60 s`):
 
-| Method / Arm | SLURM / Node | CPU Walltime (DMRG ref \| `t / t_dmrg`) | $\chi_{\max}$ (peak / final) | $\tau = 64$ Error | Final $E(\tau=1024)$ | Final Overlap Error |
+| Method / Arm | Config (`sw(2s+1s) / kr / tol / endpoint`) | Same-Node CPU Time (`th-cl-hua27`) | $\chi_{\max}$ (peak / final) | $\tau = 16$ / $64$ Error | Final $E(\tau=1024)$ | Final Err (vs `v3` ref / DMRG $\psi_{\text{gs}}$) |
 |---|---|---|---|---|---|---|
-| **Trapezoid ($n=4$, $H_s$, v2)** | `18090799` / `hua02` | `952.00 s` (`176.57 s` \| **`5.39×`**)* | `108` / `104` | `9.24e-4` | `-44.127739698379` | `1.6985e-4` |
-| **Trapezoid ($n=8$, $H_s$, v2)** | `18090799` / `hua02` | `2567.01 s` (`176.57 s` \| **`14.54×`**)* | `108` / `101` | `2.22e-4` | `-44.127739681788` | `1.7582e-4` |
-| **Trapezoid ($n=16$, $H_s$, v2)** | `18090800` / `262h03n4` | `1621.71 s` (`79.81 s` \| **`20.32×`**) | `111` / `100` | **`8.86e-5`** | `-44.127739688178` | `1.7318e-4` |
-| **Spectral ($p=6$, `modal-tol6-v2`)** | `18090798` / `rome01n1` | `352.68 s` (`98.64 s` \| **`3.58×`**) | `161` / `109` (`χ_state=103`) | `2.74e-4` | `-44.127739831952` | **`1.0214e-4`** |
-| **Spectral ($p=6$, `modal-hyb-v2`)** | `18090802` / `1024us05` | `328.19 s` (`111.87 s` \| **`2.93×`**) | **`145`** / `109` (`χ_state=103`) | `4.31e-4` | `-44.127739832178` | **`1.0584e-4`** |
-| *Legacy `v1` Trapezoid (`n=4/8/16`, unsh)* | `18026685–86` / `lx022, hua19` | `413.95 / 1133.08 / 2107.40 s` (`4.90 / 9.69 / 18.03×`) | `115/108/108` $\to$ `108` | `4.29 / 5.23 / 6.90e-3` | `-44.127739858..859` | `7.64–7.83e-5` *(v1 ref)* |
-| *Legacy `v1` Spectral (`p=4, 6`, base)* | `18026685` / `met-cl-lx022` | `640.57 / 569.21 s` (`84.48 s` \| `7.58 / 6.74×`) | `200` / `109` | `1.37 / 1.16e-2` | `-44.127739811..813` | `1.30–1.32e-4` *(v1 ref)* |
+| **Trapezoid ($n=4$, $H_s$)** | `2+0 / 10 / 1e-6` | `459.99 s` | `108` / `102` | `1.49e-3` / `9.15e-4` | `-44.127739698493` | `1.730e-4` / `1.73e-4` |
+| **Trapezoid ($n=4$, $H_s$, `sw=1` App. B)** | `1+0 / 10 / 1e-6` | **`307.24 s`** | `108` / `102` | `1.49e-3` / `9.14e-4` | `-44.127739696066` | `1.733e-4` / `1.73e-4` |
+| **Trapezoid ($n=8$, $H_s$)** | `2+0 / 10 / 1e-6` | `811.76 s` | `109` / `102` | `3.48e-4` / `2.23e-4` | `-44.127739682445` | `1.778e-4` / `1.78e-4` |
+| **Trapezoid ($n=16$, $H_s$)** | `2+0 / 10 / 1e-6` | `1444.12 s` | `111` / `100` | **`1.99e-4`** / **`9.30e-5`** | `-44.127739686638` | `1.766e-4` / `1.77e-4` |
+| **Spectral ($p=6$, `modal-tol6-v2`, $H_s$)** | `3+0 / 15 / 1e-6 / modal` | `521.77 s` | `161` / `109` (`χ_state=103`) | **`2.00e-4`** / `2.73e-4` | `-44.127739831952` | **`1.098e-4`** / **`1.10e-4`** |
+| **Spectral ($p=6$, `modal-hyb-v2`, $H_s$)** | `2+1 / 15 / 1e-4→1e-6 / modal` | `423.95 s` | `200` / `109` (`χ_state=103`) | `1.45e-3` / `4.71e-4` | `-44.127739832178` | `1.135e-4` / `1.14e-4` |
+| **Spectral ($p=4$, `fast-v2`, $H_s$)** | `2+0 / 10 / 1e-6 / auto` | **`269.20 s`** | `165` / `109` (`χ_state=103`) | `1.85e-3` / `6.91e-4` | `-44.127739831776` | **`1.099e-4`** / **`1.10e-4`** |
 | **Uniform TDVP ($\Delta\tau=0.1$)** | `—` | $>25\text{ h}$ (**SKIPPED**) | — | — | — | — |
 
-*\*`sh n=4, 8` ran on `th-cl-hua02` (`~2.2×` slower per FLOP than `262h03n4` by DMRG time), explaining why `sh n=8` (`2567 s`) exceeded `sh n=16` (`1622 s` on `262h03n4`) in raw walltime; by `t / t_dmrg`, `n=4/8/16` scale cleanly as `5.39× < 14.54× < 20.32×`.*
+### 2.2 Key Scientific Observations (`v3` Fair Same-Node Verification)
 
-### 2.2 Key Scientific Observations
-
-1. **Monotonic $\mathcal{O}(n^{-2})$ Separation through $\tau = 64$ vs. Late-Time Compression Drift (`H_s` + `refs_cache_v2`)**:
-   - Pre-shifting `H_s = heisenberg_mpo(sites; shift = E0)` and evaluating against `refs_cache_v2_n4.jls` eliminates the unshifted QN `densitymatrix` cooling lag on $\tau \in [5, 128]$ (§2.5). At $\tau = 64$, overlap error drops monotonically with $n$: **`9.24e-4`** (`n=4`) $\to$ **`2.22e-4`** (`n=8`) $\to$ **`8.86e-5`** (`n=16`).
-   - Beyond $\tau = 64$, however, `sh Trapezoid` **does not sit on a flat plateau**: on `sh n=16`, overlap error climbs monotonically at every late panel (`8.86e-5` at $\tau=64 \to 1.04e-4 \to 1.26e-4 \to 1.44e-4 \to$ **`1.73e-4`** at $\tau=1024$), energy warms monotonically after $\tau=216$ (`-44.127739796134` $\to$ `-44.127739688178`, leaving $\Delta E = 2.02\times 10^{-7}$ vs `3.1e-8` in unshifted `v1`), terminal errors invert (`n=4: 1.70e-4` slightly below `n=16: 1.73e-4`, `n=8: 1.76e-4`), and bond dimension exhibits a **period-2 substep oscillation** on $\tau \in [544, 1024]$ (`105, 103, 105, 102, ..., 105, 100`). This stems from three coupled effects: (i) non-L-stability ($g(\infty) = -1$) causing sign-flipping SVD truncation residuals; (ii) prior `init_guess = :auto` under `shift = 0` reverting to `copy(b)` once $\|H_s\psi\| \to 0$ (now prevented via `spectral_width = Λ` in [`src/trapezoid.jl#L222-L229`](../src/trapezoid.jl#L222-L229)); and (iii) repeated per-step `cutoff = 1e-10` compressions ($16$ per panel) gradually trimming the ground-state Schmidt tail (`141 -> 109 -> 100`).
-2. **Preconditioned `Spectral` (`modal-tol6-v2` vs. `modal-hyb-v2`) Matches High-Order `Trapezoid` at Mid-to-Late Times**:
-   - Against `refs_cache_v2_n4.jls` (`p=6 :modal`), `modal-tol6-v2` (`p=6`, `tol=1e-6`, `352.68 s` / `3.58×` DMRG) reaches **`8.34e-4`** at $\tau=4$, **`3.66e-4`** at $\tau=8$, **`2.15e-4`** at $\tau=16$, **`1.84e-4`** at $\tau=32$, and **`1.02e-4`** at $\tau=1024$ — clearly superior to `modal-hyb-v2` (`1.11–1.27e-3` on $\tau = 16, 32$, `5.2×–6.9×` higher error despite finishing only ~`22%` faster in DMRG-normalized runtime `2.93×` vs `3.58×`). Because `modal-tol6-v2` runs at `tol=1e-6` vs `Trapezoid`'s `tol=1e-12`, the `5.7×` normalized speedup vs `sh n=16` (`20.32×` vs `3.58×`) and `1.51×` vs `sh n=4` (`5.39×` vs `3.58×`) overstates `Spectral`'s advantage prior to matched-tolerance `v3` tests.
-   - Tracking `maxlinkdim(Ψ)` inside `linsolve` captures transient stage bond growth (`peak χ_stage = 161` in `modal-tol6`, `145` in `modal-hyb`, avoiding `maxdim = 200` saturation) followed by Rank-1 collapse to `109` (`χ_state = 103`) at $\tau \in [256, 1024]$.
+1. **Fair Same-Node Walltime Ordering & `nsweeps = 1` Appendix B Confirmation**:
+   - Eliminating heterogeneous node clock differences and unmatched tolerances restores clean monotonic walltime ordering: `Spectral fast-v2 (p=4)` **`269.20 s`** `< Trapezoid sh-sw1 (n=4, nsweeps=1)` **`307.24 s`** `< Spectral modal-hyb-v2 (p=6)` `423.95 s` `< Trapezoid sh (n=4, nsweeps=2)` `459.99 s` `< Spectral modal-tol6-v2 (p=6)` `521.77 s` `< Trapezoid sh (n=8)` `811.76 s` `< Trapezoid sh (n=16)` `1444.12 s`.
+   - `Trapezoid (n=4, sw=1, tol=1e-6)` cuts CPU time by **`1.50×`** (`459.99 s -> 307.24 s`) with identical accuracy to `nsweeps = 2` at every checkpoint (`1.49e-3`, `9.14e-4`, `1.73e-4`), directly validating Zima et al. Appendix B's single-sweep recipe.
+   - At matched `tol = 1e-6` on the exact same node, **`Spectral modal-tol6-v2` (`521.77 s`) matches `Trapezoid n=16` (`1444.12 s`) accuracy at $\tau = 16$ (`2.00e-4` vs `1.99e-4`) in `2.77×` less time** (`1.56×` faster than `n=8` `811.76 s`), and `fast-v2` (`269.20 s`) runs **`5.36×`** faster than `n=16` (`1.71×` faster than `n=4 sw=2`, `1.14×` faster than `n=4 sw=1`) with `1.85e-3 .. 1.10e-4` error past $\tau = 16$. Meanwhile, `Spectral`'s relative speedup vs `Trapezoid n=4` (`~1.5×–1.7×` matched, vs `~22×` in Zima et al. Fig. 1) pinpoints an algorithmic implementation gap (the paper likely decodes stages or uses stricter single-sweep/BLAS-MKL paths; see [docs/spectral.md](spectral.md) §7).
+2. **Independent `TDVP` Reference Confirms `modal-tol6-v2` Precision and Refutes `modal-hyb-v2` Parity**:
+   - Evaluated against the independent 2-site TDVP segment of `refs_cache_v3_n16.jls` at $\tau = 16$ (`100%` TDVP ref), `modal-tol6-v2` achieves **`2.00e-4`** (virtually identical to `2.15e-4` vs `v2`), whereas `modal-hyb-v2` drops **`7.3×` worse (`1.45e-3`)** and hits `peak χ_stage = 200` on panel 8/9 ($\tau = 4..8$) — confirming `modal-tol6-v2` as the canonical `p=6` Spectral profile.
+3. **Shifted-MPO `Trapezoid`: Monotonic $\mathcal{O}(n^{-2})$ Decay Through $\tau = 64$ vs. Late-Time Compression Drift**:
+   - At $\tau = 64$, `Trapezoid H_s` displays clean $\mathcal{O}(n^{-2})$ separation (`9.15e-4 -> 2.23e-4 -> 9.30e-5`). Past $\tau = 64$, even with `spectral_width = Λ` preventing `:auto` reversion to `copy(b)`, `sh n=16` drifts monotonically upward (`9.30e-5` at $\tau=64 \to 1.08e-4 \to 1.49e-4 \to$ **`1.77e-4`** at $\tau=1024$), warms slightly past $\tau=216$ (`ΔE = 2.06e-7`), and retains the **period-2 substep oscillation** in $\chi$ on $\tau \in [544, 1024]$ (`105, 104, 105, 103, ..., 104, 100`). Keeping `copy(ψ)` (`spectral_width = Λ`) leaves the terminal amplitude unchanged, proving the drift and period-2 beat stem structurally from non-L-stability ($g(\infty) = -1$) coupled with cumulative `cutoff = 1e-10` Schmidt-tail trimming (`182 -> 109 -> 100`). Meanwhile `Spectral p=6` preserves `χ_state = 103` and finishes at **`1.10e-4`** against both `refs_cache_v3` and `ψ_gs` (`ΔE = 6.10e-8`).
 
 ### 2.3 Standalone, Side-by-Side & Direct-Overlay Comparison Figures (Fig. 1)
 
 #### Standalone Reproduction (`fig1_compare_N100`)
 
-![Fig. 1 — Standalone QN Reproduction (L=100, tau_max=1024, t-log tau)](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_compare_N100.png)
+![Fig. 1 — Standalone QN Reproduction (L=100, tau_max=1024, t-log tau)](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_compare_N100.png)
 
 #### Side-by-Side Comparison (`fig1_side_by_side_N100`)
 
-![Side-by-Side: Zima et al. Fig. 1 vs QN Reproduction (L=100)](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_side_by_side_N100.png)
+![Side-by-Side: Zima et al. Fig. 1 vs QN Reproduction (L=100)](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_side_by_side_N100.png)
 
 #### Direct Overlay: Zima et al. Fig. 1 (Solid) vs. Our QN Run (Dashed)
 
-![Direct Overlay: Zima et al. Fig. 1 vs QN Reproduction (L=100)](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_paper_vs_repro_N100.png)
+![Direct Overlay: Zima et al. Fig. 1 vs QN Reproduction (L=100)](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_paper_vs_repro_N100.png)
 
-- Artifact paths: [`fig1_compare_N100.png`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_compare_N100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_compare_N100.pdf), [`fig1_side_by_side_N100.png`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_side_by_side_N100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_side_by_side_N100.pdf), [`fig1_paper_vs_repro_N100.png`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_paper_vs_repro_N100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig1-notdvp/fig1_paper_vs_repro_N100.pdf) (mirrored in [`test/fig/figures/`](../test/fig/figures/)).
+- Artifact paths: [`fig1_compare_N100.png`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_compare_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_compare_N100.pdf), [`fig1_side_by_side_N100.png`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_side_by_side_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_side_by_side_N100.pdf), [`fig1_paper_vs_repro_N100.png`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_paper_vs_repro_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig1_paper_vs_repro_N100.pdf) (mirrored in [`test/fig/figures/`](../test/fig/figures/)).
 - **Direct-overlay comparison notes**:
-  - In the **overlap-error panel** and **upper $\chi_{\max}$ inset**, shifted-MPO `QN Trapezoid` ($n=4, 8, 16$, dashed triangles) overlays Zima et al.'s solid markers across $\tau \in [0.1, 128]$ (monotonic decay down to `8.86e-5` at $\tau=64$ for `n=16`) before drifting slightly upward (`1.04e-4 -> 1.73e-4` over $\tau \in [128, 1024]$ due to late-time `cutoff = 1e-10` compression and period-2 oscillation), while `Spectral p=6` (`modal-tol6-v2`) drops the former `v1` hump to `1.84e-4` at $\tau=32$ and reaches `1.02e-4` at $\tau=1024$ (though evaluated against `v2` `p=6 :modal` ref).
-  - In **CPU time**, heterogeneous hardware (`hua02` vs `262h03n4`) and matched vs unmatched `gmres_tol` (`1e-6` Spectral vs `1e-12` Trapezoid) affect raw vertical ordering (`n=8` on `hua02` plots above `n=16` on `262h03n4`), motivating the single-node `v3` run in `hpc/paper_samenode.sbatch`.
+  - In **CPU time** (top panel and zoom inset), running all curves on `th-cl-hua27` produces clean, non-crossing curves scaling strictly as `O(log τ)`: `Trapezoid (sh)` separates cleanly across `n = 4, 8, 16` (`460 -> 812 -> 1444 s`), while `Spectral (modal-hyb / modal-tol6)` (`424 / 522 s`) tracks tightly below `Trapezoid n=8, 16` (note the 4:1 aspect ratio difference vs the paper's `n=4` curve reflecting matched `tol = 1e-6` + BLAS/solver overhead on Intel E5-2680 v4).
+  - In **overlap error** and **upper $\chi_{\max}$ inset**, shifted `QN Trapezoid` ($n=4, 8, 16$) and `Spectral p=6` (`modal-tol6-v2`) overlay Zima et al.'s solid markers across $\tau \in [0.1, 1024]$ against the independent `v3` reference (`refs_cache_v3_n16.jls`, `err_gs = 6.51e-6`).
 
 ### 2.4 Follow-Up: Two-Round Spectral Stiffness & Solver-Tolerance Ablation (2026-11-18 / 2026-11-20 — Completed)
 
@@ -175,49 +176,51 @@ All Fig. 1 arms use `maxdim = 200`, `cutoff = 1e-10`, and per-step/per-panel nor
 
 ## 3. Fig. 2 Reproduction: Explicit Heun Instability & Log-Grid TDVP Breakdown ($L=100, \tau_{\max}=1024, P=16$)
 
-- **Status**: **Completed** (`Explicit Heun n=2, 4, 8, 16` and `Log-Grid 2-Site TDVP n=2, 4, 8, 16`; CSVs in [`cluster_results/paper-L100-P16-fig2/`](../cluster_results/paper-L100-P16-fig2/), consolidated plots in [`test/fig/figures/`](../test/fig/figures/)). *(Note: current Fig. 2 CSVs from `18026687`/`18030486` were evaluated against legacy `v1` `refs_cache_n16.jls`, so pre-breakdown TDVP errors carry its `~10^-3` transient bias; `hpc/paper_samenode.sbatch` schedules a fresh `H_s` + `v3` evaluation.)*
-- **SLURM Jobs & Logs**: [`fig2-qn-heun-18026687.out`](../cluster_results/logs/fig2-qn-heun-18026687.out) (`refs_cache_n16.jls` in `10048.65 s` + all 4 `Heun` arms in `~240 s` total) and [`fig2-qn-tdvp-18030486.out`](../cluster_results/logs/fig2-qn-tdvp-18030486.out) (`Log-Grid TDVP n=4, 8, 16` with `ITE_TDVP_LOG_STOP_ERR = 0.2`, completing in `~27 min`; `compare_tdvp_log_n2.csv` reused from `fig2-qn-tdvp-18026688`).
+- **Status**: **Completed (Same-Node `v3` `H_s` Run on `th-cl-hua27` + Historical `v1` Baseline)**: `Explicit Heun n=2, 4, 8, 16` and `Log-Grid 2-Site TDVP n=2, 4, 8, 16` with distributed pre-shifted MPO `H_s` and evaluated against `refs_cache_v3_n16.jls`; CSVs in [`cluster_results/paper-itensor-L100-P16-fig12-samenode/`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/), consolidated plots in [`test/fig/figures/`](../test/fig/figures/).
+- **SLURM Jobs & Logs**:
+  - **Canonical `v3` Same-Node (`H_s`, `18131483` on `th-cl-hua27`)**: [`zima-bench-v3-18131483.out`](../cluster_results/logs/zima-bench-v3-18131483.out) (`Heun`: `353 s` total across all 4 arms; `Log-Grid TDVP` with `ITE_TDVP_LOG_STOP_ERR = 0.2`: `7941 s` total reaching `τ = 24, 40, 72, 136`).
+  - *Historical `v1` unshifted `H` baseline (`refs_cache_n16.jls`)*: [`fig2-qn-heun-18026687.out`](../cluster_results/logs/fig2-qn-heun-18026687.out) & [`fig2-qn-tdvp-18030486.out`](../cluster_results/logs/fig2-qn-tdvp-18030486.out) (`cluster_results/paper-L100-P16-fig2/`, where unshifted `H` shifted TDVP breakdown earlier to `dt = 2.0`).
 
 ### 3.1 Top Panel — Explicit Heun Conditional Stability Limit ($\Delta\tau_{\text{crit}} = 2/\Lambda \approx 0.029037$)
 
 With $P = 16, \tau_{\max} = 1024$, the initial panel width is $h_1 = 1024/2^{15} = 0.03125$, so all four arms begin strictly inside the stable region ($dt_1 \in \{0.0156, 0.0078, 0.0039, 0.0020\} < \Delta\tau_{\text{crit}}$) and cross $\Delta\tau_{\text{crit}}$ sequentially one panel apart:
 
-| Arm | Initial $dt_1$ | Step-1 Error | Predicted Panel ($dt > 0.02904$) | Measured Crossing $\tau_{\text{crit}}$ | Blowup (`err > 0.99`) | Total Walltime |
+| Arm | Initial $dt_1$ | Step-1 Error | Predicted Panel ($dt > 0.02904$) | Measured Crossing $\tau_{\text{crit}}$ | Blowup (`err > 0.99`) | Same-Node Walltime (`hua27`) |
 |---|---|---|---|---|---|---|
-| $n = 2$ | `0.0156` | `3.87e-3` | Panel 3 ($dt = 0.03125$) | **`0.09375`** | $\tau = 0.7500$ | `7.85 s` |
-| $n = 4$ | `0.0078` | `4.25e-4` | Panel 4 ($dt = 0.03125$) | **`0.15625`** | $\tau = 0.8750$ | `15.39 s` |
-| $n = 8$ | `0.0039` | `4.72e-5` | Panel 5 ($dt = 0.03125$) | **`0.28125`** | $\tau = 2.2500$ | `39.38 s` |
-| $n = 16$ | `0.0020` | `5.69e-6` | Panel 6 ($dt = 0.03125$) | **`0.53125`** | $\tau = 11.5000$ | `177.43 s` |
+| $n = 2$ | `0.0156` | `3.87e-3` | Panel 3 ($dt = 0.03125$) | **`0.09375`** | $\tau = 0.7500$ | `10.70 s` |
+| $n = 4$ | `0.0078` | `4.25e-4` | Panel 4 ($dt = 0.03125$) | **`0.15625`** | $\tau = 0.8750$ | `21.38 s` |
+| $n = 8$ | `0.0039` | `4.97e-5` | Panel 5 ($dt = 0.03125$) | **`0.28125`** | $\tau = 1.8750$ | `53.85 s` |
+| $n = 16$ | `0.0020` | `6.00e-6` | Panel 6 ($dt = 0.03125$) | **`0.53125`** | $\tau = 13.0000$ | `266.91 s` |
 
 ### 3.2 Bottom Panel — Logarithmic-Grid 2-Site TDVP Stiffness Breakdown (`ITE_TDVP_LOG_STOP_ERR = 0.2`)
 
-Every arm accurately tracks the MPS trajectory while local $dt \le 1.0$, and breaks down sharply at the exact first step where $dt = 2.0$. Because 2-site TDVP projector splitting integrates 1-site tensors **backward in imaginary time** via $\exp(+\frac{dt}{2} H_{\text{eff}}^{(1)})$ (Haegeman et al. 2016; Paeckel et al. 2019; Yang & White 2020), the dynamic-range amplification across $[0, \Lambda]$ jumps from $\exp(+\frac{1.0}{2}\Lambda) \approx e^{34.4} \approx 9\times 10^{14} < 1/\epsilon_{\text{mach}}$ at $dt = 1.0$ to $\exp(+\frac{2.0}{2}\Lambda) \approx e^{68.9} \approx 8\times 10^{29} \gg 1/\epsilon_{\text{mach}}$ at $dt = 2.0$, exhausting IEEE-754 `Float64` dynamic range inside Krylov exponentiation and explaining why all four $n$ arms collapse at the same $dt = 2.0$ threshold regardless of $\tau$ or $\chi$:
+Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before breakdown) through `dt = 4.0` when driven with the shifted MPO `H_s = H - E0 I`, then collapses abruptly at **`dt = 8.0`** ($\tau = 24, 40, 72, 136$). Physically, 2-site TDVP projector splitting integrates 1-site tensors backward in imaginary time via $\exp(+\frac{dt}{2} H_{\text{eff}}^{(1)})$ (Haegeman et al. 2016; Paeckel et al. 2019; Yang & White 2020): in the historical unshifted `H` run (`18030486`), the global $-E_0 = +44.13$ offset added huge positive/negative exponential gauge disparity ($\exp(+44.13 \cdot dt/2) \approx 1.5\times 10^{19}$ already at `dt = 2.0`), triggering premature failure at $\tau = 6, 10, 18, 34$; pre-shifting to `H_s` anchors the ground-state eigenvalue at `0` so stability depends only on the active local tangent-space bandwidth $\Lambda_{\text{eff}}$, shifting the cliff cleanly to `dt = 8.0` (`τ = 16, 32, 64, 128` last pre-breakdown step, closely aligning with Zima et al. Fig. 2):
 
-| Arm | Last Pre-Breakdown Step ($dt = 1.0$, vs `v1` ref) | Breakdown Step ($dt = 2.0$, Halting Point) | Status at Breakdown |
+| Arm | Last Pre-Breakdown Step ($dt = 4.0$, vs `v3` ref) | Breakdown Step ($dt = 8.0$, Halting Point) | Status at Breakdown |
 |---|---|---|---|
-| $n = 2$ | $\tau = 4.0$, $\chi = 22$, `err = 6.8144e-4`, `t = 101.78 s` | $\tau = 6.0$, $\chi = 57$, **`err = 6.4311e-1`**, `t = 121.98 s` | Halted/clipped at $\tau = 4.0$ on plot (`n=2` CSV pre-stop reached $\tau=128$) |
-| $n = 4$ | $\tau = 8.0$, $\chi = 35$, `err = 1.1372e-3`, `t = 250.43 s` | $\tau = 10.0$, $\chi = 73$, **`err = 5.3745e-1`**, `t = 281.54 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
-| $n = 8$ | $\tau = 16.0$, $\chi = 58$, `err = 1.7083e-3`, `t = 620.87 s` | $\tau = 18.0$, $\chi = 92$, **`err = 4.8799e-1`**, `t = 662.07 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
-| $n = 16$ | $\tau = 32.0$, $\chi = 85$, `err = 1.8693e-3`, `t = 1580.99 s` | $\tau = 34.0$, $\chi = 111$, **`err = 2.6823e-1`**, `t = 1626.44 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
+| $n = 2$ | $\tau = 16.0$, $\chi = 61$, `err = 5.6974e-5`, `t = 322.63 s` | $\tau = 24.0$, $\chi = 200$, **`err = 9.9591e-1`**, `t = 409.06 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
+| $n = 4$ | $\tau = 32.0$, $\chi = 94$, `err = 6.8053e-5`, `t = 788.73 s` | $\tau = 40.0$, $\chi = 200$, **`err = 9.9950e-1`**, `t = 891.61 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
+| $n = 8$ | $\tau = 64.0$, $\chi = 111$, `err = 7.1102e-5`, `t = 1901.07 s` | $\tau = 72.0$, $\chi = 200$, **`err = 9.9647e-1`**, `t = 2015.30 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
+| $n = 16$ | $\tau = 128.0$, $\chi = 113$, `err = 6.8392e-5`, `t = 4510.23 s` | $\tau = 136.0$, $\chi = 200$, **`err = 9.9582e-1`**, `t = 4625.59 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
 
 ### 3.3 Standalone, Side-by-Side & Direct-Overlay Comparison Figures (Fig. 2)
 
 #### Standalone Reproduction (`fig2_compare_N100`)
 
-![Fig. 2 — Standalone QN Reproduction (L=100, tau_max=1024, P=16)](../cluster_results/paper-L100-P16-fig2/fig2_compare_N100.png)
+![Fig. 2 — Standalone QN Reproduction (L=100, tau_max=1024, P=16)](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_compare_N100.png)
 
 #### Side-by-Side Comparison (`fig2_side_by_side_N100`)
 
-![Side-by-Side: Zima et al. Fig. 2 vs QN Reproduction (L=100, P=16)](../cluster_results/paper-L100-P16-fig2/fig2_side_by_side_N100.png)
+![Side-by-Side: Zima et al. Fig. 2 vs QN Reproduction (L=100, P=16)](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_side_by_side_N100.png)
 
 #### Direct Overlay: Zima et al. Fig. 2 (Solid) vs. Our QN Run (Dashed)
 
-![Direct Overlay: Zima et al. Fig. 2 vs QN Reproduction (L=100, P=16)](../cluster_results/paper-L100-P16-fig2/fig2_paper_vs_repro_N100.png)
+![Direct Overlay: Zima et al. Fig. 2 vs QN Reproduction (L=100, P=16)](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_paper_vs_repro_N100.png)
 
-- Artifact paths: [`fig2_compare_N100.png`](../cluster_results/paper-L100-P16-fig2/fig2_compare_N100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig2/fig2_compare_N100.pdf), [`fig2_side_by_side_N100.png`](../cluster_results/paper-L100-P16-fig2/fig2_side_by_side_N100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig2/fig2_side_by_side_N100.pdf), [`fig2_paper_vs_repro_N100.png`](../cluster_results/paper-L100-P16-fig2/fig2_paper_vs_repro_N100.png) / [`.pdf`](../cluster_results/paper-L100-P16-fig2/fig2_paper_vs_repro_N100.pdf) (mirrored in [`test/fig/figures/`](../test/fig/figures/)).
+- Artifact paths: [`fig2_compare_N100.png`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_compare_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_compare_N100.pdf), [`fig2_side_by_side_N100.png`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_side_by_side_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_side_by_side_N100.pdf), [`fig2_paper_vs_repro_N100.png`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_paper_vs_repro_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/fig2_paper_vs_repro_N100.pdf) (mirrored in [`test/fig/figures/`](../test/fig/figures/)).
 - **Direct-overlay comparison notes**:
   - **Top panel (`Explicit Heun`)**: Sequential threshold crossings ($\tau_{\text{crit}} \approx 0.094, 0.156, 0.281, 0.531$), pre-collapse geometric scallops, and exact panel-by-panel divergence times align cleanly with Zima et al. Fig. 2. (The paper's threshold arrows appear shifted by $\sim 10\%$ earlier—likely plotting the panel midpoint or exact $\tau_j$ rather than $\tau + dt$.)
-  - **Bottom panel (`Log-Grid TDVP`)**: Both error magnitudes (`10^-4 .. 1.9e-3`) and the $2\times$ geometric separation of halting points (`4, 8, 16, 32` in our pre-breakdown step vs. `~10, 20, 40, 80` in the paper) match qualitatively and structurally; our TDVP breaks one step earlier ($dt = 2.0$ vs. $\sim 4\text{--}5$ in the paper, reflecting `ITensorMPS.tdvp`'s Krylov/projector behavior relative to the paper's custom TDVP stepper).
+  - **Bottom panel (`Log-Grid TDVP`)**: Both the inverted early-$n$ curve ordering ($n=16 > n=8 > n=4 > n=2$ over $\tau \in [0.1, 10]$ due to cumulative 2-site/1-site projector truncation at `cutoff = 1e-10`), the $10^{-5}\text{–}10^{-3}$ error magnitude, and the $2\times$ geometric halting cascade (`τ = 16, 32, 64, 128` at `dt = 4.0`, breaking at `dt = 8.0` vs paper's `~10, 20, 40, 80`) closely match Zima et al. Fig. 2.
 
 ---
 
@@ -301,6 +304,7 @@ Every arm accurately tracks the MPS trajectory while local $dt \le 1.0$, and bre
   sacct -j "$JREF,<bench_jobid>" --format=JobID,NodeList,Elapsed,TotalCPU,MaxRSS,State
 
   # Local plotting (writes standalone + direct-overlay + ablation comparison figures)
+  .venv/bin/python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig12-samenode 100 1024
   .venv/bin/python test/fig/plot_compare.py cluster_results/paper-L100-P16-fig1-notdvp 100 1024
   .venv/bin/python test/fig/plot_compare.py cluster_results/paper-L100-P16-fig2 100 1024
   ```
