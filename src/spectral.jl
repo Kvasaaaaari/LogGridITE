@@ -91,7 +91,8 @@ using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
 
-export spectral_rule, gauss_legendre, spectral_step
+export spectral_rule, gauss_legendre, spectral_step,
+       eval_stage_mps, stage_mode_norms, stage_rel_residual
 
 # ===========================================================================
 # Gauss-Legendre rule and Legendre data
@@ -296,6 +297,85 @@ function _coefficient(Ψ::MPS, t::Index, m::Int)
     return MPS(tensors)
 end
 
+"""
+    eval_stage_mps(Ψ, t, xs; maxdim=nothing, cutoff=0.0)
+    eval_stage_mps(Ψ, t, x::Real; maxdim=nothing, cutoff=0.0)
+
+Evaluate the Legendre-basis stage MPS `Ψ` at normalized panel coordinate(s)
+`x ∈ [-1, 1]` via `∑_{m=0}^{p-1} P_m(x) |c_m⟩`, optionally compressing each
+extracted physical MPS with `(maxdim, cutoff)`.  Contracts `Ψ[1]` with the
+stage weight vector once after `orthogonalize!(Ψ, 1)` (only `LinearAlgebra`
+recurrence + ITensor tensor contraction; no library equivalent exists).
+"""
+function eval_stage_mps(
+        Ψ::MPS, t::Index, xs::AbstractVector{<:Real};
+        maxdim::Union{Nothing, Int} = nothing, cutoff::Real = 0.0
+    )
+    p = dim(t)
+    orthogonalize!(Ψ, 1)
+    Pmat = _legendre_all(Float64.(xs), p - 1)
+    use_qns = hasqns(Ψ)
+    td = dag(t)
+    tail = ITensor[Ψ[j] for j in 3:length(Ψ)]
+    out = Vector{MPS}(undef, length(xs))
+    for i in eachindex(xs)
+        w_t = use_qns ? ITensor(QN(), td) : ITensor(0.0, td)
+        for m in 1:p
+            val = Pmat[i, m]
+            iszero(val) || (w_t[td => m] = val)
+        end
+        first = (Ψ[1] * w_t) * Ψ[2]
+        tensors = Vector{ITensor}(undef, length(Ψ) - 1)
+        tensors[1] = first
+        for j in eachindex(tail)
+            tensors[j + 1] = tail[j]
+        end
+        ψx = MPS(tensors)
+        if !isnothing(maxdim)
+            truncate!(ψx; maxdim, cutoff)
+        end
+        out[i] = ψx
+    end
+    return out
+end
+
+function eval_stage_mps(
+        Ψ::MPS, t::Index, x::Real;
+        maxdim::Union{Nothing, Int} = nothing, cutoff::Real = 0.0
+    )
+    return first(eval_stage_mps(Ψ, t, Float64[Float64(x)]; maxdim, cutoff))
+end
+
+"""
+    stage_mode_norms(Ψ, t)
+
+Return the Euclidean norms `[‖|c_0⟩‖, …, ‖|c_{p-1}⟩‖]` of the Legendre modes
+in stage MPS `Ψ`.  Since sites `2..L+1` are right-isometric after
+`orthogonalize!(Ψ, 1)`, each norm equals `norm(Ψ[1] * onehot(dag(t) => m))`
+exactly in `O(p * χ)` flops without building `p` full MPS copies.
+"""
+function stage_mode_norms(Ψ::MPS, t::Index)
+    orthogonalize!(Ψ, 1)
+    td = dag(t)
+    return Float64[norm(Ψ[1] * onehot(td => m)) for m in 1:dim(t)]
+end
+
+"""
+    stage_rel_residual(M, Ψ, rhs)
+
+Compute the relative linear-solve residual `‖M|Ψ⟩ - |rhs⟩‖ / ‖|rhs⟩‖` in
+`O(L χ^3 D^2)` using `ITensorMPS.inner(M, Ψ, M, Ψ)` (no MPO-MPS `apply`
+truncation).  Because `(‖MΨ‖^2 - 2 Re⟨rhs|M|Ψ⟩ + ‖rhs‖^2)` subtracts two large
+near-equal norms, cancellation floors accuracy near `sqrt(eps(Float64)) ≈ 1e-8`.
+"""
+function stage_rel_residual(M::MPO, Ψ::MPS, rhs::MPS)
+    a = real(inner(M, Ψ, M, Ψ))
+    b = real(inner(rhs', M, Ψ))
+    c = real(inner(rhs, rhs))
+    c > 0.0 || return NaN
+    return sqrt(max(0.0, a - 2.0 * b + c) / c)
+end
+
 # physical MPS at the right panel endpoint x = +1 evaluated directly from the
 # Legendre expansion sum_{m=0}^{p-1} P_m(+1) |c_m> = sum_{m=0}^{p-1} |c_m>
 # without applying H or multiplying by h (avoids O(h Λ) amplification of MPS
@@ -315,6 +395,41 @@ function _modal_endpoint(Ψ::MPS, t::Index; maxdim::Int, cutoff::Real)
     ψb = MPS(tensors)
     truncate!(ψb; maxdim, cutoff)
     return ψb
+end
+
+# Hairer-Wanner (Vol. II, Eq. IV.8.2b) stiffness-free order-2p endpoint weights
+# in the Legendre mode basis:
+#   2 e_1^T S_leg^{-1} c = 2 * sum_{mu ≡ p-1 (mod 2)} |c_mu>,
+# giving |psi_b> = (-1)^p |psi_a> + 2 * sum_{mu ≡ p-1 (mod 2)} |c_mu>,
+# which is algebraically identical to |psi_a> - h H_s |c_0> (order 2p Padé [p/p])
+# without applying H or multiplying truncation errors by h.
+function _hw_weights(p::Int)
+    return Float64[((m - 1) % 2) == ((p - 1) % 2) ? 2.0 : 0.0 for m in 1:p]
+end
+
+function _hw_combine(ψ::MPS, delta_ψ::MPS, p::Int; maxdim::Int, cutoff::Real)
+    sgn = iseven(p) ? 1.0 : -1.0
+    if norm(delta_ψ) <= 1e-15 * norm(ψ)
+        return truncate!(sgn * copy(ψ); maxdim, cutoff)
+    end
+    return +(sgn * ψ, delta_ψ; alg = "densitymatrix", maxdim, cutoff)
+end
+
+function _hw_endpoint(Ψ::MPS, ψ::MPS, t::Index, p::Int; maxdim::Int, cutoff::Real)
+    orthogonalize!(Ψ, 1)
+    td = dag(t)
+    alpha = hasqns(Ψ) ? ITensor(QN(), td) : ITensor(0.0, td)
+    w = _hw_weights(p)
+    for m in 1:p
+        iszero(w[m]) || (alpha[td => m] = w[m])
+    end
+    first = (Ψ[1] * alpha) * Ψ[2]
+    tensors = ITensor[first]
+    for j in 3:length(Ψ)
+        push!(tensors, Ψ[j])
+    end
+    delta_ψ = MPS(tensors)
+    return _hw_combine(ψ, delta_ψ, p; maxdim, cutoff)
 end
 
 function _sum_weighted_mps(
@@ -375,6 +490,20 @@ function _use_modal_endpoint(
     return (p >= 6 && c * stiff_scale > 1.0) ||
            chi_stage >= maxdim ||
            c * stiff_scale > 100.0
+end
+
+# Unified endpoint dispatch supporting `:quadrature`, `:modal`, `:hw`, `:auto`,
+# and `:hw_auto` (which stays exact order-2p `:hw` without applying H and only
+# switches to L-damped `:modal` when `chi_stage >= maxdim` or `c * stiff_scale > 100`).
+function _resolve_endpoint_kind(
+        endpoint::Symbol, p::Int, chi_stage::Int, maxdim::Int, c::Real, stiff_scale::Real
+    )
+    endpoint === :quadrature && return :quadrature
+    endpoint === :modal && return (p >= 2 ? :modal : :quadrature)
+    endpoint === :hw && return :hw
+    endpoint === :auto && return (_use_modal_endpoint(:auto, p, chi_stage, maxdim, c, stiff_scale) ? :modal : :quadrature)
+    endpoint === :hw_auto && return ((p >= 2 && (chi_stage >= maxdim || c * stiff_scale > 100.0)) ? :modal : :hw)
+    error("unknown endpoint = $endpoint (use :quadrature, :modal, :hw, :auto, or :hw_auto)")
 end
 
 # Build initial guess for stage block (I_b - c*shift*T_blk)⊗I + c*T_blk⊗H
@@ -457,7 +586,8 @@ end
                   nsweeps=4, nsweeps_1site=0, krylovdim=20, gmres_maxiter=1,
                   gmres_tol=1e-12, tol_sweep1=nothing,
                   init_guess=:auto, endpoint=:quadrature, solver=:coupled,
-                  spectral_width=nothing, normalize_state=false, outputlevel=0)
+                  spectral_width=nothing, normalize_state=false,
+                  return_stage=false, outputlevel=0)
 
 Advance the MPS `ψ` over one positive panel `[a, a+h]` (`h > 0`, `p >= 1`) by
 `p`-stage Gauss-Legendre collocation of
@@ -483,23 +613,35 @@ controls:
   Legendre-Euler when `(h/2)*stiff_scale <= 1`, switches to `:rhs` (`e_1 ⊗ |ψ_a>`)
   on evolved stiff states (`maxlinkdim(ψ) > 1`), and uses `:damped`
   (`c_eff = c / (1 + c*stiff_scale)`) on stiff rank-1 states (`maxlinkdim(ψ) == 1`).
-- `endpoint` (`:quadrature`, `:modal`, `:auto`): `:quadrature` evaluates
-  `|ψ_a> + h*shift*|c_0> - h*H|c_0>`; `:modal` sums the solved Legendre
-  coefficients at `x = +1` (`sum_m |c_m>`) without applying `H` or scaling by
-  `h` (requires `p >= 2`; reduces classical order to `p - 1` and adds L-damping);
+- `endpoint` (`:quadrature`, `:modal`, `:hw`, `:auto`, `:hw_auto`):
+  `:quadrature` evaluates `|ψ_a> + h*shift*|c_0> - h*H|c_0>`;
+  `:modal` sums the solved Legendre coefficients at `x = +1` (`sum_m |c_m>`)
+  without applying `H` or scaling by `h` (requires `p >= 2`; reduces classical
+  order to `p - 1` and adds L-damping);
+  `:hw` applies the Hairer-Wanner identity `2 e_1^T S_leg^{-1} c` to evaluate
+  the exact order-`2p` Padé `[p/p]` endpoint
+  `(-1)^p |ψ_a> + 2 * sum_{m ≡ p-1 (mod 2)} |c_m>` without applying `H` or
+  multiplying truncation errors by `h`;
   `:auto` selects `:modal` (when `p >= 2`) if `(p >= 6 && (h/2)*stiff_scale > 1)`,
-  `chi_stage >= maxdim`, or `(h/2)*stiff_scale > 100`, keeping order-`2p`
-  quadrature on un-truncated low-`p` panels.
+  `chi_stage >= maxdim`, or `(h/2)*stiff_scale > 100`, keeping `:quadrature`
+  on un-truncated low-`p` panels;
+  `:hw_auto` uses `:hw` by default and switches to L-damped `:modal` only when
+  `p >= 2` and `(chi_stage >= maxdim || (h/2)*stiff_scale > 100)`.
 - `solver` (`:coupled`, `:schur`): `:coupled` solves the full `p × p` stage
   system in one `linsolve`; `:schur` applies the orthogonal Real Schur
   decomposition `S_leg = Z T Z'` and back-substitutes the `1×1` / `2×2` real
   diagonal blocks sequentially so each `linsolve` carries at most two modes.
+- `return_stage`: when `true`, includes an extra `stage` field in the returned
+  NamedTuple (in `:coupled` mode: `(; Ψ, t, M, rhs, raw_norm_ratio)`; in
+  `:schur` mode: `(; raw_norm_ratio)`) for post-solve diagnostics and
+  intra-panel polynomial evaluation.  Defaults to `false` (returning the
+  standard 3-field NamedTuple `(; state, c0, info)`).
 
-`p = 1` reduces to the implicit midpoint/trapezoid step (requires `:quadrature`
-or `:auto` endpoint).
+`p = 1` reduces to the implicit midpoint/trapezoid step (requires `:quadrature`,
+`:hw`, `:auto`, or `:hw_auto` endpoint).
 
-Returns `(; state, c0, info)` with
-`info = (; p, nsweeps, nsweeps_1site, maxlinkdim, state_maxlinkdim)`,
+Returns `(; state, c0, info)` (plus `stage` when `return_stage = true`) with
+`info = (; p, nsweeps, nsweeps_1site, maxlinkdim, state_maxlinkdim, endpoint)`,
 where `maxlinkdim` is the stage-MPS bond dimension inside `linsolve` and
 `state_maxlinkdim` is the bond dimension of the endpoint physical MPS `state`.
 
@@ -524,6 +666,7 @@ function spectral_step(
         solver::Symbol = :coupled,
         spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
+        return_stage::Bool = false,
         outputlevel::Int = 0
     )
     h > 0 || throw(ArgumentError("h must be positive"))
@@ -531,8 +674,8 @@ function spectral_step(
     length(H) >= 2 || error("spectral_step requires at least 2 sites")
     hasqns(H) == hasqns(ψ) ||
         error("H and ψ must both conserve QNs or both be dense")
-    endpoint in (:quadrature, :modal, :auto) ||
-        error("unknown endpoint = $endpoint (use :quadrature, :modal, or :auto)")
+    endpoint in (:quadrature, :modal, :hw, :auto, :hw_auto) ||
+        error("unknown endpoint = $endpoint (use :quadrature, :modal, :hw, :auto, or :hw_auto)")
     if endpoint === :modal && p < 2
         throw(ArgumentError("endpoint = :modal requires p >= 2 (for p = 1 it is inconsistent, advancing by h/2)"))
     end
@@ -555,6 +698,8 @@ function spectral_step(
 
     local ψb::MPS
     local c0::MPS
+    local eff_endpoint::Symbol
+    local stage_out = nothing
     chi_stage = 0
 
     if solver === :coupled
@@ -578,9 +723,18 @@ function spectral_step(
         )
         chi_stage = maxlinkdim(Ψ)
         c0 = _coefficient(Ψ, t, 1)
-        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, stiff_scale)
-        ψb = use_modal ? _modal_endpoint(Ψ, t; maxdim, cutoff) :
-                         _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
+        eff_endpoint = _resolve_endpoint_kind(endpoint, p, chi_stage, maxdim, c, stiff_scale)
+        ψb = if eff_endpoint === :modal
+            _modal_endpoint(Ψ, t; maxdim, cutoff)
+        elseif eff_endpoint === :hw
+            _hw_endpoint(Ψ, ψ, t, p; maxdim, cutoff)
+        else
+            _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
+        end
+        if return_stage
+            raw_norm_ratio = norm(ψb) / max(norm(ψ), 1e-300)
+            stage_out = (; Ψ, t, M, rhs, raw_norm_ratio)
+        end
     else
         Sch = schur(rule.S_leg)
         Z, T = Sch.Z, Sch.T
@@ -634,12 +788,20 @@ function spectral_step(
         end
 
         c0 = _sum_weighted_mps(y_blocks, @view(Z[1, :]); maxdim, cutoff)
-        use_modal = _use_modal_endpoint(endpoint, p, chi_stage, maxdim, c, stiff_scale)
-        if use_modal
+        eff_endpoint = _resolve_endpoint_kind(endpoint, p, chi_stage, maxdim, c, stiff_scale)
+        if eff_endpoint === :modal
             w_out = Z' * ones(p)
             ψb = _sum_weighted_mps(y_blocks, w_out; maxdim, cutoff)
+        elseif eff_endpoint === :hw
+            w_hw = Z' * _hw_weights(p)
+            delta_ψ = _sum_weighted_mps(y_blocks, w_hw; maxdim, cutoff)
+            ψb = _hw_combine(ψ, delta_ψ, p; maxdim, cutoff)
         else
             ψb = _quadrature_endpoint(H, ψ, c0, h, shift; maxdim, cutoff)
+        end
+        if return_stage
+            raw_norm_ratio = norm(ψb) / max(norm(ψ), 1e-300)
+            stage_out = (; raw_norm_ratio)
         end
     end
 
@@ -648,10 +810,11 @@ function spectral_step(
     end
 
     if outputlevel >= 1
-        @printf("  -> maxlinkdim = %d (stage = %d)\n", maxlinkdim(ψb), chi_stage)
+        @printf("  -> maxlinkdim = %d (stage = %d, endpoint = %s)\n", maxlinkdim(ψb), chi_stage, eff_endpoint)
     end
 
-    return (; state = ψb, c0, info = (; p, nsweeps, nsweeps_1site, maxlinkdim = chi_stage, state_maxlinkdim = maxlinkdim(ψb)))
+    info = (; p, nsweeps, nsweeps_1site, maxlinkdim = chi_stage, state_maxlinkdim = maxlinkdim(ψb), endpoint = eff_endpoint)
+    return return_stage ? (; state = ψb, c0, info, stage = stage_out) : (; state = ψb, c0, info)
 end
 
 end # module Spectral

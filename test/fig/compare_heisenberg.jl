@@ -214,9 +214,17 @@ function main()
     spec_solver = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_SOLVER", "coupled")))
     spec_shifted_mpo = get(ENV, "ITE_SPECTRAL_SHIFTED_MPO", "1") in ("1", "true", "yes")
     spec_tag = strip(get(ENV, "ITE_SPECTRAL_TAG", ""))
+    spec_interior_n = parse(Int, get(ENV, "ITE_SPECTRAL_INTERIOR", "0"))
+    spec_diag = get(ENV, "ITE_SPECTRAL_DIAG", "0") in ("1", "true", "yes")
     spec_csv_name(p::Int) = isempty(spec_tag) ?
         "compare_spectral_p$(p).csv" :
         "compare_spectral_$(spec_tag)_p$(p).csv"
+    spec_interior_csv_name(p::Int) = isempty(spec_tag) ?
+        "compare_spectral_interior_p$(p).csv" :
+        "compare_spectral_$(spec_tag)_interior_p$(p).csv"
+    spec_diag_csv_name(p::Int) = isempty(spec_tag) ?
+        "compare_spectral_diag_p$(p).csv" :
+        "compare_spectral_$(spec_tag)_diag_p$(p).csv"
     fig2_shifted_mpo = get(ENV, "ITE_FIG2_SHIFTED_MPO", "1") in ("1", "true", "yes")
 
     edges = [j == 0 ? 0.0 : τmax / 2.0^(P - j) for j in 0:P]
@@ -235,7 +243,8 @@ function main()
     println("spectral config      = sweeps=$spec_nsweeps+$spec_nsweeps_1site(1s), krylov=$spec_krylovdim, tol=$spec_tol",
             isnothing(spec_tol_sweep1) ? "" : " (sw1=$spec_tol_sweep1)",
             ", init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver, shifted_mpo=$spec_shifted_mpo",
-            isempty(spec_tag) ? "" : ", tag=$spec_tag")
+            isempty(spec_tag) ? "" : ", tag=$spec_tag",
+            (spec_interior_n > 0 || spec_diag) ? ", interior=$spec_interior_n, diag=$spec_diag" : "")
     println("fig2 config          = shifted_mpo=$fig2_shifted_mpo, tdvp_log_stop_err=$tdvp_log_stop_err")
     println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref, build_ref_only = $build_ref_only)")
     println("overlap metric       = $metric (",
@@ -540,10 +549,13 @@ function main()
                 println("-"^84)
                 H_spec = spec_shifted_mpo ? H_s : H
                 shift_spec = spec_shifted_mpo ? 0.0 : E0
+                want_stage = (spec_solver === :coupled) && (spec_interior_n > 0 || spec_diag)
                 ψ = copy(ψ0)
                 τ = 0.0
                 ttot = 0.0
                 rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                interior_rows = Tuple{Int, Int, Float64, Float64, Float64, Int}[]
+                diag_rows = Tuple{Int, Float64, Float64, Int, Int, String, Float64, Float64, Vector{Float64}}[]
                 for (j, h) in enumerate(widths)
                     local res
                     te = @elapsed begin
@@ -559,10 +571,12 @@ function main()
                             endpoint = spec_endpoint,
                             solver = spec_solver,
                             spectral_width = Λ,
-                            normalize_state = true
+                            normalize_state = true,
+                            return_stage = want_stage
                         )
                         ψ = res.state
                     end
+                    τ_prev = τ
                     τ += h
                     ttot += te
                     χ_stage = res.info.maxlinkdim
@@ -573,12 +587,53 @@ function main()
                     push!(rows, (τ, ttot, χ_stage, E_cur, err))
                     @printf("  panel %2d h=%8.4f τ=%9.4f t=%8.2fs χ_stage=%3d (χ_state=%3d) E=%.10f err=%.2e\n",
                             j, h, τ, ttot, χ_stage, χ_state, E_cur, err)
+                    if want_stage && spec_interior_n > 0
+                        xs = Float64[-1.0 + 2.0 * k / spec_interior_n for k in 1:spec_interior_n]
+                        poly_states = Spectral.eval_stage_mps(res.stage.Ψ, res.stage.t, xs; maxdim, cutoff)
+                        for (k, x_k, ψ_poly) in zip(1:spec_interior_n, xs, poly_states)
+                            nrm = norm(ψ_poly)
+                            if isfinite(nrm) && nrm > 0
+                                ψ_poly /= nrm
+                            end
+                            τ_sub = τ_prev + (h / spec_interior_n) * k
+                            tk = tau_key(τ_sub)
+                            err_poly = haskey(refs, tk) ? overlap_error(ψ_poly, refs[tk]; metric) : NaN
+                            push!(interior_rows, (j, k, x_k, τ_sub, err_poly, maxlinkdim(ψ_poly)))
+                        end
+                    end
+                    if want_stage && spec_diag
+                        mnorms = Spectral.stage_mode_norms(res.stage.Ψ, res.stage.t)
+                        rres = Spectral.stage_rel_residual(res.stage.M, res.stage.Ψ, res.stage.rhs)
+                        ep_str = String(res.info.endpoint)
+                        push!(diag_rows, (j, h, τ, χ_stage, χ_state, ep_str, rres, res.stage.raw_norm_ratio, mnorms))
+                        modes_str = join([@sprintf("%.2e", v) for v in mnorms], ",")
+                        @printf("    [diag ep=%s res=%.2e norm_ratio=%.4f modes=[%s]]\n",
+                                ep_str, rres, res.stage.raw_norm_ratio, modes_str)
+                    end
                     flush(stdout)
                 end
                 @printf("  [Spectral p=%d vs DMRG ψ_gs at τ=%.4f: err_gs=%.2e, ΔE=%.2e]\n",
                         p, τ, overlap_error(ψ, ψ_gs; metric), mps_energy(ψ, H) - E0)
                 flush(stdout)
                 write_compare_csv(joinpath(outdir, spec_csv_name(p)), rows)
+                if !isempty(interior_rows)
+                    open(joinpath(outdir, spec_interior_csv_name(p)), "w") do io
+                        println(io, "panel,substep,x,tau,err_poly,chi_poly")
+                        for (pan, sub, x_k, τ_sub, ep, cp) in interior_rows
+                            @printf(io, "%d,%d,%.10e,%.10e,%.10e,%d\n", pan, sub, x_k, τ_sub, ep, cp)
+                        end
+                    end
+                end
+                if !isempty(diag_rows)
+                    open(joinpath(outdir, spec_diag_csv_name(p)), "w") do io
+                        println(io, "panel,h,tau,chi_stage,chi_state,endpoint,rel_residual,raw_norm_ratio,mode_norms")
+                        for (pan, h_p, τ_p, cs, cst, ep_s, rr, nr, mn) in diag_rows
+                            mn_s = join([@sprintf("%.3e", v) for v in mn], ";")
+                            @printf(io, "%d,%.10e,%.10e,%d,%d,%s,%.10e,%.10e,%s\n",
+                                    pan, h_p, τ_p, cs, cst, ep_s, rr, nr, mn_s)
+                        end
+                    end
+                end
             end
 
             # 1C. Uniform-step 2-site TDVP (Δτ = 0.1) in-process via ITensorMPS.tdvp

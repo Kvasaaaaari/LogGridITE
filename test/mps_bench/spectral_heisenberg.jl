@@ -171,6 +171,51 @@ function main()
         abs(Eq - Ed), overlap_error(vq, vb), rq.info.maxlinkdim, rq.info.state_maxlinkdim
     )
 
+    # ------------------------------------------------------------------
+    # Test B3: Hairer-Wanner :hw endpoint, return_stage, and diagnostics
+    # ------------------------------------------------------------------
+    r1_hw = Spectral.spectral_step(
+        H, ψ0, h1; p = 1, shift = E0, maxdim = 400, cutoff = 0.0,
+        nsweeps, krylovdim, endpoint = :hw
+    )
+    v1_hw = mps_to_vector(r1_hw.state); v1_hw ./= norm(v1_hw)
+    r4_hw = Spectral.spectral_step(
+        H, ψ0, h1; p = pcheck, shift = E0, maxdim = 400, cutoff = 0.0,
+        nsweeps, krylovdim, endpoint = :hw
+    )
+    v4_hw = mps_to_vector(r4_hw.state); v4_hw ./= norm(v4_hw)
+    rq_hw = Spectral.spectral_step(
+        Hq, ψq0, h1; p = pcheck, shift = E0, maxdim = 400, cutoff = 0.0,
+        nsweeps, krylovdim, endpoint = :hw, return_stage = true
+    )
+    vqh = mps_to_vector(MPS([dense(T) for T in rq_hw.state])); vqh ./= norm(vqh)
+    rq_mod = Spectral.spectral_step(
+        Hq, ψq0, h1; p = pcheck, shift = E0, maxdim = 400, cutoff = 0.0,
+        nsweeps, krylovdim, endpoint = :modal
+    )
+    ψ_x1 = Spectral.eval_stage_mps(rq_hw.stage.Ψ, rq_hw.stage.t, 1.0; maxdim = 400, cutoff = 0.0)
+    mnorms = Spectral.stage_mode_norms(rq_hw.stage.Ψ, rq_hw.stage.t)
+    mnorms_ref = Float64[norm(Spectral._coefficient(rq_hw.stage.Ψ, rq_hw.stage.t, m)) for m in 1:pcheck]
+    rres = Spectral.stage_rel_residual(rq_hw.stage.M, rq_hw.stage.Ψ, rq_hw.stage.rhs)
+    _, ψ_gs_q = dmrg(Hq, ψq0; nsweeps = 8, maxdim = [20, 50, 100], cutoff = 1e-13, outputlevel = 0)
+    r_gs_hw = Spectral.spectral_step(
+        Hq, ψ_gs_q, 16.0; p = pcheck, shift = E0, maxdim = 200, cutoff = 1e-10,
+        nsweeps = 2, krylovdim = 10, endpoint = :hw, normalize_state = true
+    )
+    gs_hw_err = overlap_error(r_gs_hw.state, ψ_gs_q)
+    @assert norm(v1_hw - v1) < 1e-10
+    @assert norm(v4_hw - vb) < 1e-10
+    @assert norm(vqh - vb) < 1e-10
+    @assert overlap_error(ψ_x1, rq_mod.state) < 1e-12
+    @assert norm(mnorms - mnorms_ref) < 1e-13
+    @assert isfinite(rres) && rres < 1e-7
+    @assert isfinite(gs_hw_err) && gs_hw_err < 1e-7
+    @printf(
+        "  Test B3 (:hw/diag): p=1 Δ=%.2e, p=4 Δ=%.2e, QN Δ=%.2e, x=1 Δ=%.2e, norm Δ=%.2e, res=%.2e, gs_err=%.2e\n\n",
+        norm(v1_hw - v1), norm(v4_hw - vb), norm(vqh - vb),
+        overlap_error(ψ_x1, rq_mod.state), norm(mnorms - mnorms_ref), rres, gs_hw_err
+    )
+
     # JIT warmup (not timed): the first calls of both steppers pay
     # compilation, which would otherwise dominate the timings below.
     Spectral.spectral_step(H, ψ0, 0.1; p = 2, shift = E0, maxdim = 50,
