@@ -60,13 +60,14 @@ function _trapezoid_rhs_with_norm(
         alg::String = "densitymatrix",
         add_alg::Union{Nothing, String} = nothing
     )
-    Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
+    (isfinite(Δτ) && Δτ > 0) || throw(ArgumentError("Δτ must be finite and positive"))
+    isfinite(shift) || throw(ArgumentError("shift must be finite"))
     length(H) == length(ψ) ||
         throw(ArgumentError("H and ψ must have the same length (got $(length(H)) vs $(length(ψ)))"))
     hasqns(H) == hasqns(ψ) ||
         throw(ArgumentError("H and ψ must both conserve QNs or both be dense"))
     maxdim >= 1 || throw(ArgumentError("maxdim must be >= 1"))
-    cutoff >= 0 || throw(ArgumentError("cutoff must be >= 0"))
+    (isfinite(cutoff) && cutoff >= 0) || throw(ArgumentError("cutoff must be finite and >= 0"))
     alg in ("densitymatrix", "naive", "zipup") ||
         throw(ArgumentError("unknown alg = $alg (use \"densitymatrix\", \"naive\", or \"zipup\")"))
     c = Δτ / 2
@@ -213,11 +214,14 @@ function trapezoid_step(
         normalize_state::Bool = false,
         outputlevel::Int = 0
     )
-    Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
+    (isfinite(Δτ) && Δτ > 0) || throw(ArgumentError("Δτ must be finite and positive"))
+    isfinite(shift) || throw(ArgumentError("shift must be finite"))
     nsweeps >= 1 || throw(ArgumentError("nsweeps must be >= 1"))
     krylovdim >= 1 || throw(ArgumentError("krylovdim must be >= 1"))
     gmres_maxiter >= 1 || throw(ArgumentError("gmres_maxiter must be >= 1"))
-    gmres_tol > 0 || throw(ArgumentError("gmres_tol must be positive"))
+    (isfinite(gmres_tol) && gmres_tol > 0) || throw(ArgumentError("gmres_tol must be finite and positive"))
+    (isnothing(spectral_width) || (isfinite(spectral_width) && spectral_width >= 0)) ||
+        throw(ArgumentError("spectral_width must be finite and >= 0"))
     c = Δτ / 2
 
     if outputlevel >= 1

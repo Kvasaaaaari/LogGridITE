@@ -27,6 +27,7 @@ Checks (no Julia/numerical computation):
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -304,6 +305,25 @@ def check_hpc_sbatch_rules(root: Path, errors: list[str]) -> None:
         if not re.search(r"manifest[\w\-\$\{\}]*\.txt", text):
             errors.append(f"{rel} must write a manifest*.txt provenance file")
 
+        # Unguarded lscpu under strict pipefail aborts if lscpu is unavailable
+        if "pipefail" in text:
+            for lineno, line in enumerate(lines, 1):
+                stripped = line.split("#", 1)[0]
+                if "lscpu" in stripped and "||" not in stripped:
+                    errors.append(
+                        f"{rel}:{lineno} runs unguarded lscpu under pipefail (add '|| echo unknown')"
+                    )
+
+        # Bash syntax check
+        proc = subprocess.run(
+            ["bash", "-n", str(sb)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            errors.append(f"{rel} failed bash -n: {proc.stderr.strip()}")
+
 
 def check_moc_coverage(root: Path, errors: list[str]) -> None:
     """If 000_Index_MOC.md exists, ensure every note in docs/ and ref/ is indexed."""
@@ -351,6 +371,16 @@ def check_markdown_links(root: Path, errors: list[str]) -> None:
             if not rel_path:
                 continue
             resolved = (md.parent / rel_path).resolve()
+            root_resolved = root.resolve()
+            if not resolved.is_relative_to(root_resolved):
+                errors.append(
+                    f"Out-of-repo link in {md.relative_to(root)}: ({target})"
+                )
+                continue
+            rel_to_root = resolved.relative_to(root_resolved)
+            # Skip gitignored runtime log outputs so clean CI clones pass
+            if rel_to_root.parts[:2] == ("cluster_results", "logs"):
+                continue
             if not resolved.exists():
                 errors.append(
                     f"Broken link in {md.relative_to(root)}: ({target})"

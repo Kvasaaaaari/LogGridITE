@@ -91,13 +91,14 @@ function heun_step(
         normalize_state::Bool = false,
         outputlevel::Int = 0
     )
-    dtau > 0 || throw(ArgumentError("dtau must be positive"))
+    (isfinite(dtau) && dtau > 0) || throw(ArgumentError("dtau must be finite and positive"))
+    isfinite(shift) || throw(ArgumentError("shift must be finite"))
     length(H) == length(psi) ||
         throw(ArgumentError("H and psi must have the same length (got $(length(H)) vs $(length(psi)))"))
     hasqns(H) == hasqns(psi) ||
         throw(ArgumentError("H and psi must both conserve QNs or both be dense"))
     maxdim >= 1 || throw(ArgumentError("maxdim must be >= 1"))
-    cutoff >= 0 || throw(ArgumentError("cutoff must be >= 0"))
+    (isfinite(cutoff) && cutoff >= 0) || throw(ArgumentError("cutoff must be finite and >= 0"))
     alg in ("densitymatrix", "naive", "zipup") ||
         throw(ArgumentError("unknown alg = $alg (use \"densitymatrix\", \"naive\", or \"zipup\")"))
     h = dtau

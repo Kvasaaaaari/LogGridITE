@@ -95,9 +95,13 @@ include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
         order = log2(errs[2] / errs[3])
         @test 1.85 <= order <= 2.15
 
-        # Input validation
+        # Input validation (including Inf/NaN finiteness guards)
         @test_throws ArgumentError trapezoid_step(H, ψ0, 0.0)
         @test_throws ArgumentError trapezoid_step(H, ψ0, -0.1)
+        @test_throws ArgumentError trapezoid_step(H, ψ0, Inf)
+        @test_throws ArgumentError trapezoid_step(H, ψ0, NaN)
+        @test_throws ArgumentError trapezoid_step(H, ψ0, 0.1; shift = Inf)
+        @test_throws ArgumentError trapezoid_step(H, ψ0, 0.1; gmres_tol = NaN)
         @test_throws ArgumentError trapezoid_step(Hq, ψ0, 0.1)
         @test_throws ArgumentError trapezoid_step(H, ψ0, 0.1; init_guess = :bogus)
         @test_throws ArgumentError trapezoid_step(H, ψ0, 0.1; add_alg = "bogus")
@@ -130,8 +134,11 @@ include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
         end
         @test norm(ψ_bad) > 10.0
 
-        # Input validation
+        # Input validation (including Inf/NaN finiteness guards)
         @test_throws ArgumentError heun_step(H, ψ0, -0.1)
+        @test_throws ArgumentError heun_step(H, ψ0, Inf)
+        @test_throws ArgumentError heun_step(H, ψ0, NaN)
+        @test_throws ArgumentError heun_step(H, ψ0, 0.1; shift = NaN)
         @test_throws ArgumentError heun_step(Hq, ψ0, 0.1)
         @test_throws ArgumentError heun_step(H, ψ0, 0.1; add_alg = "bogus")
         @test_throws ArgumentError heun_step(H, ψ0, 0.1; alg = "bogus")
@@ -189,8 +196,12 @@ include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
         ψ_mid = eval_stage_mps(r_sp4.stage.Ψ, r_sp4.stage.t, 0.0; maxdim = 64, cutoff = 1e-12)
         @test norm(ψ_mid) > 0
 
-        # Input validation
+        # Input validation (including Inf/NaN finiteness guards)
         @test_throws ArgumentError spectral_step(H, ψ0, 0.0)
+        @test_throws ArgumentError spectral_step(H, ψ0, Inf)
+        @test_throws ArgumentError spectral_step(H, ψ0, NaN)
+        @test_throws ArgumentError spectral_step(H, ψ0, 0.2; shift = Inf)
+        @test_throws ArgumentError spectral_step(H, ψ0, 0.2; gmres_tol = Inf)
         @test_throws ArgumentError spectral_step(H, ψ0, 0.2; p = 0)
         @test_throws ArgumentError spectral_step(H, ψ0, 0.2; p = 1, endpoint = :modal)
         @test_throws ArgumentError spectral_step(Hq, ψ0, 0.2; p = 2)

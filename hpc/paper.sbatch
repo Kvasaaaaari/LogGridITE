@@ -187,7 +187,7 @@ else
 fi
 {
     echo "host=$(hostname)"
-    echo "cpu=$(lscpu 2>/dev/null | awk -F: '/Model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}')"
+    echo "cpu=$( (lscpu 2>/dev/null || true) | awk -F: '/Model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}' )"
     echo "job=${SLURM_JOB_ID:-none} partition=${SLURM_JOB_PARTITION:-none}"
     echo "date=$(date -Is)"
     echo "commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)"

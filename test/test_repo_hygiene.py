@@ -8,6 +8,7 @@ from check_repo_hygiene import (
     ROOT,
     check_hpc_sbatch_rules,
     check_julia_source_rules,
+    check_markdown_links,
     check_naming_and_artifacts,
     run_all_checks,
 )
@@ -89,3 +90,27 @@ def test_rejects_naming_violations(tmp_path: Path) -> None:
     assert any("UPPERCASE.md" in e for e in errors)
     assert any("non-production token" in e for e in errors)
     assert any("test/mps_bench/" in e for e in errors)
+
+
+def test_rejects_sbatch_syntax_and_unguarded_lscpu(tmp_path: Path) -> None:
+    (tmp_path / "hpc").mkdir()
+    (tmp_path / "hpc" / "broken.sbatch").write_text(
+        "#!/bin/bash -l\nset -euo pipefail\nCPU=$(lscpu | awk '/Model/{print}')\nif [ 1; then\necho hi > manifest.txt\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_hpc_sbatch_rules(tmp_path, errors)
+    assert any("unguarded lscpu" in e for e in errors)
+    assert any("failed bash -n" in e for e in errors)
+
+
+def test_markdown_links_reject_repo_escape_and_allow_gitignored_logs(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "note.md").write_text(
+        "[ext](../../other_repo/README.md)\n[log](../cluster_results/logs/job.out)\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_markdown_links(tmp_path, errors)
+    assert any("Out-of-repo link" in e for e in errors)
+    assert not any("cluster_results/logs" in e for e in errors)

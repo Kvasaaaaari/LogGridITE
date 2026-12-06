@@ -12,8 +12,8 @@ import csv
 import os
 import sys
 
-import numpy as np
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -293,7 +293,7 @@ for nper, color, marker, ls in fig2_n_styles:
                 over = np.flatnonzero(err_g > tdvp_log_stop_err)
                 if over.size > 0:
                     halted = True
-                    cut = int(over[0]) if int(over[0]) >= 1 else 1
+                    cut = max(int(over[0]), 1)
                     tau_g, err_g = tau_g[:cut], err_g[:cut]
             tdvp_err_vals.append(err_g)
             fig2_tau_vals.append(tau_g)
@@ -335,7 +335,7 @@ if loaded_fig2:
             tc = tau_crit_map[nper]
             ax_heun.annotate(
                 "", xy=(tc, y_h_lo * 28.0), xytext=(tc, y_h_lo * 1.15),
-                arrowprops=dict(arrowstyle="-|>", color=color, lw=1.5, mutation_scale=11),
+                arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.5, "mutation_scale": 11},
                 zorder=5,
             )
 
@@ -349,7 +349,7 @@ if loaded_fig2:
         ax_tdvp.plot([tx], [ty], linestyle="None", color=color, marker=marker, ms=6.8, zorder=5)
         ax_tdvp.annotate(
             "", xy=(tx, ty * 0.78), xytext=(tx, y_t_lo * 1.15),
-            arrowprops=dict(arrowstyle="-|>", color=color, lw=1.5, mutation_scale=11),
+            arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.5, "mutation_scale": 11},
             zorder=5,
         )
     ax_tdvp.set_xlabel(r"$\tau$", fontsize=10)
@@ -439,8 +439,8 @@ if str(N) == "100" and loaded_fig1:
             if d is None:
                 continue
             tau, t, chi, err = d["tau"], d["time"], d["chi"], d["err"]
-            kw = dict(linestyle="--", color=color, marker=marker, mfc="none",
-                      mec=color, mew=1.0, lw=1.45, alpha=0.92, zorder=6)
+            kw = {"linestyle": "--", "color": color, "marker": marker, "mfc": "none",
+                      "mec": color, "mew": 1.0, "lw": 1.45, "alpha": 0.92, "zorder": 6}
             ax_t.plot(tau, t, ms=ms * 0.9, label=f"QN {label}", **kw)
             ax_chi.plot(tau, chi, ms=ms * 0.55, **kw)
             ax_zm.plot(tau, t, ms=ms * 0.6, **kw)
@@ -516,7 +516,7 @@ if str(N) == "100" and loaded_fig2 and float(tau_max) >= 500:
                 tc = tau_crit_map[nper]
                 ax_h2.annotate(
                     "", xy=(tc, 8.675e-7 * 45.0), xytext=(tc, 8.675e-7 * 1.4),
-                    arrowprops=dict(arrowstyle="-|>", color=color, ls="--", lw=1.2, mutation_scale=9),
+                    arrowprops={"arrowstyle": "-|>", "color": color, "ls": "--", "lw": 1.2, "mutation_scale": 9},
                     zorder=6,
                 )
 
@@ -531,7 +531,7 @@ if str(N) == "100" and loaded_fig2 and float(tau_max) >= 500:
                         over = np.flatnonzero(err_g > tdvp_log_stop_err)
                         if over.size > 0:
                             halted = True
-                            cut = int(over[0]) if int(over[0]) >= 1 else 1
+                            cut = max(int(over[0]), 1)
                             tau_g, err_g = tau_g[:cut], err_g[:cut]
                     ax_t2.plot(
                         tau_g, err_g, "--", color=color, marker=marker,
@@ -546,7 +546,7 @@ if str(N) == "100" and loaded_fig2 and float(tau_max) >= 500:
                         )
                         ax_t2.annotate(
                             "", xy=(tx, ty * 0.72), xytext=(tx, 9.142e-7 * 1.4),
-                            arrowprops=dict(arrowstyle="-|>", color=color, ls="--", lw=1.2, mutation_scale=9),
+                            arrowprops={"arrowstyle": "-|>", "color": color, "ls": "--", "lw": 1.2, "mutation_scale": 9},
                             zorder=7,
                         )
 

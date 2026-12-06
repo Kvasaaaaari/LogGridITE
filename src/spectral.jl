@@ -669,7 +669,8 @@ function spectral_step(
         return_stage::Bool = false,
         outputlevel::Int = 0
     )
-    h > 0 || throw(ArgumentError("h must be positive"))
+    (isfinite(h) && h > 0) || throw(ArgumentError("h must be finite and positive"))
+    isfinite(shift) || throw(ArgumentError("shift must be finite"))
     p >= 1 || throw(ArgumentError("p must be >= 1"))
     length(H) >= 2 || throw(ArgumentError("spectral_step requires at least 2 sites"))
     length(H) == length(ψ) ||
@@ -677,12 +678,14 @@ function spectral_step(
     hasqns(H) == hasqns(ψ) ||
         throw(ArgumentError("H and ψ must both conserve QNs or both be dense"))
     maxdim >= 1 || throw(ArgumentError("maxdim must be >= 1"))
-    cutoff >= 0 || throw(ArgumentError("cutoff must be >= 0"))
+    (isfinite(cutoff) && cutoff >= 0) || throw(ArgumentError("cutoff must be finite and >= 0"))
     nsweeps >= 1 || throw(ArgumentError("nsweeps must be >= 1"))
     nsweeps_1site >= 0 || throw(ArgumentError("nsweeps_1site must be >= 0"))
     krylovdim >= 1 || throw(ArgumentError("krylovdim must be >= 1"))
     gmres_maxiter >= 1 || throw(ArgumentError("gmres_maxiter must be >= 1"))
-    gmres_tol > 0 || throw(ArgumentError("gmres_tol must be positive"))
+    (isfinite(gmres_tol) && gmres_tol > 0) || throw(ArgumentError("gmres_tol must be finite and positive"))
+    (isnothing(spectral_width) || (isfinite(spectral_width) && spectral_width >= 0)) ||
+        throw(ArgumentError("spectral_width must be finite and >= 0"))
     endpoint in (:quadrature, :modal, :hw, :auto, :hw_auto) ||
         throw(ArgumentError("unknown endpoint = $endpoint (use :quadrature, :modal, :hw, :auto, or :hw_auto)"))
     if endpoint === :modal && p < 2

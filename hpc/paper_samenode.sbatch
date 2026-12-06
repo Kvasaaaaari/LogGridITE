@@ -79,7 +79,7 @@ export ITE_TDVP_LOG_STOP_ERR
 
 mkdir -p logs "$OUT"
 
-CPU_MODEL="$(lscpu 2>/dev/null | awk -F: '/Model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}')"
+CPU_MODEL="$( (lscpu 2>/dev/null || true) | awk -F: '/Model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}' )"
 MANIFEST_FILE="$OUT/manifest-samenode-${ITE_STAGE}-${SLURM_JOB_ID:-local}.txt"
 {
     echo "host=$(hostname)"
