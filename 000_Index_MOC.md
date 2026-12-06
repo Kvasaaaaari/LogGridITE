@@ -13,6 +13,7 @@
 | If you want to… | Read |
 |---|---|
 | understand the project and run something | [`README.md`](README.md) |
+| grasp the algorithmic motivation & design progression (ODEs → MPS → $SU(2)$) | [`docs/algorithm_overview.md`](docs/algorithm_overview.md) |
 | see what is planned, done, or blocked | [`PROJECT.md`](PROJECT.md) |
 | know the coding/layout rules | [`AGENTS.md`](AGENTS.md) |
 | understand the trapezoid method | [`docs/trapezoid.md`](docs/trapezoid.md) |
@@ -39,6 +40,10 @@
 
 ### Methods
 
+- **Algorithmic overview** — [`docs/algorithm_overview.md`](docs/algorithm_overview.md):
+  peer-facing design progression from imaginary-time spectral filtering and implicit
+  log-grid stepping through Gauss–Legendre collocation, MPS/QN mapping, local `linsolve`,
+  and the non-Abelian $SU(2)$ / `Telum.jl` roadmap.
 - **Implicit trapezoid** (primary) — [`docs/trapezoid.md`](docs/trapezoid.md):
   Eq. (4) of Zima et al., shift `H -> H - E0`, density-matrix RHS, delegated
   `ITensorMPS.linsolve`, QN path, verification table.
@@ -83,6 +88,10 @@
 
 - **Reference index** — [`ref/README.md`](ref/README.md): what is reference
   code, what is investigation, and why none of it is a second production path.
+- **Expanded algorithmic tutorial** — [`ref/algorithm_tutorial.md`](ref/algorithm_tutorial.md):
+  full pedagogical companion to [`docs/algorithm_overview.md`](docs/algorithm_overview.md)
+  with explicit Butcher tableaux, tridiagonal $\tilde S$, block-MPO channel matrices, and
+  multi-index $(L, R) / (L_b, R_b)$ contraction recurrences.
 - **Hand-written solver** — [`ref/custom_linsolver.md`](ref/custom_linsolver.md):
   formulas and algorithm of the removed two-site DMRG-GMRES solver, plus the
   delegation history and the formula-level comparison with `ITensorMPS.linsolve`.
@@ -130,21 +139,23 @@
 | Document | Role | Status | Inbound from |
 |---|---|---|---|
 | [`README.md`](README.md) | entry point, environment, quick commands | current | MOC |
-| [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-11-03) | README, MOC, benchmarks, hpc |
+| [`PROJECT.md`](PROJECT.md) | plan, baseline, milestones, decisions | active (2026-12-03) | README, MOC, benchmarks, hpc |
 | [`AGENTS.md`](AGENTS.md) | coding, layout, and folder/naming rules | current | README, MOC, ref, telum_migration |
+| [`docs/algorithm_overview.md`](docs/algorithm_overview.md) | peer-facing algorithmic motivation & design progression | current (concise review) | MOC, ref |
 | [`docs/trapezoid.md`](docs/trapezoid.md) | canonical trapezoid note | verified; 2026-11-20 shifted-MPO QN fix verified | README, MOC, spectral, heun, bench |
 | [`docs/spectral.md`](docs/spectral.md) | canonical spectral note | verified (`p=1..8`, dense & QN); 2026-11-20 Two-Round ablation resolved | README, MOC, trapezoid, bench |
 | [`docs/heun.md`](docs/heun.md) | canonical Heun note | explicit control; Fig. 2 thresholds recorded | README, MOC, trapezoid, test |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Central benchmark index | current (dual-tier architecture) | README, MOC, PROJECT, test/fig |
 | [`docs/benchmarks_pilot_L16.md`](docs/benchmarks_pilot_L16.md) | Fig. 1 & Fig. 2 workstation pilot record ($L = 16$) | **deprecated** (superseded dense pilot) | benchmarks, MOC, test/fig |
-| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | data updated 2026-11-20 | benchmarks, MOC, hpc, reports |
-| [`docs/telum_migration.md`](docs/telum_migration.md) | ITensor → Telum.jl porting guide | planning (unexecuted) | MOC, AGENTS |
+| [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) | Paper-scale benchmark record ($L = 100$, QN) | finalized 2026-12-04 (`18438277`) | benchmarks, MOC, hpc, reports |
+| [`docs/telum_migration.md`](docs/telum_migration.md) | ITensor → Telum.jl porting guide & M4 capability matrix | M4 source audit synced 2026-12-05 (pre-porting) | MOC, AGENTS |
 | [`test/README.md`](test/README.md) | test index and commands | current | README, MOC, test/fig |
 | [`test/mps_bench/README.md`](test/mps_bench/README.md) | small-system results | current; print-only data | MOC, test, docs |
 | [`test/fig/README.md`](test/fig/README.md) | Fig. 1 & Fig. 2 runner and artifacts | current (2026-11-11) | README, MOC, test, benchmarks |
 | [`hpc/README.md`](hpc/README.md) | cluster runbook | current (2026-11-11) | README, MOC, PROJECT |
 | [`reports/README.md`](reports/README.md) | dated audit & canonical-map index | current (read-only archive) | MOC |
 | [`ref/README.md`](ref/README.md) | reference-code index | current | README, MOC, AGENTS |
+| [`ref/algorithm_tutorial.md`](ref/algorithm_tutorial.md) | expanded pedagogical tutorial companion to `algorithm_overview.md` | reference (2026-12-03) | ref, MOC, algorithm_overview |
 | [`ref/custom_linsolver.md`](ref/custom_linsolver.md) | removed solver, formulas, delegation history | historical | ref, MOC, trapezoid |
 | [`ref/itensor_symmetry.md`](ref/itensor_symmetry.md) | QN/symmetry investigation (audited 2026-11-21) | reference | ref, MOC, docs, telum_symmetry_comparison |
 | [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md) | ITensors vs. Telum.jl symmetry protection comparison | reference (2026-11-21) | ref, MOC, telum_migration, opsum_mpo_design |

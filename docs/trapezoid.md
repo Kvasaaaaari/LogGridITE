@@ -105,7 +105,7 @@ stored `[F8]`, so the pole divergence remains an analysis rather than a
 measurement; for the separate comparison between an **unshifted MPO** $\hat H$
 with scalar `shift = E0` (including the `add_cutoff`-compensated control
 `compare_trapezoid_unsh-fix_n16.csv`, Job `18090801`) and the distributed
-shifted MPO $\hat H_s$, see [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5.
+shifted MPO $\hat H_s$, see [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) §2.
 
 With the shift, $\lambda=E-E_0\in[0,\Lambda]$ and the pole is never reached:
 
@@ -324,7 +324,7 @@ statements are irrelevant here `[RECON]`.
 |---|---|---|---|
 | forward Euler | $1-z$ | $z\le2$, i.e. $\Delta\tau\le2/\Lambda$ | fails once $\Delta\tau\Lambda>2$, from the first or second panel `[PAPER, App. A]` |
 | Heun (predictor–corrector) | $1-z+\frac{z^2}{2}$ | $0\le z\le2$, i.e. $\Delta\tau\le2/\Lambda$ | fails; see [`heun.md`](heun.md) |
-| trapezoid, no shift | Eq. (8) with $z=\Delta\tau E$ | pole at $E=-2/\Delta\tau$; diverges if $\lvert E_0\rvert\ge2/\Delta\tau$ | expected to fail; bare `shift=0` pole run not measured `[F8]` (unshifted-MPO + scalar `shift=E0` control `unsh-fix n=16` in [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5) |
+| trapezoid, no shift | Eq. (8) with $z=\Delta\tau E$ | pole at $E=-2/\Delta\tau$; diverges if $\lvert E_0\rvert\ge2/\Delta\tau$ | expected to fail; bare `shift=0` pole run not measured `[F8]` (unshifted-MPO + scalar `shift=E0` control `unsh-fix n=16` in [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) §2) |
 | trapezoid, shifted | Eq. (8), $z=\Delta\tau(E-E_0)\ge0$ | none | stable for any $\Delta\tau$ |
 
 The first two rows are the reason the paper needs an implicit method at all;
@@ -504,10 +504,10 @@ run, `NOT MEASURED` means no run exists.
 | the code solves (3) / Eq. (4) of the paper | `_trapezoid_rhs_with_norm` builds `b=(1+c s)ψ-cHψ`; `linsolve(H,b,x0,1-c s,c)` | MATCH |
 | the $n$-steps-per-panel grid of the paper is what the benchmarks use | `panel_grid`, [`heisenberg_common.jl:95-102`](../test/mps_bench/heisenberg_common.jl#L95-L102) | MATCH |
 | one step agrees with the dense solution of the same linear system | Test A | recorded; table is print-only `[F5]` |
-| QN and dense indices agree | Test A2 (`\|ΔE\| = 8.4e-12` at $N=8$); distributed shifted MPO `H_s` at $L=100$ (`18090799–18090801`) | **RESOLVED** (`2026-11-20`; [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5) |
+| QN and dense indices agree | Test A2 (`\|ΔE\| = 8.4e-12` at $N=8$); distributed shifted MPO `H_s` at $L=100$ (`18090799–18090801`, finalized `18438277`) | **RESOLVED** (`2026-11-20`; [`paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) §2, [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.1) |
 | the evolved state converges as $O(n^{-2})$ | Test C (`N=8,10`); $L=100$ QN `H_s` (`9.24e-4 -> 2.22e-4 -> 8.86e-5` at $\tau=64$ for $n=4,8,16$) | MATCH (`2026-11-20` on $L=100$ with `H_s`) |
 | a second sweep changes the result only at the truncation floor | old benchmark note | **UNVERIFIED** — no stored output `[F5]` |
-| an unshifted step diverges | bare `shift=0` pole run not stored `[F8]`; unshifted-MPO (`H` + scalar `shift=E0`, `add_cutoff` compensated `compare_trapezoid_unsh-fix_n16.csv`, Job `18090801`) measured in [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) §2.5 | **NOT MEASURED** (bare `shift=0` `[F8]`); unshifted-MPO control measured (`2026-11-20`) |
+| an unshifted step diverges | bare `shift=0` pole run not stored `[F8]`; unshifted-MPO (`H` + scalar `shift=E0`, `add_cutoff` compensated `compare_trapezoid_unsh-fix_n16.csv`, Job `18090801`) measured in [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) §2 | **NOT MEASURED** (bare `shift=0` `[F8]`); unshifted-MPO control measured (`2026-11-20`) |
 | the solve cost is approximately independent of $\Delta\tau$ | paper, App. B | not measured here |
 | the overlap-error metric saturates near $1.5\times10^{-8}$ | double-precision argument | `[RECON]` |
 

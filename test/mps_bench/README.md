@@ -197,8 +197,7 @@ nodes, and solve a single linear system for the Legendre coefficients.  See
    is solved with `ITensorMPS.linsolve` seeded with the rank-2 first-order
    Legendre–Euler guess (`nsweeps = 4`, `krylovdim = 20`).  The stage MPO has
    bond dimension `D_j + 1` (identity channel plus the `H` channel).
-3. **Endpoint** — `|ψ_b> = |ψ_a> + h shift |c_0> - h H |c_0>`, where `c_0` is
-   the `m=0` coefficient extracted from the solved stage MPS.
+3. **Endpoint** — `endpoint = :quadrature` evaluates `|ψ_b> = |ψ_a> + h shift |c_0> - h H |c_0>` from the `m=0` slice; `:hw` evaluates the algebraically equivalent order-`2p` Hairer–Wanner linear combination without applying `H`; `:modal` sums all Legendre modes at `x = +1` for L-damping at the cost of order reduction (with `:auto` / `:hw_auto` switching automatically under stiffness or `maxdim` saturation).
 
 `p = 1` reduces exactly to the implicit midpoint / trapezoid step.
 
@@ -208,6 +207,8 @@ nodes, and solve a single linear system for the Legendre coefficients.  See
   `1e-12`.
 - **B** — one panel `p = 4` versus the dense coefficient-system solve:
   `1e-10`.
+- **B2** — QN-conserving (`conserve_qns = true`) `p = 4` parity versus dense run.
+- **B3** — Hairer–Wanner `:hw` parity versus `:quadrature` (`p = 1, 4` dense and QN), `eval_stage_mps(x=1)` vs `:modal`, `stage_mode_norms`, `stage_rel_residual`, and shifted ground-state zero-norm guard.
 - **C** — full evolution versus `e^{-τH}|ψ0>` for trapezoid `n = 4` and
   spectral `p = 2, 4, 6, 8`.
 - **D** — the same with `cutoff = 1e-14`, `maxdim = 400`, to expose the

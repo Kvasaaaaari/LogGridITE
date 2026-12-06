@@ -1,13 +1,11 @@
 # ITensor project — working folder
 
-This folder is the **working area only**: your own scripts, notebooks and build
-config. The upstream ITensor sources live **outside** it, in a separate library
-area, so that `ls` here shows only work of your own.
+This folder contains the project scripts, notebooks, tests, and build config;
+all Julia dependencies are installed from the Julia General registry.
 
 | Purpose | Path |
 |---|---|
-| Working folder (your files) | `/Users/kvasaari/Documents/code_projects/imaginary_time_evo` |
-| Upstream library sources | `/Users/kvasaari/Documents/code_projects/ITensor_libs` |
+| Working folder | `/Users/kvasaari/Documents/code_projects/imaginary_time_evo` |
 
 **Status: set up; Julia benchmark scripts verified manually (no CI).** The Julia
 environment installs from the Julia General registry and passes the DMRG
@@ -19,8 +17,7 @@ ITensorMPS / stdlib for an existing function before implementing one") are in
 
 > **Note on older paths.** This project has been moved twice:
 > `~/Documents/Python/ITensor_proj` → `~/Documents/Julia/ITensor_proj` →
-> `~/Documents/code_projects/imaginary_time_evo` (with the library area moving
-> alongside as `~/Documents/code_projects/ITensor_libs`). Any tool still holding an
+> `~/Documents/code_projects/imaginary_time_evo`. Any tool still holding an
 > older path fails, and neither `~/Documents/Python/` nor `~/Documents/Julia/` exists
 > any more. To leave a compatibility symlink for the previous name:
 > `ln -s ~/Documents/code_projects/imaginary_time_evo ~/Documents/Julia/ITensor_proj`
@@ -46,41 +43,12 @@ The algorithm sections in this README are short summaries.  The canonical
 formulas, defaults, verification tables and caveats live in `docs/`; do not
 add a second copy of a result table here.
 
-## Library sources (`~/Documents/code_projects/ITensor_libs`)
-
-Only the ITensorTDVP package keeps a local checkout. The Julia packages this
-folder uses (`ITensors`, `ITensorMPS`, `ITensorNetworks`) are installed from the
-Julia General registry — see
-[Julia environments](#julia-environments-verified) below.
-
-| Directory | Upstream | Version / branch | HEAD | Upstream activity |
-|---|---|---|---|---|
-| `ITensorTDVP.jl/` | `ITensor/ITensorTDVP.jl` | `0.4.10` (`main`) | `c1bba27` | last commit 2024-11-18 |
-
-It is a full independent git checkout with its own `origin` remote, clean
-(no local modifications).
-
-### Note: `NDTensors` is not installed separately
-
-`NDTensors` was **moved into the `ITensors.jl` monorepo** back in 2021. The
-standalone `ITensor/NDTensors.jl` repo is frozen at 0.1.32 (last commit
-2021-12-06) and is **deprecated**; it was cloned initially and then removed, since
-it is both unnecessary and actively harmful to a working environment — adding it
-as a path dependency fails with an unsatisfiable-requirements error because
-`ITensors.jl` requires `NDTensors = "0.4.32"`.
-
-`NDTensors` is pulled in automatically as a dependency of `ITensors` (0.4.32, from
-the registry, installed under `~/.julia/packages/NDTensors/`). It is still
-recoverable from `~/.Trash/NDTensors.jl-deprecated-2021` if ever needed.
-
 ## Julia environments (verified)
 
-The packages **cannot all share one environment** — their compat constraints
-conflict, so two environments exist.
-
-**1. This folder's environment** (`--project=.`) — `ITensors`, `ITensorMPS`,
-`ITensorNetworks`, plus `KrylovKit` (used only for the exact sparse reference
-of the Fig. 1 comparison), installed from the Julia General registry, which is the
+The Julia packages this folder uses (`ITensors`, `ITensorMPS`, `ITensorNetworks`,
+plus `KrylovKit`, used only for the exact sparse reference of the Fig. 1
+comparison) are installed from the Julia General registry in a single
+environment (`--project=.`), which is the
 [official install method](https://docs.itensor.org/ITensors/stable/getting_started/Installing.html)
 (`pkg> add ITensors`). Run it from this folder:
 
@@ -102,16 +70,18 @@ Pkg.instantiate()'` reproduces it. That is deliberate: the previous setup pinned
 the packages to git checkouts through a `[sources]` section of hard-coded absolute
 paths, which broke whenever `ITensor_libs` moved.
 
-**2. ITensorTDVP environment** — lives with its own package in the library area:
+### Note: `NDTensors` is not installed separately
 
-```bash
-julia --project=/Users/kvasaari/Documents/code_projects/ITensor_libs/ITensorTDVP.jl -e 'using ITensorTDVP'
-```
+`NDTensors` was **moved into the `ITensors.jl` monorepo** back in 2021. The
+standalone `ITensor/NDTensors.jl` repo is frozen at 0.1.32 (last commit
+2021-12-06) and is **deprecated**; it was cloned initially and then removed, since
+it is both unnecessary and actively harmful to a working environment — adding it
+as a path dependency fails with an unsatisfiable-requirements error because
+`ITensors.jl` requires `NDTensors = "0.4.32"`.
 
-Verified: `ITensorTDVP 0.4.10` with `ITensors 0.6.23`. It needs its own environment
-because it pins `ITensors = "0.6.10"` / `NDTensors = "0.3.31"`, incompatible with
-the `ITensors 0.9.32` used by the others. It is registry-based too, and its
-`Project.toml`/`Manifest.toml` contain no absolute paths.
+`NDTensors` is pulled in automatically as a dependency of `ITensors` (0.4.32, from
+the registry, installed under `~/.julia/packages/NDTensors/`). It is still
+recoverable from `~/.Trash/NDTensors.jl-deprecated-2021` if ever needed.
 
 > **Hacking on ITensor source?** Add a path override for just that package:
 > `julia --project=. -e 'using Pkg; Pkg.develop(path="/path/to/ITensors.jl")'`.
@@ -234,7 +204,6 @@ Current layout:
 
 ```
 /Users/kvasaari/Documents/code_projects/
-├── ITensor_libs/           ITensorTDVP environment
 └── imaginary_time_evo/     this working folder — Julia project, uv venv, tests
 ```
 
@@ -450,13 +419,6 @@ future installers work unaided.
 ## Quick status check
 
 ```bash
-LIBS=/Users/kvasaari/Documents/code_projects/ITensor_libs
-for r in ITensorTDVP.jl; do
-  printf '%-20s %s dirty=%s\n' "$r" \
-    "$(git -C "$LIBS/$r" rev-parse --short HEAD)" \
-    "$(git -C "$LIBS/$r" status --porcelain | wc -l | tr -d ' ')"
-done
-
 cd /Users/kvasaari/Documents/code_projects/imaginary_time_evo
 julia --project=. -e 'using Pkg; Pkg.status()'                    # Julia (registry)
 julia --project=. test/mps_bench/dmrg_heisenberg.jl 8             # DMRG benchmark

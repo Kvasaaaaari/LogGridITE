@@ -8,6 +8,7 @@ Reproduces the layout and curves of Fig. 1 and Fig. 2 in:
 Usage:
     python test/fig/plot_compare.py [data_dir] [N] [tau_max]
 """
+import csv
 import os
 import sys
 
@@ -52,6 +53,10 @@ has_v2_spec = (
     str(N) == "100"
     and os.path.isfile(os.path.join(data_dir, "compare_spectral_modal-tol6-v2_p6.csv"))
 )
+has_hw_auto_spec = (
+    str(N) == "100"
+    and os.path.isfile(os.path.join(data_dir, "compare_spectral_p6-hw-auto_p6.csv"))
+)
 
 fig1_series = [
     ("compare_tdvp.csv", r"TDVP ($\Delta\tau=0.1$)", "k", "s", "-", 3.0),
@@ -71,7 +76,19 @@ fig1_series = [
         "tab:orange", "^", "-", 3.0,
     ),
 ]
-if has_v2_spec:
+if has_hw_auto_spec:
+    if os.path.isfile(os.path.join(data_dir, "compare_spectral_p4-hw-auto_p4.csv")):
+        fig1_series.append(
+            ("compare_spectral_p4-hw-auto_p4.csv", r"Spectral ($p=4$, hw_auto)", "tab:cyan", "D", "-", 3.5)
+        )
+    fig1_series.append(
+        ("compare_spectral_p6-hw-auto_p6.csv", r"Spectral ($p=6$, hw_auto)", "tab:red", "o", "-", 3.8)
+    )
+    if os.path.isfile(os.path.join(data_dir, "compare_spectral_modal-tol6-v2_p6.csv")):
+        fig1_series.append(
+            ("compare_spectral_modal-tol6-v2_p6.csv", r"Spectral ($p=6$, modal)", "tab:purple", "v", "--", 3.4)
+        )
+elif has_v2_spec:
     if os.path.isfile(os.path.join(data_dir, "compare_spectral_fast-v2_p4.csv")):
         fig1_series.append(
             ("compare_spectral_fast-v2_p4.csv", r"Spectral ($p=4$, fast-v2)", "tab:cyan", "D", "-", 3.6)
@@ -577,7 +594,7 @@ if str(N) == "100":
         "compare_spectral_modal-tol6-v2_p6.csv",
         "compare_spectral_modal-hyb-v2_p6.csv",
     ]
-    if any(os.path.isfile(os.path.join(data_dir, f)) for f in ablation_files):
+    if not has_hw_auto_spec and any(os.path.isfile(os.path.join(data_dir, f)) for f in ablation_files):
         ablation_series = [
             ("compare_trapezoid_sh_n4.csv" if has_v2_trap else "compare_trapezoid_n4.csv",
              r"Trapezoid ($n=4$, $H_s$)" if has_v2_trap else r"Trapezoid ($n=4$, 414s)",
@@ -649,7 +666,7 @@ if str(N) == "100":
         print("wrote", ab_png)
 
     # Shifted-MPO Trapezoid & v2 reference ablation plot
-    if os.path.isfile(os.path.join(data_dir, "compare_trapezoid_sh_n16.csv")):
+    if not has_hw_auto_spec and os.path.isfile(os.path.join(data_dir, "compare_trapezoid_sh_n16.csv")):
         trap_ab_series = [
             ("compare_trapezoid_n4.csv",              r"Old unshifted $n=4$ (v1 ref, 414s)",              "#6baed6", "^", ":",  1.15, 0.70, 3.0),
             ("compare_trapezoid_n8.csv",              r"Old unshifted $n=8$ (v1 ref, 1133s)",             "#74c476", "^", ":",  1.15, 0.70, 2.8),
@@ -713,3 +730,212 @@ if str(N) == "100":
         fig_ta.savefig(ta_pdf, bbox_inches="tight")
         plt.close(fig_ta)
         print("wrote", ta_png)
+
+
+# ============================================================================
+# L = 100 PHASE 2 SPECTRAL DIAGNOSTIC (:hw, :hw_auto, INTERIOR, & RESIDUAL)
+# ============================================================================
+def _load_csv_rows(path):
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return None
+    with open(path, newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    return rows or None
+
+
+def _plot_interior_panels(ax, path, color, ls, lw, alpha, label):
+    rows = _load_csv_rows(path)
+    if not rows:
+        return
+    panels = {}
+    for r in rows:
+        panels.setdefault(int(float(r["panel"])), []).append(
+            (float(r["tau"]), float(r["err_poly"]))
+        )
+    labeled = False
+    for pid in sorted(panels):
+        pts = panels[pid]
+        taus = np.array([pt[0] for pt in pts], dtype=float)
+        errs = np.array([pt[1] for pt in pts], dtype=float)
+        mask = np.isfinite(taus) & np.isfinite(errs) & (taus > 0) & (errs > 0)
+        if not np.any(mask):
+            continue
+        ax.plot(
+            taus[mask],
+            errs[mask],
+            ls,
+            color=color,
+            lw=lw,
+            alpha=alpha,
+            label=label if not labeled else None,
+        )
+        labeled = True
+
+
+if str(N) == "100" and os.path.isfile(
+    os.path.join(data_dir, "compare_spectral_p6-hw-auto_diag_p6.csv")
+):
+    abs_data = os.path.abspath(data_dir)
+    parent_dir = os.path.dirname(abs_data)
+    p1_dir = os.path.join(parent_dir, "paper-itensor-L100-P16-spectral-diag")
+    sn_dir = os.path.join(parent_dir, "paper-itensor-L100-P16-fig12-samenode")
+
+    fig_p2, (ax_a, ax_b, ax_c) = plt.subplots(3, 1, figsize=(7.4, 9.2), sharex=True)
+
+    # Panel (a): Endpoint Overlap Error vs tau
+    sibling_refs = [
+        (os.path.join(sn_dir, "compare_trapezoid_sh_n4.csv"),
+         r"Trapezoid ($n=4$, $H_s$)", "#1f77b4", "^", "--", 1.25, 0.80, 3.6),
+        (os.path.join(p1_dir, "compare_spectral_p4-quad-m400_p4.csv"),
+         r"P1 $p=4$ :quad ($m=400$)", "#a6bddb", "s", ":", 1.25, 0.85, 3.3),
+        (os.path.join(p1_dir, "compare_spectral_p6-quad-m400_p6.csv"),
+         r"P1 $p=6$ :quad ($m=400$)", "0.50", "v", ":", 1.30, 0.85, 3.4),
+    ]
+    for fpath, lbl, color, marker, ls, lw, alpha, ms in sibling_refs:
+        rows = _load_csv_rows(fpath)
+        if not rows:
+            continue
+        taus = np.array([float(r["tau"]) for r in rows])
+        errs = np.array([float(r["err"]) for r in rows])
+        mask = np.isfinite(taus) & np.isfinite(errs) & (taus > 0) & (errs > 0)
+        if np.any(mask):
+            ax_a.plot(taus[mask], errs[mask], ls, color=color, marker=marker,
+                      lw=lw, ms=ms, alpha=alpha, label=lbl)
+
+    p2_arms = [
+        ("compare_spectral_p4-hw_p4.csv",         r"P2 $p=4$ :hw (sw=2, 306s)",      "#ff7f0e", "s", "--", 1.35, 0.90, 3.6),
+        ("compare_spectral_p4-hw-sw3_p4.csv",     r"P2 $p=4$ :hw (sw=3, 594s)",      "#b15928", "D", "-.", 1.40, 0.90, 3.5),
+        ("compare_spectral_p4-hw-auto_p4.csv",    r"P2 $p=4$ :hw_auto (sw=2, 176s)", "#e31a1c", "^", "-",  1.45, 0.92, 3.8),
+        ("compare_spectral_p6-hw_p6.csv",         r"P2 $p=6$ :hw (sw=3, 245s)",      "#984ea3", "P", "--", 1.50, 0.95, 4.0),
+        ("compare_spectral_p6-modal-diag_p6.csv", r"P2 $p=6$ :modal (sw=3, 280s)",   "#377eb8", "x", "-.", 1.45, 0.90, 4.0),
+        ("compare_spectral_p6-hw-auto_p6.csv",    r"P2 $p=6$ :hw_auto (sw=3, 284s)", "#018571", "o", "-",  2.00, 1.00, 4.3),
+    ]
+    for fname, lbl, color, marker, ls, lw, alpha, ms in p2_arms:
+        rows = _load_csv_rows(os.path.join(data_dir, fname))
+        if not rows:
+            continue
+        taus = np.array([float(r["tau"]) for r in rows])
+        errs = np.array([float(r["err"]) for r in rows])
+        mask = np.isfinite(taus) & np.isfinite(errs) & (taus > 0) & (errs > 0)
+        if np.any(mask):
+            ax_a.plot(taus[mask], errs[mask], ls, color=color, marker=marker,
+                      lw=lw, ms=ms, alpha=alpha, label=lbl)
+
+    ax_a.axvline(6.0, color="0.35", ls=":", lw=1.1)
+    ax_a.text(6.8, 1.8e-5, r":hw $\rightarrow$ :modal (P9, $h=4$)", fontsize=7.6, color="0.25")
+    ax_a.set_xscale("log")
+    ax_a.set_yscale("log")
+    ax_a.set_xlim(2.5e-2, 1.3e3)
+    ax_a.set_ylim(3e-6, 2.5e0)
+    ax_a.set_ylabel("Endpoint overlap error", fontsize=9.5)
+    ax_a.set_title("(a) Panel-Endpoint Overlap Error: Phase 1 vs. Phase 2", fontsize=9.8, loc="left", pad=4)
+    ax_a.grid(True, which="major", alpha=0.25)
+    ax_a.legend(loc="upper left", fontsize=6.3, ncol=2, frameon=True, framealpha=0.92, columnspacing=0.9)
+
+    # Panel (b): 256-Point Intra-Panel Polynomial Evaluation (eval_stage_mps)
+    _plot_interior_panels(
+        ax_b,
+        os.path.join(data_dir, "compare_spectral_p4-hw-auto_interior_p4.csv"),
+        "#e31a1c", "-", 1.15, 0.80, r"$p=4$ :hw_auto interior (16 pts/panel)",
+    )
+    _plot_interior_panels(
+        ax_b,
+        os.path.join(data_dir, "compare_spectral_p6-modal-diag_interior_p6.csv"),
+        "#377eb8", "--", 1.15, 0.78, r"$p=6$ :modal interior (16 pts/panel)",
+    )
+    _plot_interior_panels(
+        ax_b,
+        os.path.join(data_dir, "compare_spectral_p6-hw-auto_interior_p6.csv"),
+        "#018571", "-", 1.45, 0.95, r"$p=6$ :hw_auto interior (16 pts/panel)",
+    )
+    rows_p6_hwa = _load_csv_rows(os.path.join(data_dir, "compare_spectral_p6-hw-auto_p6.csv"))
+    if rows_p6_hwa:
+        taus = np.array([float(r["tau"]) for r in rows_p6_hwa])
+        errs = np.array([float(r["err"]) for r in rows_p6_hwa])
+        ax_b.plot(taus, errs, "o", color="#018571", ms=4.2, zorder=5,
+                  label=r"$p=6$ :hw_auto panel endpoints")
+
+    ax_b.axvline(6.0, color="0.35", ls=":", lw=1.1)
+    ax_b.set_xscale("log")
+    ax_b.set_yscale("log")
+    ax_b.set_ylim(3e-5, 1.2e-1)
+    ax_b.set_ylabel("Intra-panel overlap error", fontsize=9.5)
+    ax_b.set_title(r"(b) 256-Point Intra-Panel Polynomial Error ($\mathrm{eval\_stage\_mps}$)", fontsize=9.8, loc="left", pad=4)
+    ax_b.grid(True, which="major", alpha=0.25)
+    ax_b.legend(loc="upper right", fontsize=7.0, ncol=1, frameon=True, framealpha=0.92)
+
+    # Panel (c): Relative Stage Residual (left log axis) & chi_state (right linear axis)
+    diag_res_arms = [
+        ("compare_spectral_p4-hw_diag_p4.csv",      r"$p=4$ :hw (sw=2) residual",      "#ff7f0e", "s", "--"),
+        ("compare_spectral_p4-hw-sw3_diag_p4.csv",  r"$p=4$ :hw (sw=3) residual",      "#b15928", "D", "-."),
+        ("compare_spectral_p6-hw-auto_diag_p6.csv", r"$p=6$ :hw_auto (sw=3) residual", "#018571", "o", "-"),
+    ]
+    h1, l1 = [], []
+    ref_taus, ref_vals = [], []
+    for fname, lbl, color, marker, ls in diag_res_arms:
+        drows = _load_csv_rows(os.path.join(data_dir, fname))
+        if not drows:
+            continue
+        taus = np.array([float(r["tau"]) for r in drows])
+        res = np.array([float(r["rel_residual"]) for r in drows])
+        hs = np.array([float(r["h"]) for r in drows])
+        mask = np.isfinite(taus) & np.isfinite(res) & (taus > 0) & (res > 0)
+        if np.any(mask):
+            ln, = ax_c.plot(taus[mask], res[mask], ls, color=color, marker=marker,
+                            lw=1.45, ms=3.8, label=lbl)
+            h1.append(ln)
+            l1.append(lbl)
+        if len(ref_taus) == 0 and np.any(hs >= 16):
+            rm = hs >= 16
+            ref_taus = taus[rm]
+            ref_vals = 2.4e-4 * hs[rm]
+    if len(ref_taus):
+        ln_ref, = ax_c.plot(ref_taus, ref_vals, ":", color="0.25", lw=1.4,
+                            label=r"$2.4 \times 10^{-4}\,h$ scaling")
+        h1.append(ln_ref)
+        l1.append(r"$2.4 \times 10^{-4}\,h$ scaling")
+
+    ax_c.set_xscale("log")
+    ax_c.set_yscale("log")
+    ax_c.set_ylim(1.5e-5, 3.5e-1)
+    ax_c.set_ylabel("Relative stage residual", fontsize=9.5)
+    ax_c.set_xlabel(r"$\tau$", fontsize=10)
+    ax_c.set_title(r"(c) Coupled Stage Residual and Final State Bond Dimension $\chi_{\mathrm{state}}$", fontsize=9.8, loc="left", pad=4)
+    ax_c.grid(True, which="major", alpha=0.25)
+
+    ax_c2 = ax_c.twinx()
+    diag_chi_arms = [
+        ("compare_spectral_p4-hw_diag_p4.csv",      r"$p=4$ :hw $\chi_{\mathrm{state}}$",      "#ff7f0e", ":"),
+        ("compare_spectral_p6-hw_diag_p6.csv",      r"$p=6$ :hw $\chi_{\mathrm{state}}$",      "#984ea3", "--"),
+        ("compare_spectral_p6-hw-auto_diag_p6.csv", r"$p=6$ :hw_auto $\chi_{\mathrm{state}}$", "#018571", "--"),
+    ]
+    h2, l2 = [], []
+    for fname, lbl, color, ls in diag_chi_arms:
+        drows = _load_csv_rows(os.path.join(data_dir, fname))
+        if not drows:
+            continue
+        taus = np.array([float(r["tau"]) for r in drows])
+        chis = np.array([float(r["chi_state"]) for r in drows])
+        mask = np.isfinite(taus) & np.isfinite(chis) & (taus > 0) & (chis > 0)
+        if np.any(mask):
+            ln, = ax_c2.plot(taus[mask], chis[mask], ls, color=color, lw=1.20, alpha=0.82, label=lbl)
+            h2.append(ln)
+            l2.append(lbl)
+    ax_c2.set_ylim(0, 225)
+    ax_c2.set_ylabel(r"$\chi_{\mathrm{state}}$", fontsize=9.5)
+    ax_c.axvline(6.0, color="0.35", ls=":", lw=1.1)
+    ax_c.legend(h1 + h2, l1 + l2, loc="upper left", fontsize=6.4, ncol=2, frameon=True, framealpha=0.92, columnspacing=0.9)
+
+    fig_p2.suptitle(
+        rf"Phase 2 Spectral Diagnostic ($L={N}$, $\tau_{{\max}}={tau_max}$, $P=16$, $H_s$, $\mathrm{{tol}}=10^{{-6}}$, QN)",
+        fontsize=10.2,
+        fontweight="bold",
+        y=0.992,
+    )
+    fig_p2.tight_layout(rect=(0, 0, 1, 0.978), h_pad=0.75)
+    p2_png = os.path.join(data_dir, f"fig1_spectral_phase2_diag_L{N}.png")
+    p2_pdf = os.path.join(data_dir, f"fig1_spectral_phase2_diag_L{N}.pdf")
+    fig_p2.savefig(p2_png, dpi=200, bbox_inches="tight")
+    fig_p2.savefig(p2_pdf, bbox_inches="tight")
+    plt.close(fig_p2)
+    print("wrote", p2_png)

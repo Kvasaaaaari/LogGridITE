@@ -6,6 +6,10 @@
 #   JREF=$(ITE_STAGE=ref sbatch --parsable --job-name=zima-ref-v3 hpc/paper_samenode.sbatch)
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --job-name=zima-bench-v3 hpc/paper_samenode.sbatch
 #
+# Fig. 1 final same-node run reusing an existing refs_cache_v3_n16.jls:
+#   ITE_STAGE=fig1 OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig1-final" \
+#     sbatch --time=03:00:00 --job-name=zima-fig1-final hpc/paper_samenode.sbatch
+#
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --constraint=... hpc/paper_samenode.sbatch
 #
@@ -24,7 +28,7 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | all
 ITE_REF_MODE="${ITE_REF_MODE:-hybrid}"
 ITE_N_REF="${ITE_N_REF:-16}"
 ITE_MAXDIM_REF="${ITE_MAXDIM_REF:-300}"
@@ -35,9 +39,9 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|bench|all) ;;
+    ref|bench|fig1|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, or all)" >&2
         exit 1
         ;;
 esac
@@ -104,6 +108,121 @@ run_ref() {
     ITE_SPECTRAL_PS="0" \
     ITE_HEUN_NS="0" \
     ITE_TDVP_LOG_NS="0" \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+}
+
+run_fig1() {
+    local ref_cache="$OUT/refs_cache_v3_n${ITE_N_REF}.jls"
+    if [ ! -e "$ref_cache" ]; then
+        echo "ERROR: missing reference cache $ref_cache (run ITE_STAGE=ref or symlink refs_cache_v3_n${ITE_N_REF}.jls first)" >&2
+        exit 1
+    fi
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE fig1 (1/5): Fig. 1 Trapezoid (H_s, n=4,8,16, sw=2, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="4,8,16" \
+    ITE_TRAPEZOID_NSWEEPS=2 \
+    ITE_TRAPEZOID_KRYLOVDIM=10 \
+    ITE_TRAPEZOID_TOL=1e-6 \
+    ITE_TRAPEZOID_INIT=auto \
+    ITE_TRAPEZOID_SHIFTED_MPO=1 \
+    ITE_TRAPEZOID_TAG=sh \
+    ITE_SPECTRAL_PS="0" \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=0 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE fig1 (2/5): Fig. 1 Trapezoid App. B control (H_s, n=4, sw=1, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="4" \
+    ITE_TRAPEZOID_NSWEEPS=1 \
+    ITE_TRAPEZOID_KRYLOVDIM=10 \
+    ITE_TRAPEZOID_TOL=1e-6 \
+    ITE_TRAPEZOID_INIT=auto \
+    ITE_TRAPEZOID_SHIFTED_MPO=1 \
+    ITE_TRAPEZOID_TAG=sh-sw1 \
+    ITE_SPECTRAL_PS="0" \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=0 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE fig1 (3/5): Fig. 1 Spectral p6-hw-auto (H_s, p=6, sw=3+0s1, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="6" \
+    ITE_SPECTRAL_NSWEEPS=3 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_ENDPOINT=hw_auto \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=p6-hw-auto \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=0 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE fig1 (4/5): Fig. 1 Spectral p4-hw-auto (H_s, p=4, sw=2+0s1, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="4" \
+    ITE_SPECTRAL_NSWEEPS=2 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=10 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_ENDPOINT=hw_auto \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=p4-hw-auto \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=0 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE fig1 (5/5): Fig. 1 Spectral modal-tol6-v2 (H_s, p=6, sw=3+0s1, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="6" \
+    ITE_SPECTRAL_NSWEEPS=3 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_ENDPOINT=modal \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=modal-tol6-v2 \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=0 \
     julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
@@ -223,6 +342,9 @@ if [ "$ITE_STAGE" = "ref" ] || [ "$ITE_STAGE" = "all" ]; then
 fi
 if [ "$ITE_STAGE" = "bench" ] || [ "$ITE_STAGE" = "all" ]; then
     run_bench
+fi
+if [ "$ITE_STAGE" = "fig1" ]; then
+    run_fig1
 fi
 
 echo "[$(date -Is)] paper_samenode.sbatch ($ITE_STAGE) finished cleanly on $(hostname)."

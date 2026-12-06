@@ -7,6 +7,7 @@ part of the production path.  Production code lives in
 
 | File | Contents |
 |---|---|
+| [`algorithm_tutorial.md`](algorithm_tutorial.md) | self-contained pedagogical tutorial expanding [`../docs/algorithm_overview.md`](../docs/algorithm_overview.md) with explicit Butcher tableaux, closed-form tridiagonal $\tilde S$, Stage-MPO channel matrices, and multi-index $(L, R) / (L_b, R_b)$ recurrences |
 | [`itensor_symmetry.md`](itensor_symmetry.md) | investigation of QN / symmetry protection in ITensors and ITensorMPS (Index arrows, flux, block-sparse tensors, MPS, MPO, factorizations, fermions) |
 | [`telum_symmetry_comparison.md`](telum_symmetry_comparison.md) | verification audit of `itensor_symmetry.md` and source-level comparison of ITensors Abelian QN protection vs. Telum.jl non-Abelian CGR/RMT protection |
 | [`opsum_mpo_design.md`](opsum_mpo_design.md) | feasibility audit of porting ITensor's `OpSum` to Telum.jl, `svdMPO`/`qn_svdMPO` algorithm breakdown, non-Abelian IROP obstructions, and Tier A/B Telum MPO factory designs |
@@ -38,11 +39,10 @@ duplicating the library (see
 because it exposes the local GMRES residual, the discarded weight and the
 matvec count, which `linsolve` does not return.
 
-Run the verification from this folder:
+Run the verification from the repository root:
 
 ```bash
-cd ref
-julia --project=.. test_custom_linsolver.jl
+julia --project=. ref/test_custom_linsolver.jl
 ```
 
 Using the module from the project root:
@@ -53,37 +53,38 @@ include("ref/custom_linsolver.jl")
 using .CustomLinsolver
 
 res = CustomLinsolver.trapezoid_step(H, ψ, Δτ; shift = E0, maxdim = 200, cutoff = 1e-10)
-x, info = CustomLinsolver.linsolve_mps(H, b, a0, a1; maxdim = 200, cutoff = 1e-10)
+x, info = CustomLinsolver.linsolve_mps(H, b, x0, a0, a1; maxdim = 200, cutoff = 1e-10, nsite = 2)
 x, ginfo = CustomLinsolver.gmres_solve(A, b; krylovdim = 10, maxiter = 1)
 ```
 
 ## Verification summary
 
-`test_custom_linsolver.jl` checks, for the trapezoid settings of the paper
-(`maxdim = 64`, `cutoff = 1e-10`, one sweep, Krylov dimension 10):
+`test_custom_linsolver.jl` verifies 8 Heisenberg parity and unit-test groups
+(2026-12-05, `ITensors 0.9.32` / `ITensorMPS 0.4.2` / `Julia 1.13.2`):
 
 | check | result |
 |---|---|
-| one step, N = 10, custom vs `linsolve` | state difference 3.5e-13 |
-| one step, N = 10, both vs dense solution | state distance 4.8e-7 (the truncation floor) |
-| one step, N = 8, QN-conserving | state difference 1.6e-13 |
-| large step Δτ = 1.25 on an evolved state | state difference 1.4e-13, χ = 19 both |
-| generic system A x = b (H, no shift) | state difference 3.6e-13 |
-| `gmres_solve` on a two-site system | residual 6e-17, error vs dense 5e-16 |
+| single step, L = 10, Δτ = 0.1, dense | `rel_diff = 2.73e-16` (`4.794e-07` vs dense ED) |
+| single step, L = 8, Δτ = 0.1, QN-conserving | `rel_diff = 7.72e-16` (`χ = 7/7`) |
+| stiff steps, L = 12, Δτ ∈ {0.1..128} (dense & QN; H & H_s) | `rel_diff = 9.01e-16` to `1.22e-11` |
+| panel grid (L = 10, τmax = 10, P = 4, n = 4), Néel & QN Dimer | `rel_diff = 2.18e-14` to `7.84e-14` (dense Dimer `cutoff=1e-14`: `1.34e-12`) |
+| schedules, `nsite=1`, small/large `‖b‖`, `tol=1e-3`, `maxiter=2` | `rel_diff = 1.50e-14` to `1.05e-10` |
+| complex `(a0, a1)` on real/complex `b` (dense & QN) | `rel_diff = 3.03e-15` to `1.18e-14` |
+| spectral stage MPO (L = 10, p = 4, h = 16, dense & QN) | `rel_diff = 1.38e-11` (dense), `4.89e-15` (QN) |
+| `gmres_solve` unit checks (real, complex, `b=0/x0≠0`, `2*I`) | error `0.00` to `5.09e-16`; `1` matvec on `2*I` |
 
-The two solvers are the same algorithm, so they agree at round-off; the
-remaining difference to the dense solution is the MPS truncation, not the
-solver.
+The two solvers implement the same algorithm and agree to round-off / solver
+tolerance across all tested Heisenberg regimes.
 
 ## Relation to the library
 
 | step | custom (this folder) | ITensorMPS `linsolve` (production) |
 |---|---|---|
-| projected operator | environments `L`, `R` built by hand, applied as `L W Θ W R` | `ProjMPO` |
-| projected RHS | overlap environments with `dag(prime(b, "Link"))` | `ReducedLinearProblem` / `ReducedConstantTerm` |
-| local solve | `gmres_solve` (Arnoldi + least squares) | `KrylovKit.linsolve` (GMRES) |
-| truncation | `svd(...; maxdim, cutoff)` then assign `U`/`S*V` | `replacebond!` |
-| sweep control | `_sweep_forward!` / `_sweep_backward!` | `alternating_update` / `sweep_update` |
+| projected operator | incremental `L`, `R` environments; `noprime(L*Θ*H*R)` | `ProjMPO` |
+| projected RHS | incremental `Lb`, `Rb` with `dag(prime(b, "Link"))` | `ReducedLinearProblem` / `ReducedConstantTerm` |
+| local solve | Givens-QR `gmres_solve` (complex-promoting, KrylovKit `tol`) | `KrylovKit.linsolve` (GMRES) |
+| truncation / split | `svd(...; maxdim, mindim, cutoff, lefttags, righttags)` / `factorize` | `replacebond!` / `orthogonalize!` |
+| sweep control | 2-site/1-site `_sweep_forward_*!` / `_sweep_backward_*!` | `alternating_update` / `sweep_update` |
 
 The custom version returns diagnostics that `linsolve` does not expose
 (`maxlocalres`, `maxdiscarded`, `nmatvec`), which is the main reason to keep

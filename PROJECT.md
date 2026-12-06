@@ -2,7 +2,7 @@
 
 **Status:** active plan  
 **Owner:** project maintainer  
-**Last updated:** 2026-11-03  
+**Last updated:** 2026-12-03  
 **Reference paper:** J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet,
 J. Kaye, *Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on
 Logarithmic Grids*, arXiv:2606.02930 (`Zima2026.pdf`).
@@ -66,27 +66,26 @@ production path for new physics.
 
 ---
 
-## 3. Current baseline (updated 2026-11-11)
+## 3. Current baseline (updated 2026-12-04)
 
 | Area | State | Evidence |
 |---|---|---|
-| ITensor environment | Verified: ITensors 0.9.32, ITensorMPS 0.4.2, Julia 1.13.2 | [README.md](README.md) |
-| Implicit trapezoid, Eq. (4) | Production; delegates the linear solve to `ITensorMPS.linsolve`; QN path works | [src/trapezoid.jl](src/trapezoid.jl), [docs/trapezoid.md](docs/trapezoid.md) |
-| Heun, explicit predictor–corrector | Comparison arm for Fig. 2; one-step and uniform checks at `L = 10`, log-grid stability threshold crossings ($\Delta\tau_{\text{crit}} = 2/\Lambda$) recorded at `L = 16` and `L = 100` | [src/heun.jl](src/heun.jl), [docs/heun.md](docs/heun.md), [docs/benchmarks.md](docs/benchmarks.md) |
-| Spectral Gauss–Legendre step | Production for dense MPS (`S_leg = V \ S` preconditioning + Legendre–Euler initial guess); `p = 1` matches trapezoid; `p = 2,4,6,8` verified on `L = 10` and `p = 4,6` at `L = 16`; stage MPO is dense-only | [src/spectral.jl](src/spectral.jl), [docs/spectral.md](docs/spectral.md) |
-| Fig. 1 & Fig. 2 driver | Unified `O(2^N)`-free MPS benchmark ($L = 16, \tau_{\max} = 20, P = 8$ workstation pilot; $L = 100, \tau_{\max} = 1024, P = 16$ cluster): DMRG $E_0$, MPS reference trajectory, Trapezoid $n=4,8,16$, Spectral $p=4,6$, in-process TDVP, Explicit Heun & Log-Grid TDVP $n=2,4,8,16$ | [docs/benchmarks.md](docs/benchmarks.md), [test/fig/README.md](test/fig/README.md) |
+| ITensor environment | Verified: ITensors 0.9.32, ITensorMPS 0.4.2, Julia 1.13.2 (LMU `kng`: 1.13.1) | [README.md](README.md) |
+| Implicit trapezoid, Eq. (4) | Production (dense & QN); distributed shifted MPO `H_s` matches paper Fig. 1 at $n=4,8,16$ | [src/trapezoid.jl](src/trapezoid.jl), [docs/trapezoid.md](docs/trapezoid.md) |
+| Heun, explicit predictor–corrector | Fig. 2 comparison arm; log-grid breakdown at $\Delta\tau_{\text{crit}} = 2/\Lambda$ verified up to $L=100$ | [src/heun.jl](src/heun.jl), [docs/heun.md](docs/heun.md), [docs/benchmarks.md](docs/benchmarks.md) |
+| Spectral Gauss–Legendre step | Dense & $U(1)$ QN-conserving via zero-charge `Stage` index; `S_leg = V \ S` preconditioning, stiffness-guarded `init_guess`, `:quadrature`/`:modal`/Hairer–Wanner `:hw`/`:auto`/`:hw_auto` endpoints, and `eval_stage_mps`/`stage_mode_norms`/`stage_rel_residual` diagnostics (Tests A–E + B2/B3 verified) | [src/spectral.jl](src/spectral.jl), [docs/spectral.md](docs/spectral.md), [test/mps_bench/spectral_heisenberg.jl](test/mps_bench/spectral_heisenberg.jl) |
+| Fig. 1 & Fig. 2 driver | Unified $\mathcal{O}(2^N)$-free MPS benchmark ($L=100, \tau_{\max}=1024, P=16$) with cached `v3` TDVP/spectral reference (`refs_cache_v3_n16.jls`), opt-in `ITE_SPECTRAL_INTERIOR` & `ITE_SPECTRAL_DIAG` | [test/fig/compare_heisenberg.jl](test/fig/compare_heisenberg.jl), [docs/benchmarks.md](docs/benchmarks.md) |
 | DMRG checks | Verified against dense diagonalization | [test/README.md](test/README.md) |
-| HPC paper-scale reproduction | Paper-scale $L = 100$ runs executed on LMU `kng` cluster; Fig. 2 completed, Fig. 1 completed without TDVP | [hpc/README.md](hpc/README.md), [docs/benchmarks_paper_L100.md](docs/benchmarks_paper_L100.md), [cluster_results/](cluster_results/) |
+| HPC paper-scale reproduction | Finalized: single-node EPYC 7352 Fig. 1 (`18438277`, `p6-hw-auto`: `299.58s`, peak `6.93e-4`, final `1.10e-4`) + canonical `v3` Fig. 2 (`18131483`, `th-cl-hua27`); prior ablations & diagnostics archived in `reports/` | [docs/benchmarks_paper_L100.md](docs/benchmarks_paper_L100.md), [cluster_results/](cluster_results/) |
 | Telum.jl port | Not started; capability audit required | — |
 | TDVP finite-step study | Not started | — |
 | tanTRG density-matrix evolution | Not started | — |
 | Born sampling | Not started | — |
 
-Known gaps resolved on 2026-11-11 in preparation for the HPC gate:
+Resolved gaps & active focus (`2026-12-04`):
 
-- **Resolved ($p = 6, 8$ stage-DMRG stall)**: Preconditioning the stage collocation system by $V^{-1}\otimes\hat I$ into the Legendre mode basis ($\tilde S = V^{-1} S$) and seeding `ITensorMPS.linsolve` with the first-order Legendre–Euler state eliminates the rank-1 fixed point at `(Stage, Site 1)`. Orders $p = 2, 4, 6, 8$ all converge in `nsweeps = 4, krylovdim = 20` (`src/spectral.jl`).
-- **Resolved ($\mathcal{O}(2^N)$ ED reference & external TDVP subprocess removed)**: `test/fig/compare_exact.jl` and `test/fig/compare_tdvp.jl` have been deleted. `test/fig/compare_heisenberg.jl` now computes $E_0$ via `ITensorMPS.dmrg`, constructs a high-precision MPS reference trajectory $|\psi_{\text{ref}}(\tau)\rangle$ (`cutoff_ref = 1e-12, maxdim_ref = 400`), evaluates overlap errors directly on the MPS manifold via `inner(ψ, ψ_ref)` in $\mathcal{O}(N\chi^3 d)$, runs `ITensorMPS.tdvp` in-process, and reproduces both **Fig. 1** ($n=4,8,16$ Trapezoid, $p=4,6$ Spectral, Uniform TDVP) and **Fig. 2** ($n=2,4,8,16$ Explicit Heun with stability threshold crossings $\Delta\tau = 2/\Lambda$ and Log-Grid TDVP) up to paper scale ($N = 100, \tau_{\max} = 1024, P = 16$).
-- Remaining limitation: the spectral stage MPO is dense-only; QN-conserving runs use `trapezoid_step` or `heun_step`.
+- **Resolved (`S_leg` rank-1 stall, QN support, & `H_s` shifting)**: Legendre preconditioning (`S_leg = V \ S`), zero-charge `Stage` QN support, and distributed MPO shift `H_s` resolved early-time stagnation and QN `densitymatrix` cooling lag across all Fig. 1 & Fig. 2 arms (`v3` same-node benchmark in [docs/benchmarks_paper_L100.md](docs/benchmarks_paper_L100.md) §2.1–§3).
+- **Finalized (`:hw_auto` same-node Fig. 1 & archived ablations)**: Final single-node Fig. 1 (`18438277`, `th-cl-rome05n1`) establishes `p6-hw-auto` (`299.58 s`, peak `6.93e-4`, final `1.10e-4`) as faster than `Trap n=4 sw=2` (`306.48 s`), `3.14×` faster than `Trap n=16` (`941.68 s`), and `1.18×` faster than `p6-modal` (`353.23 s`) with `2×–11×` lower error than Zima et al. Fig. 1 across $\tau \in [0.125, 512]$ ([docs/benchmarks_paper_L100.md](docs/benchmarks_paper_L100.md) §2.1–§2.2; archived ablations/diagnostics in [reports/paper-L100-phase1-ablations-2026-12-04.md](reports/paper-L100-phase1-ablations-2026-12-04.md)).
 
 ---
 
@@ -224,12 +223,33 @@ can run the paper-scale workflow.
 implicit trapezoid/spectral schemes for the evolution equation used in the
 paper.
 
+Design notes (from the algorithmic interface audit):
+
+- **Orthogonal paradigm on shared `Telum.jl` sweep infrastructure:** unlike
+  implicit global rational steppers (discretize in $\tau$, then solve via
+  alternating `linsolve`), TDVP projects the continuous ODE onto the MPS
+  tangent space first and integrates via Lie–Trotter projector splitting. At
+  the code level, 1-site/2-site TDVP reuses the exact same effective-Hamiltonian
+  environments $(L_M, R_M)$ and canonical sweep loop built for Phase 2
+  `linsolve`, swapping the local Krylov linear solve and $(L_b, R_b)$ RHS
+  projection for a local Krylov exponential (`exponentiate`) plus backward
+  1-site/0-site steps.
+- **Log-grid stiffness ceiling vs. moderate-step efficiency:** backward
+  projector-splitting updates $\exp(+\frac{\Delta\tau}{2}H_{\text{eff}}^{(1)})$
+  trigger exponential stiffness blow-up once logarithmic panels exceed the
+  inverse active tangent-space bandwidth (as confirmed by the $\Delta\tau = 8.0$
+  breakdown in Fig. 2). Phase 3 therefore targets the quantitative crossover in
+  $(\Delta\tau, \chi, \text{walltime})$ between implicit rational panels and
+  substepped, adaptive, or CBE + 1-site TDVP in moderate-step regimes.
+
 Tasks:
 
 - Pin down Eq. (3) and the exact finite-step objective: imaginary-time TDVP,
-  one-site vs two-site, projector splitting, step size and gauge.
-- Implement or reuse a TDVP stepper in the Telum.jl runtime; use
-  `ITensorTDVP` only as a reference implementation during validation.
+  one-site vs two-site (and CBE + 1-site), projector splitting, step size and
+  gauge.
+- Implement or reuse a TDVP stepper in the Telum.jl runtime on top of the
+  shared $(L_M, R_M)$ sweep engine; use `ITensorTDVP` only as a reference
+  implementation during validation.
 - Compare against trapezoid and spectral on:
   - overlap/energy error vs `Δτ`;
   - bond-dimension growth and truncation error;
@@ -242,12 +262,38 @@ Tasks:
 production integrator, use it only for selected regimes, or reject it.
 
 **Gate:** the recommendation is supported by a dense/exact comparison and a
-larger-`N` scaling run.
+larger-`L` scaling run.
 
 ### Phase 4 — tanTRG: time evolution of the density matrix
 
 **Goal:** extend the validated time-evolution machinery from pure states to
 density matrices using tanTRG.
+
+Design notes (from the algorithmic interface audit):
+
+- **Half-inverse-temperature purification ($\hat\rho(\beta/2)$) for exact
+  positivity:** truncating a bare MPDO $\hat\rho(\beta)$ via SVD—or stepping it
+  with non-L-stable rational maps ($R_p(\infty) = (-1)^p$)—can introduce
+  negative eigenvalues and corrupt Phase 5 Born probabilities. Vectorizing
+  $\hat\rho(\beta/2) = e^{-\beta\hat H_s/2}$ on $\mathcal{H}_P \otimes
+  \mathcal{H}_A$ ($d_{\text{eff}} = d^2$, $\tau = \beta/2$, active operator
+  $\hat H_s \otimes \hat I_A$) guarantees Hermiticity and positivity
+  $\hat\rho(\beta) = \hat\rho(\beta/2)^\dagger \hat\rho(\beta/2) \succeq 0$
+  under arbitrary MPS truncation while halving the required evolution span.
+- **Natural $SU(2)$-singlet initial state in `Telum.jl`:** whereas pure-state
+  benchmarks must replace the $SU(2)$-breaking Néel state with a singlet dimer
+  state, the infinite-temperature identity $|\hat I\rangle\!\rangle$ at
+  $\beta = 0$ is natively a product of site-local $SU(2)$ singlets ($j = 0$,
+  $\chi = 1$), aligning with `Telum.jl`'s global $S_{\text{tot}} = 0$ sector
+  from the start while making non-Abelian multiplet compression essential
+  against the $d \to d^2$ local scaling ($\chi^3 d^4$ / $\chi^2 d^6$).
+- **Head-to-head solver comparison on one purified representation:** because
+  $|\hat\rho(\beta/2)\rangle\!\rangle$ obeys the same linear imaginary-time ODE
+  $\partial_\tau|\Phi(\tau)\rangle\!\rangle = -(\hat H_s \otimes \hat I_A)
+  |\Phi(\tau)\rangle\!\rangle$, `Telum.jl` can benchmark tangent-space `tanTRG`
+  (CBE + 1-site/2-site TDVP on logarithmic-to-linear $\beta$ schedules, Li et
+  al., *PRL* **130**, 226502, 2023) directly against implicit log-grid
+  trapezoid/spectral panels on the identical purified super-MPS.
 
 Tasks:
 
@@ -257,10 +303,11 @@ Tasks:
   strategy for the density matrix.
 - Preserve trace, Hermiticity and positivity where the representation allows
   it; add explicit checks for each.
-- Validate against exact density-matrix evolution for small `N` (Liouville
+- Validate against exact density-matrix evolution for small `L` (Liouville
   space or purification).
 - Compare cost and accuracy with pure-state evolution for observables that do
-  not require the full density matrix.
+  not require the full density matrix, and compare tangent-space `tanTRG`
+  stepping against implicit rational log-grid stepping on $|\hat\rho(\beta/2)\rangle\!\rangle$.
 - Integrate with the Telum.jl runtime and the common test harness.
 
 **Deliverable:** `src/tantrg.jl` (or the agreed canonical path), a test suite,
@@ -417,7 +464,7 @@ parallel with M1–M3 because it is a read-only investigation.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Paper defers spectral details | reproduction may not match exactly | mark reconstruction explicitly; digitise curves; test convergence order |
-| Spectral stage MPO is dense-only | cannot use QN at scale | document limitation; add QN path only if it is on the critical path |
+| ~~Spectral stage MPO is dense-only~~ | ~~cannot use QN at scale~~ | **Resolved (2026-11-16):** zero-charge `Stage` index and QN MPO identity channel (`src/spectral.jl`) |
 | ~~`p = 6` stage solve stalls at `N = 16`~~ | ~~blocks high-order claims~~ | **Resolved (2026-11-11):** Legendre-basis preconditioning (`S_leg = V \ S`) + rank-2 Legendre–Euler initial guess (`src/spectral.jl`) |
 | Telum.jl lacks a required primitive | port stalls | capability matrix first; smallest upstream extension; temporary ITensor fallback for one method only |
 | TDVP finite step is unstable | wrong integrator choice | compare one-site/two-site/projector variants; error-controlled step; dense checks |
@@ -455,15 +502,9 @@ planning document.
 
 ## 11. Immediate next actions
 
-1. Complete the Phase 0 equation/parameter map from `Zima2026.pdf`.
-2. Add a single test entry point for the existing trapezoid and spectral
-   checks; record the current pass/fail baseline.
-3. Profile and either fix or document the `p = 6`, `N = 16` stage-solve
-   bottleneck.
-4. Define the paper-scale Fig. 1 parameter set and the HPC resource envelope.
-5. Run the Telum.jl capability audit and write the gap list.
-6. Only then start the Telum trapezoid port; do not fork the production path
-   before parity is demonstrated.
+1. Review consolidated Fig. 1/Fig. 2 plots and benchmark archive, commit updated docs/CSVs/plots, lock the Phase 1 ITensor reproduction gate (`M3`), and tag `zima2026-repro-v1`.
+2. Execute the `Telum.jl` capability audit (`M4`, `docs/telum_migration.md`).
+3. Begin the isolated `env/telum/` + `src/telum/` trapezoid port (`M5`) only after `M4` gap classification is complete.
 
 ### Documentation roadmap (non-binding)
 

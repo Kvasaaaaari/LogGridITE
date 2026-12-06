@@ -41,23 +41,29 @@ optimization.
 
 ## 2. The algorithm
 
-One call of `linsolve_mps!(x, H, b, a0, a1)` performs `nsweeps` full sweeps.
-Each sweep is a forward pass (bonds $j=1,\dots,L-1$) followed by a backward
-pass ($j=L-1,\dots,1$).
+One call of `linsolve_mps!(x, H, b, a0, a1; ...)` performs `nsweeps` full sweeps
+(`nsite = 2` two-site SVD updates or `nsite = 1` one-site `factorize` updates;
+`linsolve_mps` accepts either an explicit `x0` or defaults to `x0 = copy(b)`).
+Each sweep is a forward pass followed by a backward pass, reusing incremental
+`L`/`R` and `Lb`/`Rb` environments across half-sweeps and sweeps (only one
+initial `orthogonalize!(x, 1)` before sweep 1, with `setleftlim!`/`setrightlim!`
+restored at exit):
 
 ```
-linsolve_mps!(x, H, b, a0, a1)
-├── _sweep_forward!   j = 1 … L−1 : orthogonalize!(x,1), environments R, Rb
-└── _sweep_backward!  j = L−1 … 1 : orthogonalize!(x,L), environments L, Lb
+linsolve_mps!(x, H, b, a0, a1; nsite=2, ...)
+├── pre-sweep: orthogonalize!(x, 1); build R[(1+nsite)..N], Rb[(1+nsite)..N]
+├── _sweep_forward_2site!   j = 1 … L−1  (updates L[j+1], Lb[j+1])
+└── _sweep_backward_2site!  j = L−1 … 1  (updates R[j+1], Rb[j+1])
+    (or _sweep_forward_1site! / _sweep_backward_1site! when nsite = 1)
 
 per bond (j, j+1):
-   Θ      = x[j] * x[j+1]                       two-site tensor
-   b_eff  = projection of b onto the basis of Θ projected RHS, Eq. (8)
-   A      = Θ -> a0*Θ + a1*L*H[j]*Θ*H[j+1]*R    local operator, Eq. (6)
-   Θ      = gmres_solve(A, b_eff; x0 = Θ)       local solve, Eq. (9)
-   U,S,V  = svd(Θ, linds...; maxdim, cutoff)    split + truncate, Eq. (10)
+   Θ      = x[j] * x[j+1]                          two-site tensor
+   b_eff  = projection of b onto the basis of Θ    projected RHS, Eq. (8)
+   A      = Θ -> a0*Θ + a1*noprime(L*Θ*H[j]*H[j+1]*R)  local operator, Eq. (6)
+   Θ      = gmres_solve(A, b_eff; x0 = Θ, ...)     Givens-QR local solve, Eq. (9)
+   U,S,V  = svd(Θ, linds...; maxdim, mindim, cutoff, lefttags, righttags)  Eq. (10)
    x[j], x[j+1] = (U, S*V)  forward,  (U*S, V) backward
-   L / R  <- updated with the newly orthogonal tensor
+   L / R  <- updated incrementally with the newly orthonormal tensor
 ```
 
 ---
@@ -188,7 +194,7 @@ well defined and GMRES works on the block-sparse tensors.  A plain
 
 ---
 
-## 6. The local solve: restarted GMRES
+## 6. The local solve: restarted Givens-QR GMRES
 
 At each bond `gmres_solve` solves
 
@@ -197,11 +203,9 @@ A_{\mathrm{loc}}(\Theta)=b_{\mathrm{eff}}
 \tag{9}
 $$
 
-with restarted GMRES.  The initial guess is the current local tensor: on the
-first sweep of a step the state is `x = b` (the forward-Euler half-step of the
-paper), so the first local solve starts from the forward-Euler local tensor.
-
-Arnoldi (modified Gram–Schmidt plus one reorthogonalization pass):
+with restarted GMRES using incremental Givens rotations and modified
+Gram–Schmidt with one reorthogonalization pass (dynamically promoting the scalar
+working type to complex if `A` produces complex tensors from a real RHS):
 
 $$
 v_1=\frac{r_0}{\beta},\;
@@ -212,22 +216,22 @@ v_{j+1}=\frac{w}{h_{j+1,j}} .
 \tag{10}
 $$
 
-Then the least-squares problem
+The Hessenberg column is rotated incrementally by Givens rotations
+$G_1,\dots,G_j$ so the residual norm $|g_{j+1}|$ is known at every Arnoldi
+step, matching `KrylovKit.linsolve`'s tolerance (`eff_tol = tol` when `tol !==
+nothing`, or `max(atol, rtol * norm(b))`), early convergence exit, and Krylov
+singularity / happy-breakdown guards:
 
 $$
-\min_{y\in\mathbb C^k}\big\|\beta e_1-\bar H_k y\big\|_2,\qquad
-x=x_0+V_k y ,
+\min_{y\in\mathbb C^k}\big\|g_{1:k+1}-R_{1:k+1,1:k} y\big\|_2,\qquad
+x=x_0+V_k y .
 \tag{11}
 $$
 
-with $\bar H_k$ the $(k+1)\times k$ Hessenberg block.  The code uses
-$m=$ `krylovdim` $=10$ and `maxiter` cycles (default 1, KrylovKit
-convention).  When $\|w\|$ drops to machine precision (an invariant Krylov
-subspace, "happy breakdown") the loop stops early with an exact local
-solution.
-
-The returned `info` contains the true relative residual
-$\|b_{\mathrm{eff}}-A_{\mathrm{loc}}\Theta\|/\|b_{\mathrm{eff}}\|$.
+The code uses $m=$ `krylovdim` $=10$ and `maxiter` cycles (default 1, KrylovKit
+convention), handling `b = 0` with nonzero `x0` without premature zero-RHS
+short-circuiting.  The returned `info` contains `residual` (relative to
+`norm(b)`), `abs_residual`, `nmatvec`, `niter`, and `converged`.
 
 ---
 
@@ -269,6 +273,7 @@ cap `maxdim` (e.g. 200 for the Anderson model).
 | `maxdiscarded` | largest discarded weight over all bonds |
 | `nmatvec` | number of local operator applications (GMRES matvecs) |
 | `nsweeps` | number of full sweeps |
+| `nsite` | active sites per update (`1` or `2`) |
 | `maxlinkdim` | final bond dimension |
 
 `ITensorMPS.linsolve` returns only the state, which is one reason to keep
@@ -278,22 +283,30 @@ this reference version.
 
 ## 9. Numerical checks
 
-`test_custom_linsolver.jl` (run from this folder) compares with the library solver
-and with dense solutions for $N\le10$.  With the paper's settings
-(`maxdim = 64`, `cutoff = 1e-10`, one sweep, Krylov dimension 10):
+`test_custom_linsolver.jl` (run from the repo root via
+`julia --project=. ref/test_custom_linsolver.jl`) verifies 8 Heisenberg parity
+and unit-test groups against `ITensorMPS.linsolve`, `src/trapezoid.jl`, and
+dense ED (measured on 2026-12-05, `ITensors 0.9.32` / `ITensorMPS 0.4.2` /
+`Julia 1.13.2`):
 
 | check | result |
 |---|---|
-| one step, $N=10$, custom vs `linsolve` | state difference $3.5\times10^{-13}$ |
-| one step, $N=10$, both vs dense solution | state distance $4.8\times10^{-7}$ |
-| one step, $N=8$, QN-conserving | state difference $1.6\times10^{-13}$ |
-| large step $\Delta\tau=1.25$ on an evolved state | state difference $1.4\times10^{-13}$ |
-| generic $Ax=b$ (no shift) | state difference $3.6\times10^{-13}$ |
-| `gmres_solve` on a two-site system | residual $6\times10^{-17}$, error vs dense $5\times10^{-16}$ |
+| Test 1: one step, $L=10, \Delta\tau=0.1$, dense vs `Trapezoid` / dense ED | `rel_diff = 2.73e-16`; both `4.794e-07` vs dense ED |
+| Test 2: one step, $L=8, \Delta\tau=0.1$, QN-conserving | `rel_diff = 7.72e-16` (`χ = 7/7`) |
+| Test 3: stiff steps, $L=12, \Delta\tau\in\{0.1,2,16,128\}$ (dense & QN; $H$ & $H_s$) | `rel_diff = 9.01e-16` to `1.22e-11` (`norm_dist <= 3.25e-12`) |
+| Test 4: panel grid ($L=10, \tau_{\max}=10, P=4, n=4$), Néel (dense & QN) & Dimer (QN) | `rel_diff = 2.18e-14` to `7.84e-14`, `|ΔE| <= 4.44e-15` |
+| Test 4 (dense Dimer): `cutoff=1e-10` vs `cutoff=1e-14` | `9.97e-06` (`1e-10`, multiplet slicing at $\sqrt{\text{cutoff}}\sim 10^{-5}$, `|ΔE|=0`); `1.34e-12` (`1e-14`, `χ=32`) |
+| Test 5: schedules (`[16,32]`), `maxdim=16`, `nsite=1`, small/large `‖b‖`, `tol=1e-3`, `maxiter=2` | `rel_diff = 1.50e-14` to `1.05e-10` |
+| Test 6: complex `(a0, a1)` on real & complex `b` (dense & QN) | `rel_diff = 3.03e-15` to `1.18e-14` |
+| Test 7: spectral stage MPO ($L=10, p=4, h=16$, 2-site + 1-site polish, dense & QN) | `rel_diff = 1.38e-11` (dense), `4.89e-15` (QN) |
+| Test 8: `gmres_solve` unit checks (real/complex 2-site, `b=0` with `x0≠0`, early-exit `2*I`) | error `0.00` to `5.09e-16`; `1` matvec on `2*I` |
 
-The two solvers implement the same algorithm and agree at round-off; the
-difference to the dense solution is the MPS truncation of Eq. (13), not the
-solver.
+The two solvers implement the same algorithm and agree to round-off / solver
+tolerance across all tested Heisenberg regimes; on `dense` $SU(2)$-singlet
+states (Test 4 Dimer at `cutoff=1e-10`), cutting inside degenerate spin
+multiplets amplifies $O(10^{-16})$ roundoff to $O(\sqrt{\text{cutoff}})$,
+which disappears once `cutoff=1e-14` or symmetry blocks (`QN` / Telum $SU(2)$)
+prevent multiplet slicing.
 
 ---
 
@@ -328,10 +341,10 @@ step lives:
 | ambient state | `x[j] * x[j+1]`, mixed canonical | `state[b] * state[b+1]` from `position!(ProjMPO, …)` |
 | projected operator | explicit `L`, `R` environments; `a0*Θ + a1*mapprime(…)` | `ProjMPO` + `contract(ProjMPO, Θ)`, then the updater |
 | projected RHS | `Lb`, `Rb` with `dag(prime(b[j], "Link"))` | `ReducedConstantTerm.makeL!/makeR!` |
-| local solve | own `gmres_solve` (MGS + reorthogonalization) | `KrylovKit.linsolve` with `GMRES()` |
-| Krylov size / tolerance | `krylovdim=10`, `maxiter=1`, `tol=1e-12` | same values forwarded |
-| split / truncation | `svd(Θ, …; maxdim, cutoff)` | `replacebond!(…; maxdim, cutoff)` |
-| sweep | explicit forward/backward passes | `sub_sweep_update` with orderings |
+| local solve | own Givens-QR `gmres_solve` (MGS + reorth, dynamic complex promotion, KrylovKit `tol`) | `KrylovKit.linsolve` with `GMRES()` |
+| Krylov size / tolerance | `krylovdim=10`, `maxiter=1`, `tol=1e-12` (`atol`/`rtol` supported when `tol=nothing`) | same values forwarded |
+| split / truncation | `svd(Θ, …; maxdim, mindim, cutoff, lefttags, righttags)` (`nsite=2`) or `factorize` (`nsite=1`) | `replacebond!(…; maxdim, cutoff)` / `orthogonalize!` |
+| sweep | explicit 2-site/1-site forward/backward passes with cached `L`/`R` & `Lb`/`Rb` | `sub_sweep_update` with orderings |
 | return value | state + diagnostics (`maxlocalres`, `nmatvec`, …) | state only |
 
 Both use the same relative discarded-weight criterion and the same `nsweeps`
