@@ -1,8 +1,6 @@
 # Tests and benchmarks
 
-Everything in this folder is a verification/benchmark script (there is no
-`Pkg.test` suite yet): each result is compared against a dense or exact
-reference, never merely timed.
+Automated verification runs via `julia --project=. test/runtests.jl` (dense ED, QN parity, convergence, and typed input checks) and `uv run pytest` (static repo linter tests). Benchmark scripts below also compare against dense or MPS references.
 
 ## Layout
 

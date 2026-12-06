@@ -28,9 +28,8 @@ $P = 16$) without any $\mathcal{O}(2^N)$ exact-diagonalization or state-vector o
 Algorithm docs: [`docs/trapezoid.md`](../../docs/trapezoid.md),
 [`docs/spectral.md`](../../docs/spectral.md),
 [`docs/heun.md`](../../docs/heun.md).  The canonical record of parameters and results is
-[`docs/benchmarks.md`](../../docs/benchmarks.md) (with workstation details in
-[`docs/benchmarks_pilot_L16.md`](../../docs/benchmarks_pilot_L16.md) and cluster paper-scale details in
-[`docs/benchmarks_paper_L100.md`](../../docs/benchmarks_paper_L100.md)).
+[`docs/benchmarks.md`](../../docs/benchmarks.md) and
+[`docs/benchmarks_paper_L100.md`](../../docs/benchmarks_paper_L100.md).
 
 ## Files
 

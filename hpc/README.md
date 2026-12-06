@@ -3,9 +3,7 @@
 Two moving parts: a Julia **depot** on `$WORK` that must match `Manifest.toml`,
 and **batch scripts** that never touch the login nodes for computation.
 
-This runbook executes [`PROJECT.md`](../PROJECT.md) §7 and scales out the
-workstation pilot described in [`docs/benchmarks.md`](../docs/benchmarks.md) (and
-[`docs/benchmarks_pilot_L16.md`](../docs/benchmarks_pilot_L16.md)) to the paper scale ($L = 100$)
+This runbook executes [`PROJECT.md`](../PROJECT.md) at the paper scale ($L = 100$)
 recorded in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md);
 the workstation setup is in [`README.md`](../README.md).
 
@@ -150,7 +148,7 @@ python3 test/fig/plot_compare.py $SCRATCH/runs/paper-L100-P16-both 100 1024
 
 1. **Manifest**: Each job script (`pilot.sbatch`, `scan.sbatch`, `paper.sbatch`) writes a run manifest (`manifest.txt`) containing the hostname, SLURM job ID, commit hash, git dirty status, Julia version, threading, and run parameters to the run directory.
 2. **Reference state**: The `O(2^N)` sparse state vector has been replaced by the MPS-native reference evolved directly on the MPS manifold with `cutoff_ref = 1e-12, maxdim_ref = 400`, scaling to $L=100+$.
-3. **Dense-only spectral stage**: The spectral stage MPO carries a dense stage index `Index(p, "Stage")`. The physical chain is dense in this setup; the trapezoid and Heun steppers support QN-conserving indices.
+3. **$U(1)$ QN support across all steppers**: Trapezoid, Heun, and Spectral all support `conserve_qns = true` (Spectral uses a zero-charge `Stage` index `Index([QN() => p], "Stage")`).
 
 ## Gotchas
 
