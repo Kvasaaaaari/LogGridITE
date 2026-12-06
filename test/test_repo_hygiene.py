@@ -1,0 +1,91 @@
+"""Unit tests for the static repository linter (test/check_repo_hygiene.py)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from check_repo_hygiene import (
+    ROOT,
+    check_hpc_sbatch_rules,
+    check_julia_source_rules,
+    check_naming_and_artifacts,
+    run_all_checks,
+)
+
+
+def test_live_repository_passes_hygiene() -> None:
+    assert run_all_checks(ROOT) == []
+
+
+def test_rejects_undeclared_julia_import(tmp_path: Path) -> None:
+    (tmp_path / "Project.toml").write_text('[deps]\nITensors = "9136182c"\n', encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "foo.jl").write_text(
+        'module Foo\nusing QuadGK\nexport f\n"""doc"""\nfunction f() end\nend\n',
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_julia_source_rules(tmp_path, errors)
+    assert any("undeclared package 'QuadGK'" in e for e in errors)
+
+
+def test_rejects_hand_rolled_solver_in_src(tmp_path: Path) -> None:
+    (tmp_path / "Project.toml").write_text('[deps]\nITensors = "9136182c"\n', encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "bad.jl").write_text(
+        "module Bad\nusing ITensors\nfunction gmres_solve(A, b) end\nend\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_julia_source_rules(tmp_path, errors)
+    assert any("hand-rolled gmres_solve" in e for e in errors)
+
+
+def test_rejects_undocumented_export(tmp_path: Path) -> None:
+    (tmp_path / "Project.toml").write_text('[deps]\nITensors = "9136182c"\n', encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "nodoc.jl").write_text(
+        "module NoDoc\nusing ITensors\nexport secret_step\nfunction secret_step() end\nend\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_julia_source_rules(tmp_path, errors)
+    assert any("missing a docstring" in e for e in errors)
+
+
+def test_rejects_project_toml_local_sources(tmp_path: Path) -> None:
+    (tmp_path / "Project.toml").write_text(
+        '[deps]\nITensors = "9136182c"\n[sources]\nITensors = {path = "/Users/dev/ITensors"}\n',
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_julia_source_rules(tmp_path, errors)
+    assert any("[sources]" in e for e in errors)
+    assert any("hard-coded local paths" in e for e in errors)
+
+
+def test_rejects_bad_sbatch_invariants(tmp_path: Path) -> None:
+    (tmp_path / "hpc").mkdir()
+    (tmp_path / "hpc" / "bad_job.sbatch").write_text(
+        "#!/bin/bash\n#SBATCH --partition=cip\n#SBATCH --output=$SCRATCH/out.log\necho hi\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = []
+    check_hpc_sbatch_rules(tmp_path, errors)
+    assert any("partition 'cip'" in e for e in errors)
+    assert any("unexpanded env var" in e for e in errors)
+    assert any("init_modules.sh" in e for e in errors)
+    assert any("manifest*.txt" in e for e in errors)
+
+
+def test_rejects_naming_violations(tmp_path: Path) -> None:
+    (tmp_path / "notes.md").write_text("# bad root doc\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "custom_solver.jl").write_text("", encoding="utf-8")
+    (tmp_path / "test" / "mps_bench").mkdir(parents=True)
+    (tmp_path / "test" / "mps_bench" / "weird.jl").write_text("", encoding="utf-8")
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    assert any("UPPERCASE.md" in e for e in errors)
+    assert any("non-production token" in e for e in errors)
+    assert any("test/mps_bench/" in e for e in errors)

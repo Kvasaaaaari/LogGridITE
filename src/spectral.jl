@@ -671,16 +671,25 @@ function spectral_step(
     )
     h > 0 || throw(ArgumentError("h must be positive"))
     p >= 1 || throw(ArgumentError("p must be >= 1"))
-    length(H) >= 2 || error("spectral_step requires at least 2 sites")
+    length(H) >= 2 || throw(ArgumentError("spectral_step requires at least 2 sites"))
+    length(H) == length(ψ) ||
+        throw(ArgumentError("H and ψ must have the same length (got $(length(H)) vs $(length(ψ)))"))
     hasqns(H) == hasqns(ψ) ||
-        error("H and ψ must both conserve QNs or both be dense")
+        throw(ArgumentError("H and ψ must both conserve QNs or both be dense"))
+    maxdim >= 1 || throw(ArgumentError("maxdim must be >= 1"))
+    cutoff >= 0 || throw(ArgumentError("cutoff must be >= 0"))
+    nsweeps >= 1 || throw(ArgumentError("nsweeps must be >= 1"))
+    nsweeps_1site >= 0 || throw(ArgumentError("nsweeps_1site must be >= 0"))
+    krylovdim >= 1 || throw(ArgumentError("krylovdim must be >= 1"))
+    gmres_maxiter >= 1 || throw(ArgumentError("gmres_maxiter must be >= 1"))
+    gmres_tol > 0 || throw(ArgumentError("gmres_tol must be positive"))
     endpoint in (:quadrature, :modal, :hw, :auto, :hw_auto) ||
-        error("unknown endpoint = $endpoint (use :quadrature, :modal, :hw, :auto, or :hw_auto)")
+        throw(ArgumentError("unknown endpoint = $endpoint (use :quadrature, :modal, :hw, :auto, or :hw_auto)"))
     if endpoint === :modal && p < 2
         throw(ArgumentError("endpoint = :modal requires p >= 2 (for p = 1 it is inconsistent, advancing by h/2)"))
     end
     solver in (:coupled, :schur) ||
-        error("unknown solver = $solver (use :coupled or :schur)")
+        throw(ArgumentError("unknown solver = $solver (use :coupled or :schur)"))
 
     rule = spectral_rule(p)
     c = h / 2

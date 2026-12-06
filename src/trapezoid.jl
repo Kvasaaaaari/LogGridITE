@@ -52,6 +52,55 @@ export trapezoid_rhs, trapezoid_step
 # A1: right-hand side  b = (I - Δτ/2 (H - shift I))|ψ>
 # ===========================================================================
 
+function _trapezoid_rhs_with_norm(
+        H::MPO, ψ::MPS, Δτ::Real;
+        shift::Real = 0.0,
+        maxdim::Int = 200,
+        cutoff::Real = 1e-10,
+        alg::String = "densitymatrix",
+        add_alg::Union{Nothing, String} = nothing
+    )
+    Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
+    length(H) == length(ψ) ||
+        throw(ArgumentError("H and ψ must have the same length (got $(length(H)) vs $(length(ψ)))"))
+    hasqns(H) == hasqns(ψ) ||
+        throw(ArgumentError("H and ψ must both conserve QNs or both be dense"))
+    maxdim >= 1 || throw(ArgumentError("maxdim must be >= 1"))
+    cutoff >= 0 || throw(ArgumentError("cutoff must be >= 0"))
+    alg in ("densitymatrix", "naive", "zipup") ||
+        throw(ArgumentError("unknown alg = $alg (use \"densitymatrix\", \"naive\", or \"zipup\")"))
+    c = Δτ / 2
+    Hψ = apply(H, ψ; alg, maxdim, cutoff)
+    Hψ_norm = norm(Hψ)
+    ψscaled = (1 + c * shift) * ψ
+
+    # ITensorMPS's `directsum` requires matching index directions and is not
+    # available for QN-conserving MPSs; fall back to the density-matrix
+    # addition (which also performs a direct sum of the local spaces, followed
+    # by a density-matrix compression) in that case.
+    if isnothing(add_alg)
+        add_alg = hasqns(ψ) ? "densitymatrix" : "directsum"
+    end
+
+    rhs = if add_alg == "directsum"
+        # direct sum of bond spaces, then compression
+        b = +(ψscaled, (-c) * Hψ; alg = "directsum")
+        truncate(b; maxdim, cutoff)
+    elseif add_alg == "densitymatrix"
+        add_cutoff = if shift == 0.0
+            cutoff
+        else
+            # Counteract incoherent Tr(ρ_ψ + ρ_Hψ) ≈ 2 (c*shift)^2 inflation.
+            trace_scale = (1 + c * shift)^2 * real(inner(ψ, ψ)) + (c * Hψ_norm)^2
+            max(1e-15, Float64(cutoff) / max(1.0, trace_scale))
+        end
+        +(ψscaled, (-c) * Hψ; alg = "densitymatrix", maxdim, cutoff = add_cutoff)
+    else
+        throw(ArgumentError("unknown add_alg = $add_alg (use \"directsum\" or \"densitymatrix\")"))
+    end
+    return (; rhs, Hψ_norm)
+end
+
 """
     trapezoid_rhs(H, ψ, Δτ; shift=0.0, maxdim, cutoff,
                   alg="densitymatrix", add_alg=nothing)
@@ -91,47 +140,6 @@ Keywords:
 
 See also [`trapezoid_step`](@ref).
 """
-function _trapezoid_rhs_with_norm(
-        H::MPO, ψ::MPS, Δτ::Real;
-        shift::Real = 0.0,
-        maxdim::Int = 200,
-        cutoff::Real = 1e-10,
-        alg::String = "densitymatrix",
-        add_alg::Union{Nothing, String} = nothing
-    )
-    Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
-    c = Δτ / 2
-    Hψ = apply(H, ψ; alg, maxdim, cutoff)
-    Hψ_norm = norm(Hψ)
-    ψscaled = (1 + c * shift) * ψ
-
-    # ITensorMPS's `directsum` requires matching index directions and is not
-    # available for QN-conserving MPSs; fall back to the density-matrix
-    # addition (which also performs a direct sum of the local spaces, followed
-    # by a density-matrix compression) in that case.
-    if isnothing(add_alg)
-        add_alg = hasqns(ψ) ? "densitymatrix" : "directsum"
-    end
-
-    rhs = if add_alg == "directsum"
-        # direct sum of bond spaces, then compression
-        b = +(ψscaled, (-c) * Hψ; alg = "directsum")
-        truncate(b; maxdim, cutoff)
-    elseif add_alg == "densitymatrix"
-        add_cutoff = if shift == 0.0
-            cutoff
-        else
-            # Counteract incoherent Tr(ρ_ψ + ρ_Hψ) ≈ 2 (c*shift)^2 inflation.
-            trace_scale = (1 + c * shift)^2 * real(inner(ψ, ψ)) + (c * Hψ_norm)^2
-            max(1e-15, Float64(cutoff) / max(1.0, trace_scale))
-        end
-        +(ψscaled, (-c) * Hψ; alg = "densitymatrix", maxdim, cutoff = add_cutoff)
-    else
-        error("unknown add_alg = $add_alg (use \"directsum\" or \"densitymatrix\")")
-    end
-    return (; rhs, Hψ_norm)
-end
-
 function trapezoid_rhs(
         H::MPO, ψ::MPS, Δτ::Real;
         shift::Real = 0.0,
@@ -206,6 +214,10 @@ function trapezoid_step(
         outputlevel::Int = 0
     )
     Δτ > 0 || throw(ArgumentError("Δτ must be positive"))
+    nsweeps >= 1 || throw(ArgumentError("nsweeps must be >= 1"))
+    krylovdim >= 1 || throw(ArgumentError("krylovdim must be >= 1"))
+    gmres_maxiter >= 1 || throw(ArgumentError("gmres_maxiter must be >= 1"))
+    gmres_tol > 0 || throw(ArgumentError("gmres_tol must be positive"))
     c = Δτ / 2
 
     if outputlevel >= 1
@@ -229,7 +241,7 @@ function trapezoid_step(
         end
         use_state ? copy(ψ) : copy(b)
     else
-        error("unknown init_guess = $init_guess (use :auto, :state, or :rhs)")
+        throw(ArgumentError("unknown init_guess = $init_guess (use :auto, :state, or :rhs)"))
     end
 
     # (1 - c*shift) I + c H = I + c (H - shift I)
