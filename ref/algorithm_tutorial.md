@@ -569,4 +569,4 @@ Once this non-Abelian dual-environment sweep and implicit logarithmic-grid engin
 - **Explicit Heun Baseline:** [`../docs/heun.md`](../docs/heun.md) — predictor–corrector derivation and exact logarithmic-grid conditional stability thresholds.
 - **Gauss–Legendre Spectral Collocation:** [`../docs/spectral.md`](../docs/spectral.md) — complete Golub–Welsch / Legendre proofs, modal transfer-function derivations, and ablation records.
 - **Non-Abelian `Telum.jl` Migration Guide:** [`../docs/telum_migration.md`](../docs/telum_migration.md) — API capability matrix, `TLArray` symmetry rules, and component porting plan.
-- **Benchmarks & Programme Plan:** [`../docs/benchmarks.md`](../docs/benchmarks.md) (validation hub) and [`../PROJECT.md`](../PROJECT.md) (milestone gates and Phase 2–5 roadmap).
+- **Benchmarks:** [`../docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md) ($L=100$ reproduction record).

@@ -439,7 +439,7 @@ res = spectral_step(H, ψ, 1.25;
 
 ## 7. Verification status and caveats
 
-Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) §3; canonical small-system tables live in [`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl) and the $N=16$ curves in [`benchmarks.md`](benchmarks.md).
+Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) §3; canonical small-system tables live in [`test/mps_bench/README.md`](../test/mps_bench/README.md#spectral-gausslegendre-step-spectral_heisenbergjl) and $L=100$ curves in [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md).
 
 | claim | how it was checked | status |
 |---|---|---|

@@ -227,7 +227,7 @@ res = heun_step(H, ψ, 0.1;
 
 ## 6. Verification status and caveats
 
-Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) §2–§3; the recorded numbers live in [`test/mps_bench/README.md`](../test/mps_bench/README.md#explicit-heun-step-heun_heisenbergjl) and [`benchmarks.md`](benchmarks.md).
+Statuses follow [`reports/audit-2026-11-02.md`](../reports/audit-2026-11-02.md) §2–§3; the recorded numbers live in [`test/mps_bench/README.md`](../test/mps_bench/README.md#explicit-heun-step-heun_heisenbergjl) and [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md).
 
 | claim | how it was checked | status |
 |---|---|---|

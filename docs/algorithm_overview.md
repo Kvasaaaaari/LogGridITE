@@ -172,4 +172,4 @@ Once this non-Abelian effective-operator sweep and implicit logarithmic-grid eng
 
 - **Expanded Pedagogical Tutorial:** [`../ref/algorithm_tutorial.md`](../ref/algorithm_tutorial.md) — explicit Butcher tableaux, closed-form tridiagonal $\tilde S$, Stage-MPO channel matrices, and full multi-index $(L, R) / (L_b, R_b)$ contraction recurrences.
 - **Canonical Method Notes:** [`trapezoid.md`](trapezoid.md) (implicit trapezoid), [`heun.md`](heun.md) (explicit Heun stability), and [`spectral.md`](spectral.md) (Gauss–Legendre collocation and modal endpoints).
-- **Migration & Roadmap:** [`telum_migration.md`](telum_migration.md) (`Telum.jl` capability & porting spec), [`benchmarks.md`](benchmarks.md) (validation hub), and [`../PROJECT.md`](../PROJECT.md) (programme milestones and Phase 2–5 plan).
+- **Migration & Benchmarks:** [`telum_migration.md`](telum_migration.md) (`Telum.jl` capability & porting spec) and [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md) ($L=100$ reproduction record).

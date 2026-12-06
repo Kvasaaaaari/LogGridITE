@@ -9,7 +9,7 @@ under $SU(2)/SU(N)$, and a tiered engineering recommendation for this project.
 [`docs/telum_migration.md`](../docs/telum_migration.md) (Phase 2 porting plan),
 [`ref/telum_symmetry_comparison.md`](telum_symmetry_comparison.md) (ITensors vs.
 Telum symmetry internals),
-[`PROJECT.md`](../PROJECT.md) (Phases 2–5 scope).
+Phases 2–5 scope.
 
 ---
 

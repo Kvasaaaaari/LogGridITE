@@ -545,7 +545,7 @@ Caveats that follow from the code rather than from the paper:
    [`spectral.md`](spectral.md); the explicit comparison arm is
    [`heun.md`](heun.md); the recorded numbers are in
    [`test/mps_bench/README.md`](../test/mps_bench/README.md#implicit-trapezoid-step-trapezoid_heisenbergjl)
-   and the Fig. 1 benchmarks in [`benchmarks.md`](benchmarks.md).
+   and the Fig. 1 benchmarks in [`benchmarks_paper_L100.md`](benchmarks_paper_L100.md).
 
 ---
 
