@@ -91,7 +91,7 @@ using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
 
-export spectral_rule, gauss_legendre, spectral_step,
+export spectral_rule, gauss_legendre, gauss_radau_iia, spectral_step,
        eval_stage_mps, stage_mode_norms, stage_rel_residual
 
 # ===========================================================================
@@ -120,6 +120,30 @@ function gauss_legendre(p::Int)
     return x, w
 end
 
+"""
+    gauss_radau_iia(p)
+
+Return the `p` right Gauss-Radau nodes `x` (with `x[p] == 1.0`, the roots of
+`P_p(x) - P_{p-1}(x) = 0`) and quadrature weights `w` on `[-1, 1]`.
+
+Modified Golub-Welsch: setting the last diagonal entry of the symmetric
+tridiagonal Legendre Jacobi matrix from `0` to `p / (2p - 1)` pins the largest
+eigenvalue to `+1`.  In the Legendre modal basis this modifies `S_leg` by the
+exact rank-1 corner term `S_leg_radau = S_leg_gl + (1 / (2p - 1)) * e_p e_p'`,
+yielding the stiffly accurate, L-stable, order-`(2p - 1)` Radau IIA scheme.
+"""
+function gauss_radau_iia(p::Int)
+    p >= 1 || throw(ArgumentError("p must be positive"))
+    p == 1 && return [1.0], [2.0]
+    d = zeros(p)
+    d[p] = p / (2p - 1)
+    β = [k / sqrt(4k^2 - 1) for k in 1:(p - 1)]
+    F = eigen(SymTridiagonal(d, β))
+    x = collect(F.values)
+    w = 2 .* (F.vectors[1, :]).^2
+    return x, w
+end
+
 # Legendre polynomials P_0 .. P_pmax at the nodes x (columns of the result)
 function _legendre_all(x::AbstractVector, pmax::Int)
     P = zeros(length(x), pmax + 1)
@@ -134,10 +158,10 @@ function _legendre_all(x::AbstractVector, pmax::Int)
 end
 
 """
-    spectral_rule(p)
+    spectral_rule(p; collocation = :gauss_legendre)
 
-Return the quadrature and interpolation data for a `p`-stage Gauss-Legendre
-panel:
+Return the quadrature and interpolation data for a `p`-stage spectral
+collocation panel:
 
     (; x, w, V, S, S_leg)
 
@@ -145,11 +169,23 @@ with `V[i,m] = P_{m-1}(x_i)`, `S[i,m] = ∫_{-1}^{x_i} P_{m-1}(x) dx`, and
 `S_leg = V \\ S` (the exact spectral integration matrix in the Legendre mode
 basis).
 
+Supported `collocation` nodes on `[-1, 1]`:
+- `:gauss_legendre` (default): `p`-stage Gauss-Legendre IRK (order `2p`,
+  A-stable diagonal Padé `[p/p]`).
+- `:radau_iia`: `p`-stage Radau IIA IRK (`x[p] == +1`, order `2p - 1`,
+  stiffly accurate L-stable subdiagonal Padé `[p-1/p]`).
+
 The panel width `h` enters the step separately; these matrices are
 dimensionless (on `[-1, 1]`).
 """
-function spectral_rule(p::Int)
-    x, w = gauss_legendre(p)
+function spectral_rule(p::Int; collocation::Symbol = :gauss_legendre)
+    x, w = if collocation === :gauss_legendre
+        gauss_legendre(p)
+    elseif collocation === :radau_iia
+        gauss_radau_iia(p)
+    else
+        throw(ArgumentError("unknown collocation = $collocation (use :gauss_legendre or :radau_iia)"))
+    end
     P = _legendre_all(x, p)          # columns P_0 .. P_p
     V = P[:, 1:p]                    # V[i,m] = P_{m-1}(x_i)
     S = zeros(p, p)
@@ -613,7 +649,15 @@ controls:
   Legendre-Euler when `(h/2)*stiff_scale <= 1`, switches to `:rhs` (`e_1 ⊗ |ψ_a>`)
   on evolved stiff states (`maxlinkdim(ψ) > 1`), and uses `:damped`
   (`c_eff = c / (1 + c*stiff_scale)`) on stiff rank-1 states (`maxlinkdim(ψ) == 1`).
-- `endpoint` (`:quadrature`, `:modal`, `:hw`, `:auto`, `:hw_auto`):
+- `collocation` (`:gauss_legendre`, `:radau_iia`): collocation node family
+  (default `:gauss_legendre`).  `:radau_iia` pins the final node at `x_p = +1`
+  (stiffly accurate, L-stable, classical order `2p - 1`), so `:modal`
+  (`sum_m |c_m>`) is algebraically identical to the quadrature endpoint without
+  applying `H` or requiring heuristic switching.
+- `endpoint`: defaults to `:quadrature` for `:gauss_legendre` and `:modal` for
+  `:radau_iia`.
+  For `:gauss_legendre`, accepts `:quadrature`, `:modal`, `:hw`, `:auto`, or
+  `:hw_auto`:
   `:quadrature` evaluates `|ψ_a> + h*shift*|c_0> - h*H|c_0>`;
   `:modal` sums the solved Legendre coefficients at `x = +1` (`sum_m |c_m>`)
   without applying `H` or scaling by `h` (requires `p >= 2`; reduces classical
@@ -627,6 +671,8 @@ controls:
   on un-truncated low-`p` panels;
   `:hw_auto` uses `:hw` by default and switches to L-damped `:modal` only when
   `p >= 2` and `(chi_stage >= maxdim || (h/2)*stiff_scale > 100)`.
+  For `:radau_iia`, accepts `:modal` (exact stiffly accurate default, valid for
+  all `p >= 1`) or `:quadrature`.
 - `solver` (`:coupled`, `:schur`): `:coupled` solves the full `p × p` stage
   system in one `linsolve`; `:schur` applies the orthogonal Real Schur
   decomposition `S_leg = Z T Z'` and back-substitutes the `1×1` / `2×2` real
@@ -637,13 +683,15 @@ controls:
   intra-panel polynomial evaluation.  Defaults to `false` (returning the
   standard 3-field NamedTuple `(; state, c0, info)`).
 
-`p = 1` reduces to the implicit midpoint/trapezoid step (requires `:quadrature`,
-`:hw`, `:auto`, or `:hw_auto` endpoint).
+`p = 1` reduces to the implicit midpoint/trapezoid step under `:gauss_legendre`
+(requiring `:quadrature`, `:hw`, `:auto`, or `:hw_auto` endpoint) and to
+Backward Euler `(I + h H_s)^{-1}` under `:radau_iia` (`:modal` or `:quadrature`).
 
 Returns `(; state, c0, info)` (plus `stage` when `return_stage = true`) with
-`info = (; p, nsweeps, nsweeps_1site, maxlinkdim, state_maxlinkdim, endpoint)`,
-where `maxlinkdim` is the stage-MPS bond dimension inside `linsolve` and
-`state_maxlinkdim` is the bond dimension of the endpoint physical MPS `state`.
+`info = (; p, collocation, nsweeps, nsweeps_1site, maxlinkdim, stage_rank, state_maxlinkdim, endpoint)`,
+where `maxlinkdim` is the stage-MPS bond dimension inside `linsolve`,
+`stage_rank` is the `(Stage, Site 1)` bond rank (`nothing` in `:schur` mode),
+and `state_maxlinkdim` is the bond dimension of the endpoint physical MPS `state`.
 
 Supports both dense and QN-conserving site indices (when `hasqns(H)` is true,
 uses a zero-charge stage index `Index([QN() => p], "Stage")`), with
@@ -652,6 +700,7 @@ uses a zero-charge stage index `Index([QN() => p], "Stage")`), with
 function spectral_step(
         H::MPO, ψ::MPS, h::Real;
         p::Int = 4,
+        collocation::Symbol = :gauss_legendre,
         shift::Real = 0.0,
         maxdim::Int = 200,
         cutoff::Real = 1e-10,
@@ -662,7 +711,7 @@ function spectral_step(
         gmres_tol::Real = 1e-12,
         tol_sweep1::Union{Nothing, Real} = nothing,
         init_guess::Symbol = :auto,
-        endpoint::Symbol = :quadrature,
+        endpoint::Union{Nothing, Symbol} = nothing,
         solver::Symbol = :coupled,
         spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
@@ -672,6 +721,8 @@ function spectral_step(
     (isfinite(h) && h > 0) || throw(ArgumentError("h must be finite and positive"))
     isfinite(shift) || throw(ArgumentError("shift must be finite"))
     p >= 1 || throw(ArgumentError("p must be >= 1"))
+    collocation in (:gauss_legendre, :radau_iia) ||
+        throw(ArgumentError("unknown collocation = $collocation (use :gauss_legendre or :radau_iia)"))
     length(H) >= 2 || throw(ArgumentError("spectral_step requires at least 2 sites"))
     length(H) == length(ψ) ||
         throw(ArgumentError("H and ψ must have the same length (got $(length(H)) vs $(length(ψ)))"))
@@ -686,15 +737,26 @@ function spectral_step(
     (isfinite(gmres_tol) && gmres_tol > 0) || throw(ArgumentError("gmres_tol must be finite and positive"))
     (isnothing(spectral_width) || (isfinite(spectral_width) && spectral_width >= 0)) ||
         throw(ArgumentError("spectral_width must be finite and >= 0"))
-    endpoint in (:quadrature, :modal, :hw, :auto, :hw_auto) ||
-        throw(ArgumentError("unknown endpoint = $endpoint (use :quadrature, :modal, :hw, :auto, or :hw_auto)"))
-    if endpoint === :modal && p < 2
-        throw(ArgumentError("endpoint = :modal requires p >= 2 (for p = 1 it is inconsistent, advancing by h/2)"))
+
+    ep_arg = isnothing(endpoint) ? (collocation === :radau_iia ? :modal : :quadrature) : endpoint
+    if collocation === :radau_iia
+        ep_arg in (:modal, :quadrature) || throw(
+            ArgumentError(
+                "unsupported endpoint = $ep_arg for collocation = :radau_iia " *
+                "(Radau IIA is stiffly accurate; use :modal [default] or :quadrature)"
+            )
+        )
+    else
+        ep_arg in (:quadrature, :modal, :hw, :auto, :hw_auto) ||
+            throw(ArgumentError("unknown endpoint = $ep_arg (use :quadrature, :modal, :hw, :auto, or :hw_auto)"))
+        if ep_arg === :modal && p < 2
+            throw(ArgumentError("endpoint = :modal requires p >= 2 for :gauss_legendre (for p = 1 it advances by h/2)"))
+        end
     end
     solver in (:coupled, :schur) ||
         throw(ArgumentError("unknown solver = $solver (use :coupled or :schur)"))
 
-    rule = spectral_rule(p)
+    rule = spectral_rule(p; collocation)
     c = h / 2
     stiff_scale = isnothing(spectral_width) ? abs(shift) : Float64(spectral_width)
     eff_init, c_eff = _resolve_init_mode(init_guess, p, c, stiff_scale, maxlinkdim(ψ))
@@ -703,8 +765,8 @@ function spectral_step(
 
     if outputlevel >= 1
         @printf(
-            "spectral panel: p=%d, h=%.6g, shift=%.6g, stiff_scale=%.6g, maxdim=%d, cutoff=%.1e, init=%s, solver=%s\n",
-            p, h, shift, stiff_scale, maxdim, cutoff, eff_init, solver
+            "spectral panel: collocation=%s, p=%d, h=%.6g, shift=%.6g, stiff_scale=%.6g, maxdim=%d, cutoff=%.1e, init=%s, solver=%s\n",
+            collocation, p, h, shift, stiff_scale, maxdim, cutoff, eff_init, solver
         )
     end
 
@@ -713,6 +775,7 @@ function spectral_step(
     local eff_endpoint::Symbol
     local stage_out = nothing
     chi_stage = 0
+    stage_rank::Union{Nothing, Int} = nothing
 
     if solver === :coupled
         A = Matrix{Float64}(I, p, p) - c * shift * rule.S_leg
@@ -734,8 +797,10 @@ function spectral_step(
             krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel
         )
         chi_stage = maxlinkdim(Ψ)
+        stage_rank = linkdim(Ψ, 1)
         c0 = _coefficient(Ψ, t, 1)
-        eff_endpoint = _resolve_endpoint_kind(endpoint, p, chi_stage, maxdim, c, stiff_scale)
+        eff_endpoint = collocation === :radau_iia ? ep_arg :
+                       _resolve_endpoint_kind(ep_arg, p, chi_stage, maxdim, c, stiff_scale)
         ψb = if eff_endpoint === :modal
             _modal_endpoint(Ψ, t; maxdim, cutoff)
         elseif eff_endpoint === :hw
@@ -800,7 +865,8 @@ function spectral_step(
         end
 
         c0 = _sum_weighted_mps(y_blocks, @view(Z[1, :]); maxdim, cutoff)
-        eff_endpoint = _resolve_endpoint_kind(endpoint, p, chi_stage, maxdim, c, stiff_scale)
+        eff_endpoint = collocation === :radau_iia ? ep_arg :
+                       _resolve_endpoint_kind(ep_arg, p, chi_stage, maxdim, c, stiff_scale)
         if eff_endpoint === :modal
             w_out = Z' * ones(p)
             ψb = _sum_weighted_mps(y_blocks, w_out; maxdim, cutoff)
@@ -825,7 +891,12 @@ function spectral_step(
         @printf("  -> maxlinkdim = %d (stage = %d, endpoint = %s)\n", maxlinkdim(ψb), chi_stage, eff_endpoint)
     end
 
-    info = (; p, nsweeps, nsweeps_1site, maxlinkdim = chi_stage, state_maxlinkdim = maxlinkdim(ψb), endpoint = eff_endpoint)
+    info = (;
+        p, collocation, nsweeps, nsweeps_1site,
+        maxlinkdim = chi_stage, stage_rank,
+        state_maxlinkdim = maxlinkdim(ψb),
+        endpoint = eff_endpoint
+    )
     return return_stage ? (; state = ψb, c0, info, stage = stage_out) : (; state = ψb, c0, info)
 end
 

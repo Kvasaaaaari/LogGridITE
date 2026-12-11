@@ -207,5 +207,86 @@ include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
         @test_throws ArgumentError spectral_step(Hq, ψ0, 0.2; p = 2)
         @test_throws ArgumentError spectral_step(H, ψ0, 0.2; endpoint = :bogus)
         @test_throws ArgumentError spectral_step(H, ψ0, 0.2; solver = :bogus)
+        @test_throws ArgumentError spectral_step(H, ψ0, 0.2; collocation = :bogus)
+        @test_throws ArgumentError spectral_rule(4; collocation = :bogus)
+    end
+
+    @testset "Spectral Radau IIA collocation" begin
+        # Modified Golub-Welsch nodes, quadrature exactness (degree 2p - 2), and rank-1 S_leg identity
+        for p in (1, 2, 3, 4, 6)
+            x, w = gauss_radau_iia(p)
+            @test length(x) == p
+            @test isapprox(x[end], 1.0; atol = 1e-14)
+            @test isapprox(sum(w), 2.0; atol = 1e-13)
+            if p >= 2
+                deg = 2p - 2
+                @test isapprox(sum(w .* (x .^ deg)), 2.0 / (deg + 1); atol = 1e-12)
+            end
+            gl = spectral_rule(p; collocation = :gauss_legendre)
+            ra = spectral_rule(p; collocation = :radau_iia)
+            expected = copy(gl.S_leg)
+            expected[p, p] += 1.0 / (2p - 1)
+            @test maximum(abs.(ra.S_leg .- expected)) < 1e-14
+        end
+
+        h = 0.25
+        A = Hd - E0 * I
+        exact_h = F.vectors * (exp.(-(F.values .- E0) .* h) .* (F.vectors' * ψ0v))
+        exact_h ./= norm(exact_h)
+
+        # p = 1 Radau IIA (:modal default) equals Backward Euler (I + h H_s)^{-1}
+        v_be = (I + h * A) \ ψ0v
+        v_be ./= norm(v_be)
+        r_ra1 = spectral_step(H_s, ψ0, h; p = 1, collocation = :radau_iia,
+                              maxdim = 64, cutoff = 1e-14, nsweeps = 4, spectral_width = Λ)
+        @test r_ra1.info.collocation === :radau_iia
+        @test r_ra1.info.endpoint === :modal
+        @test overlap_error(mps_to_vector(r_ra1.state), v_be) < 1e-6
+
+        # Stiffly accurate modal == quadrature exact parity (cutoff = 0.0) and high-order scaling
+        r_ra2 = spectral_step(H_s, ψ0, h; p = 2, collocation = :radau_iia,
+                              maxdim = 64, cutoff = 1e-14, nsweeps = 4, spectral_width = Λ)
+        r_ra4 = spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia,
+                              maxdim = 64, cutoff = 0.0, nsweeps = 5, spectral_width = Λ,
+                              return_stage = true)
+        r_ra4_quad = spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :quadrature,
+                                   maxdim = 64, cutoff = 0.0, nsweeps = 5, spectral_width = Λ)
+        @test overlap_error(mps_to_vector(r_ra4.state), mps_to_vector(r_ra4_quad.state)) < 1e-10
+        @test overlap_error(mps_to_vector(r_ra4.state), exact_h) <
+              overlap_error(mps_to_vector(r_ra2.state), exact_h) <
+              overlap_error(mps_to_vector(r_ra1.state), exact_h)
+        @test overlap_error(mps_to_vector(r_ra4.state), exact_h) < 1e-6
+        @test r_ra4.info.stage_rank == linkdim(r_ra4.stage.Ψ, 1)
+
+        # QN parity & Schur parity for Radau IIA
+        r_ra4_q = spectral_step(Hq_s, ψq0, h; p = 4, collocation = :radau_iia,
+                                maxdim = 64, cutoff = 1e-14, nsweeps = 4, spectral_width = Λ)
+        @test hasqns(r_ra4_q.state)
+        @test abs(mps_energy(r_ra4_q.state, Hq) - mps_energy(r_ra4.state, H)) < 1e-7
+        r_ra4_schur = spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, solver = :schur,
+                                    maxdim = 64, cutoff = 1e-14, nsweeps = 4, spectral_width = Λ)
+        @test overlap_error(mps_to_vector(r_ra4_schur.state), exact_h) < 1e-6
+
+        # Step-halving global order 2p - 1 = 3 for p = 2
+        τ = 0.4
+        exact_τ = F.vectors * (exp.(-(F.values .- E0) .* τ) .* (F.vectors' * ψ0v))
+        exact_τ ./= norm(exact_τ)
+        errs_ra2 = Float64[]
+        for n in (1, 2, 4)
+            ψ = copy(ψ0)
+            for _ in 1:n
+                ψ = spectral_step(H_s, ψ, τ / n; p = 2, collocation = :radau_iia,
+                                  maxdim = 64, cutoff = 1e-14, nsweeps = 4,
+                                  spectral_width = Λ, normalize_state = true).state
+            end
+            push!(errs_ra2, overlap_error(mps_to_vector(ψ), exact_τ))
+        end
+        ord_ra2 = log2(errs_ra2[2] / errs_ra2[3])
+        @test 2.75 <= ord_ra2 <= 3.25
+
+        # Reject Gauss-Legendre-only endpoints under :radau_iia
+        @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :hw)
+        @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :hw_auto)
+        @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :auto)
     end
 end

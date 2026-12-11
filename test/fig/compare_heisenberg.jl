@@ -210,7 +210,9 @@ function main()
     spec_tol1_str = strip(get(ENV, "ITE_SPECTRAL_TOL_SWEEP1", ""))
     spec_tol_sweep1 = isempty(spec_tol1_str) ? nothing : parse(Float64, spec_tol1_str)
     spec_init_guess = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_INIT", "auto")))
-    spec_endpoint = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_ENDPOINT", "auto")))
+    spec_collocation = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_COLLOCATION", "gauss_legendre")))
+    default_spec_ep = spec_collocation === :radau_iia ? "modal" : "auto"
+    spec_endpoint = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_ENDPOINT", default_spec_ep)))
     spec_solver = Symbol(lowercase(get(ENV, "ITE_SPECTRAL_SOLVER", "coupled")))
     spec_shifted_mpo = get(ENV, "ITE_SPECTRAL_SHIFTED_MPO", "1") in ("1", "true", "yes")
     spec_tag = strip(get(ENV, "ITE_SPECTRAL_TAG", ""))
@@ -242,7 +244,7 @@ function main()
             isempty(trap_tag) ? "" : ", tag=$trap_tag")
     println("spectral config      = sweeps=$spec_nsweeps+$spec_nsweeps_1site(1s), krylov=$spec_krylovdim, tol=$spec_tol",
             isnothing(spec_tol_sweep1) ? "" : " (sw1=$spec_tol_sweep1)",
-            ", init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver, shifted_mpo=$spec_shifted_mpo",
+            ", collocation=$spec_collocation, init=$spec_init_guess, endpoint=$spec_endpoint, solver=$spec_solver, shifted_mpo=$spec_shifted_mpo",
             isempty(spec_tag) ? "" : ", tag=$spec_tag",
             (spec_interior_n > 0 || spec_diag) ? ", interior=$spec_interior_n, diag=$spec_diag" : "")
     println("fig2 config          = shifted_mpo=$fig2_shifted_mpo, tdvp_log_stop_err=$tdvp_log_stop_err")
@@ -385,7 +387,8 @@ function main()
             spectral_width = Λ,
             normalize_state = true
         )
-        Spectral.spectral_step(H_s, ψ0, 0.05; p = 2, shift = 0.0, spectral_width = Λ,
+        Spectral.spectral_step(H_s, ψ0, 0.05; p = 2, collocation = spec_collocation,
+                               shift = 0.0, spectral_width = Λ,
                                maxdim = 32, cutoff = 1e-8, nsweeps = 2,
                                nsweeps_1site = spec_nsweeps_1site,
                                krylovdim = 10, gmres_tol = spec_tol,
@@ -545,7 +548,7 @@ function main()
             # 1B. Spectral (Gauss-Legendre collocation) with p = 4, 6 (1 solve / panel)
             for p in need_spec
                 println("-"^84)
-                println("Fig. 1 — Spectral Collocation, p = $p (solver=$spec_solver, init=$spec_init_guess, endpoint=$spec_endpoint, shifted_mpo=$spec_shifted_mpo)")
+                println("Fig. 1 — Spectral Collocation, p = $p (collocation=$spec_collocation, solver=$spec_solver, init=$spec_init_guess, endpoint=$spec_endpoint, shifted_mpo=$spec_shifted_mpo)")
                 println("-"^84)
                 H_spec = spec_shifted_mpo ? H_s : H
                 shift_spec = spec_shifted_mpo ? 0.0 : E0
@@ -561,7 +564,8 @@ function main()
                     te = @elapsed begin
                         res = Spectral.spectral_step(
                             H_spec, ψ, h;
-                            p, shift = shift_spec, maxdim, cutoff,
+                            p, collocation = spec_collocation,
+                            shift = shift_spec, maxdim, cutoff,
                             nsweeps = spec_nsweeps,
                             nsweeps_1site = spec_nsweeps_1site,
                             krylovdim = spec_krylovdim,
@@ -607,8 +611,8 @@ function main()
                         ep_str = String(res.info.endpoint)
                         push!(diag_rows, (j, h, τ, χ_stage, χ_state, ep_str, rres, res.stage.raw_norm_ratio, mnorms))
                         modes_str = join([@sprintf("%.2e", v) for v in mnorms], ",")
-                        @printf("    [diag ep=%s res=%.2e norm_ratio=%.4f modes=[%s]]\n",
-                                ep_str, rres, res.stage.raw_norm_ratio, modes_str)
+                        @printf("    [diag ep=%s stage_rank=%d res=%.2e norm_ratio=%.4f modes=[%s]]\n",
+                                ep_str, res.info.stage_rank, rres, res.stage.raw_norm_ratio, modes_str)
                     end
                     flush(stdout)
                 end

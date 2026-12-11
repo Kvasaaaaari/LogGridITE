@@ -10,6 +10,10 @@
 #   ITE_STAGE=fig1 OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig1-final" \
 #     sbatch --time=03:00:00 --job-name=zima-fig1-final hpc/paper_samenode.sbatch
 #
+# Radau IIA vs Gauss-Legendre same-node L=100 comparison reusing refs_cache_v3_n16.jls:
+#   ITE_STAGE=radau OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-radau" \
+#     sbatch --time=03:00:00 --job-name=zima-radau hpc/paper_samenode.sbatch
+#
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --constraint=... hpc/paper_samenode.sbatch
 #
@@ -28,7 +32,7 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | all
 ITE_REF_MODE="${ITE_REF_MODE:-hybrid}"
 ITE_N_REF="${ITE_N_REF:-16}"
 ITE_MAXDIM_REF="${ITE_MAXDIM_REF:-300}"
@@ -39,9 +43,9 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|bench|fig1|all) ;;
+    ref|bench|fig1|radau|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, or all)" >&2
         exit 1
         ;;
 esac
@@ -337,6 +341,128 @@ run_bench() {
     julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
+run_radau() {
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE radau (1/5): Anchor GL p6-hw-auto (H_s, p=6, sw=3, kr=15, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="6" \
+    ITE_SPECTRAL_NSWEEPS=3 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=gauss_legendre \
+    ITE_SPECTRAL_ENDPOINT=hw_auto \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=gl-p6-hw-auto \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=1 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE radau (2/5): Radau IIA p=4 sw=2 kr=10 (H_s, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="4" \
+    ITE_SPECTRAL_NSWEEPS=2 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=10 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=radau_iia \
+    ITE_SPECTRAL_ENDPOINT=modal \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=radau-p4-sw2 \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=1 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE radau (3/5): Radau IIA p=4 sw=3 kr=15 (H_s, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="4" \
+    ITE_SPECTRAL_NSWEEPS=3 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=radau_iia \
+    ITE_SPECTRAL_ENDPOINT=modal \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=radau-p4-sw3 \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=1 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE radau (4/5): Radau IIA p=5 sw=3 kr=15 (H_s, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="5" \
+    ITE_SPECTRAL_NSWEEPS=3 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=radau_iia \
+    ITE_SPECTRAL_ENDPOINT=modal \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=radau-p5-sw3 \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=1 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE radau (5/5): Radau IIA p=6 sw=3 kr=15 (H_s, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 \
+    ITE_SKIP_EXISTING=0 \
+    ITE_FIGS=1 \
+    ITE_RUN_TDVP=0 \
+    ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="6" \
+    ITE_SPECTRAL_NSWEEPS=3 \
+    ITE_SPECTRAL_NSWEEPS_1SITE=0 \
+    ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 \
+    ITE_SPECTRAL_TOL_SWEEP1="" \
+    ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=radau_iia \
+    ITE_SPECTRAL_ENDPOINT=modal \
+    ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 \
+    ITE_SPECTRAL_TAG=radau-p6-sw3 \
+    ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=1 \
+    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+}
+
 if [ "$ITE_STAGE" = "ref" ] || [ "$ITE_STAGE" = "all" ]; then
     run_ref
 fi
@@ -345,6 +471,9 @@ if [ "$ITE_STAGE" = "bench" ] || [ "$ITE_STAGE" = "all" ]; then
 fi
 if [ "$ITE_STAGE" = "fig1" ]; then
     run_fig1
+fi
+if [ "$ITE_STAGE" = "radau" ]; then
+    run_radau
 fi
 
 echo "[$(date -Is)] paper_samenode.sbatch ($ITE_STAGE) finished cleanly on $(hostname)."
