@@ -1,0 +1,11 @@
+host=th-cl-rome06n3.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18623170 partition=cluster cpus=4
+date=2026-12-11T15:48:36+01:00
+stage=radau
+commit=dd0e37677d071bb749263c1b2baedd7b394ae287
+dirty=13
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18623170:/project/theorie/z/Zhiyue.Chen/.julia:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12

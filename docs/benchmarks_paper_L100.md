@@ -70,6 +70,27 @@ All 7 Fig. 1 arms ran sequentially inside one SLURM allocation on **`th-cl-rome0
 
 - Artifact paths: [`fig1_compare_N100.png`](../cluster_results/paper-itensor-L100-P16-fig1-final/fig1_compare_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig1-final/fig1_compare_N100.pdf), [`fig1_side_by_side_N100.png`](../cluster_results/paper-itensor-L100-P16-fig1-final/fig1_side_by_side_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig1-final/fig1_side_by_side_N100.pdf), [`fig1_paper_vs_repro_N100.png`](../cluster_results/paper-itensor-L100-P16-fig1-final/fig1_paper_vs_repro_N100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-fig1-final/fig1_paper_vs_repro_N100.pdf) (mirrored in [`test/fig/figures/`](../test/fig/figures/)).
 
+### 2.4 Opt-In Radau IIA vs. Gauss–Legendre Same-Node Comparison (`18623170` on `th-cl-rome06n3`)
+
+Executed sequentially on a single AMD EPYC 7352 node (`th-cl-rome06n3`, commit `dd0e376`, `ITE_STAGE=radau`, `ITE_SPECTRAL_DIAG=1`, reusing `refs_cache_v3_n16.jls`; archive [`cluster_results/paper-itensor-L100-P16-radau/`](../cluster_results/paper-itensor-L100-P16-radau/) and [`cluster_results/logs/zima-radau-18623170.out`](../cluster_results/logs/zima-radau-18623170.out)):
+
+| Method ($L=100, P=16, \tau_{\max}=1024$) | Settings (`sw / kr / tol / ep`) | Same-Node Time | Peak / End $\chi_{\mathrm{stage}}$ ($\chi_{\mathrm{state}}$) | Peak Err | Err @ $\tau=1$ / $\tau=4$ | Err @ $\tau=16$ / $\tau=64$ | Final $E$ ($\tau=1024$) | Err @ $\tau=1024$ |
+|---|---|---|---|---|---|---|---|---|
+| **GL ($p=6$, `hw_auto`, anchor)** | `3+0 / 15 / 1e-6 / hw_auto` | `353.94 s` | `161` / `109` (`113` / `103`) | **`6.93e-4`** | **`4.29e-4`** / `6.93e-4` | `1.49e-4` / `2.71e-4` | `-44.127739831952` | **`1.098e-4`** |
+| **Radau IIA ($p=4$, `sw=2`)** | `2+0 / 10 / 1e-6 / modal` | **`182.88 s`** | `151` / `109` (`114` / `103`) | `4.12e-3` | `4.12e-3` / `7.10e-4` | `2.00e-3` / `3.88e-4` | `-44.127739831704` | `1.100e-4` |
+| **Radau IIA ($p=4$, `sw=3`)** | `3+0 / 15 / 1e-6 / modal` | `342.34 s` | `160` / `109` (`112` / `103`) | `3.83e-3` | `3.83e-3` / `5.49e-4` | **`1.30e-4`** / **`2.41e-4`** | `-44.127739832035` | **`1.098e-4`** |
+| **Radau IIA ($p=5$, `sw=3`)** | `3+0 / 15 / 1e-6 / modal` | `339.45 s` | `161` / `109` (`113` / `103`) | `1.26e-3` | `1.26e-3` / **`4.46e-4`** | `1.51e-4` / `2.68e-4` | `-44.127739831919` | `1.099e-4` |
+| **Radau IIA ($p=6$, `sw=3`)** | `3+0 / 15 / 1e-6 / modal` | `335.58 s` | `161` / `109` (`113` / `103`) | `1.25e-3` | `1.25e-3` / `6.13e-4` | `1.73e-4` / `2.72e-4` | `-44.127739831387` | `1.103e-4` |
+
+**Key findings (`18623170`):**
+1. **`GL (p=6, hw_auto)` remains the overall $L=100$ default**: `Radau (p=6, sw=3)` is only `1.05×` faster (`335.58 s` vs `353.94 s`) while incurring `1.81×` higher peak error (`1.25e-3` at $\tau=1$ vs `6.93e-4` at $\tau=4$). Unlike small systems ($L=12, 16$) where `c * stiff_scale > 100` stays inactive through the peak-entanglement panels, on $L=100$ ($\Lambda = 68.88$) `hw_auto` switches from `:hw` to `:modal` at Panel 9 ($\tau = 8$), capturing the full `max χ_state = 113` compression benefit without sacrificing early-panel accuracy.
+2. **Why `:hw` beats pure `:modal` Radau on early high-decay panels (P01–P07)**: on Panel 1 ($h = 0.03125$, `rnr = 0.559`), `GL-p6-modal` and `Radau p=4,5,6` all share the exact same `8.23–8.34e-5` error (13× above `GL-p6-hw`'s `6.43e-6`) because $|\psi_b^{\mathrm{modal}}\rangle - |\psi_b^{\mathrm{HW}}\rangle = \pm(\sum_\mu (-1)^\mu |c_\mu\rangle - |\psi_a\rangle)$: `:modal` inherits the $\mathcal{O}(\sqrt{L\cdot\mathrm{cutoff}})/\mathrm{rnr}$ truncation defect in the dominant $|c_0\rangle$ mode, whereas even-$p$ `:hw` anchors directly to the uncorrupted $|\psi_a\rangle$ and skips $|c_0\rangle$. On Panels 5–6 (`rnr = 0.157, 0.191`), Radau's order $2p-1$ and strong L-damping cut `GL-p6-modal`'s peak error **`3.7×`** (`4.64e-3 -> 1.25e-3`), hitting the linear-solver floor `res / rnr ≈ 8e-4`, where `p=5` (`1.26e-3`) and `p=6` (`1.25e-3`) plateau together.
+3. **Where Radau IIA wins**: (i) as a heuristic-free pure `:modal` scheme (`3.7×` below `GL-p6-modal` with zero `:hw` bond-dim bloat); (ii) in the stiff crossover window Panel 8 ($\tau=4$, where `GL-p6-hw-auto` still runs `:hw` with `χ_state = 42`), where all `sw=3` Radau arms cut `χ_state` by `17–21%` (`33–35`) and lower error (`4.46e-4` for `p=5` vs `6.93e-4`); and (iii) at `p=4`, where `Radau p=4 sw=2` (`182.88 s`, peak `4.12e-3`) beats `GL p=4 hw_auto` (`197.74 s`, peak `5.79e-3`, `8×–14×` better on Panels 8–9) and `Radau p=4 sw=3` outperforms all `p=5, 6` arms across Panels 9–12 (`1.30e-4` at $\tau=16$). Across Panels 12–16, `stage_rank` collapses naturally (`3 -> 2 -> 2 -> 1 -> 1`) across all arms, which also explains why `p=4, 5, 6` have nearly identical `sw=3` walltimes (`335–342 s`).
+
+![Same-Node Radau IIA vs. Gauss-Legendre Comparison (L=100, P=16)](../cluster_results/paper-itensor-L100-P16-radau/fig1_radau_vs_gl_L100.png)
+
+- Artifact paths: [`fig1_radau_vs_gl_L100.png`](../cluster_results/paper-itensor-L100-P16-radau/fig1_radau_vs_gl_L100.png) / [`.pdf`](../cluster_results/paper-itensor-L100-P16-radau/fig1_radau_vs_gl_L100.pdf).
+
 ---
 
 ## 3. Fig. 2 Reproduction: Explicit Heun Instability & Log-Grid TDVP Breakdown ($L=100, \tau_{\max}=1024, P=16$)
@@ -126,7 +147,7 @@ Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before
 
 - Execution Driver: [`test/fig/compare_heisenberg.jl`](../test/fig/compare_heisenberg.jl)
 - Plotting Script: [`test/fig/plot_compare.py`](../test/fig/plot_compare.py)
-- HPC Submission Scripts: [`hpc/paper.sbatch`](../hpc/paper.sbatch) (`TAU_MAX=1024`, `P=16`, `ITE_CONSERVE_QNS=1`, `ITE_THREADED_BLOCKSPARSE=0`, `ITE_BLAS_THREADS=1`, `ITE_TDVP_LOG_STOP_ERR=0.2`) and [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch) (same-node `ref` / `fig1` / `bench` pipeline)
+- HPC Submission Scripts: [`hpc/paper.sbatch`](../hpc/paper.sbatch) (`TAU_MAX=1024`, `P=16`, `ITE_CONSERVE_QNS=1`, `ITE_THREADED_BLOCKSPARSE=0`, `ITE_BLAS_THREADS=1`, `ITE_TDVP_LOG_STOP_ERR=0.2`) and [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch) (same-node `ref` / `fig1` / `radau` / `bench` pipeline)
 - Historical Archives: [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md) (dense `v0`) and [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) (`v1`/`v2`/diagnostics)
 - Canonical submission and local plotting commands:
   ```bash
@@ -142,8 +163,15 @@ Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before
   ITE_STAGE=fig1 sbatch --export=ALL --time=03:00:00 --job-name=zima-fig1-final \
     -o logs/zima-fig1-final-%j.out hpc/paper_samenode.sbatch
 
-  # 3. Local plotting (canonical Fig. 1, Fig. 2, and Phase 2 diagnostic)
+  # 3. Same-node Radau IIA vs Gauss-Legendre L=100 comparison (5 arms, reusing refs_cache_v3_n16.jls)
+  OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-radau"
+  mkdir -p "$OUT"
+  ln -sf "$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig1-final/refs_cache_v3_n16.jls" "$OUT/"
+  ITE_STAGE=radau OUT="$OUT" sbatch --time=03:00:00 --job-name=zima-radau hpc/paper_samenode.sbatch
+
+  # 4. Local plotting (canonical Fig. 1, Fig. 2, Phase 2 diagnostic, and Radau IIA comparison)
   uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig1-final 100 1024
   uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig12-samenode 100 1024
   uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-spectral-diag-p2 100 1024
+  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-radau 100 1024
   ```

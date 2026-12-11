@@ -234,7 +234,12 @@ def render_fig1(y_scale_time, out_stem, title_suffix=""):
     return loaded
 
 
-loaded_fig1 = render_fig1("linear", f"fig1_compare_N{N}", r", $t\text{–}\log\tau$")
+is_radau_only = (
+    os.path.isfile(os.path.join(data_dir, "compare_spectral_radau-p6-sw3_diag_p6.csv"))
+    and not os.path.isfile(os.path.join(data_dir, "compare_trapezoid_sh_n4.csv"))
+    and not os.path.isfile(os.path.join(data_dir, "compare_spectral_p6-hw-auto_p6.csv"))
+)
+loaded_fig1 = [] if is_radau_only else render_fig1("linear", f"fig1_compare_N{N}", r", $t\text{–}\log\tau$")
 if loaded_fig1:
     print("Fig. 1 loaded:", ", ".join(loaded_fig1))
 
@@ -939,3 +944,119 @@ if str(N) == "100" and os.path.isfile(
     fig_p2.savefig(p2_pdf, bbox_inches="tight")
     plt.close(fig_p2)
     print("wrote", p2_png)
+
+
+# ============================================================================
+# L = 100 SAME-NODE RADAU IIA VS. GAUSS-LEGENDRE COMPARISON (ITE_STAGE=radau)
+# ============================================================================
+if os.path.isfile(os.path.join(data_dir, "compare_spectral_radau-p6-sw3_diag_p6.csv")):
+    radau_arms = [
+        (
+            "compare_spectral_gl-p6-hw-auto_p6.csv",
+            "compare_spectral_gl-p6-hw-auto_diag_p6.csv",
+            r"GL $p=6$ :hw_auto (sw=3, 354 s)",
+            "#018571", "o", "-", 2.05, 4.5, 5,
+        ),
+        (
+            "compare_spectral_radau-p6-sw3_p6.csv",
+            "compare_spectral_radau-p6-sw3_diag_p6.csv",
+            r"Radau IIA $p=6$ :modal (sw=3, 336 s)",
+            "#7b3294", "s", "-", 1.65, 4.0, 4,
+        ),
+        (
+            "compare_spectral_radau-p5-sw3_p5.csv",
+            "compare_spectral_radau-p5-sw3_diag_p5.csv",
+            r"Radau IIA $p=5$ :modal (sw=3, 339 s)",
+            "#2b83ba", "D", "--", 1.55, 3.8, 3,
+        ),
+        (
+            "compare_spectral_radau-p4-sw3_p4.csv",
+            "compare_spectral_radau-p4-sw3_diag_p4.csv",
+            r"Radau IIA $p=4$ :modal (sw=3, 342 s)",
+            "#d95f02", "^", "-.", 1.50, 4.0, 3,
+        ),
+        (
+            "compare_spectral_radau-p4-sw2_p4.csv",
+            "compare_spectral_radau-p4-sw2_diag_p4.csv",
+            r"Radau IIA $p=4$ :modal (sw=2, 183 s)",
+            "#e31a1c", "v", ":", 1.45, 4.0, 2,
+        ),
+    ]
+
+    fig_rd, (ax_e, ax_t, ax_c) = plt.subplots(3, 1, figsize=(7.4, 8.8), sharex=True)
+
+    for c_name, d_name, lbl, color, marker, ls, lw, ms, zord in radau_arms:
+        crows = _load_csv_rows(os.path.join(data_dir, c_name))
+        drows = _load_csv_rows(os.path.join(data_dir, d_name))
+        if not crows:
+            continue
+        taus = np.array([float(r["tau"]) for r in crows], dtype=float)
+        errs = np.array([float(r["err"]) for r in crows], dtype=float)
+        times = np.array([float(r["time"]) for r in crows], dtype=float)
+
+        m_e = np.isfinite(taus) & np.isfinite(errs) & (taus > 0) & (errs > 0)
+        if np.any(m_e):
+            ax_e.plot(taus[m_e], errs[m_e], ls, color=color, marker=marker,
+                      lw=lw, ms=ms, zorder=zord, label=lbl)
+
+        m_t = np.isfinite(taus) & np.isfinite(times) & (taus > 0)
+        if np.any(m_t):
+            ax_t.plot(taus[m_t], times[m_t], ls, color=color, marker=marker,
+                      lw=lw, ms=ms, zorder=zord, label=lbl)
+
+        if drows:
+            d_taus = np.array([float(r["tau"]) for r in drows], dtype=float)
+            chi_st = np.array([float(r["chi_state"]) for r in drows], dtype=float)
+            chi_sg = np.array([float(r["chi_stage"]) for r in drows], dtype=float)
+            ax_c.plot(d_taus, chi_st, ls, color=color, marker=marker,
+                      lw=lw, ms=ms, zorder=zord, label=lbl)
+            ax_c.plot(d_taus, chi_sg, "--", color=color, lw=0.95, alpha=0.45, zorder=1)
+
+    for ax in (ax_e, ax_t, ax_c):
+        ax.axvline(6.0, color="0.35", ls=":", lw=1.1)
+        ax.set_xscale("log")
+        ax.set_xlim(2.5e-2, 1.35e3)
+        ax.grid(True, which="major", alpha=0.25)
+
+    # Panel (a): Overlap error
+    ax_e.set_yscale("log")
+    ax_e.set_ylim(2.8e-6, 1.8e-2)
+    ax_e.set_ylabel("Overlap error", fontsize=9.5)
+    ax_e.set_title("(a) Panel-Endpoint Overlap Error", fontsize=9.8, loc="left", pad=4)
+    ax_e.text(6.8, 6.5e-3, r"GL :hw $\rightarrow$ :modal (P9, $h=4$)", fontsize=7.8, color="0.25")
+    ax_e.legend(loc="lower right", fontsize=7.2, ncol=2, frameon=True, framealpha=0.94, columnspacing=0.9)
+
+    # Panel (b): Cumulative same-node walltime
+    ax_t.set_ylim(0, 390)
+    ax_t.set_ylabel("Cumulative time (s)", fontsize=9.5)
+    ax_t.set_title("(b) Same-Node Cumulative Walltime (th-cl-rome06n3)", fontsize=9.8, loc="left", pad=4)
+    ax_t.legend(loc="upper left", fontsize=7.4, ncol=1, frameon=True, framealpha=0.94)
+
+    # Panel (c): Bond dimensions chi_state (solid/marked) & chi_stage (faint dashed)
+    ax_c.set_ylim(0, 178)
+    ax_c.set_ylabel(r"Bond dimension $\chi$", fontsize=9.5)
+    ax_c.set_xlabel(r"$\tau$", fontsize=10)
+    ax_c.set_title(
+        r"(c) Endpoint $\chi_{\mathrm{state}}$ (marked) and Coupled Stage $\chi_{\mathrm{stage}}$ (faint dashed)",
+        fontsize=9.8, loc="left", pad=4,
+    )
+    ax_c.annotate(
+        r"P8: $\chi_{\mathrm{state}}=33\text{–}35$ vs $42$",
+        xy=(4.0, 35.0), xytext=(0.22, 68.0),
+        fontsize=7.6, color="0.20",
+        arrowprops=dict(arrowstyle="->", color="0.35", lw=0.9),
+    )
+
+    fig_rd.suptitle(
+        rf"Radau IIA vs. Gauss–Legendre Collocation ($L={N}$, $\tau_{{\max}}={tau_max}$, $P=16$, $H_s$, $\mathrm{{tol}}=10^{{-6}}$, QN)",
+        fontsize=10.0,
+        fontweight="bold",
+        y=0.992,
+    )
+    fig_rd.tight_layout(rect=(0, 0, 1, 0.978), h_pad=0.75)
+    rd_png = os.path.join(data_dir, f"fig1_radau_vs_gl_L{N}.png")
+    rd_pdf = os.path.join(data_dir, f"fig1_radau_vs_gl_L{N}.pdf")
+    fig_rd.savefig(rd_png, dpi=200, bbox_inches="tight")
+    fig_rd.savefig(rd_pdf, bbox_inches="tight")
+    plt.close(fig_rd)
+    print("wrote", rd_png)
