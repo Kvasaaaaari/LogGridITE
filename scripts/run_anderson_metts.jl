@@ -55,7 +55,7 @@ function _env_bool(key::String, default::Bool)
 end
 
 function _parse_config(args)
-    outdir = length(args) >= 1 ? args[1] : get(ENV, "OUT", "test/fig/data/anderson_metts")
+    outdir = length(args) >= 1 ? args[1] : get(ENV, "OUT", "cluster_results/local-anderson-metts")
     stage = Symbol(lowercase(strip(get(ENV, "ITE_STAGE", "prep"))))
     geometry = Symbol(lowercase(strip(get(ENV, "ITE_GEOMETRY", "two_branch_fermion"))))
     stepper = Symbol(lowercase(strip(get(ENV, "ITE_STEPPER", "trapezoid"))))
@@ -90,20 +90,37 @@ function _parse_config(args)
     ckpt_every = _env_int("ITE_CHECKPOINT_EVERY", 20)
     flush_every = _env_int("ITE_FLUSH_EVERY", 1)
 
-    probe_steps = _env_int("ITE_PREP_PROBE_STEPS", 5)
+    probe_steps = _env_int("ITE_PREP_PROBE_STEPS", 6)
     prep_compare = _env_bool("ITE_PREP_COMPARE", false)
     compare_beta = _env_float("ITE_COMPARE_BETA", β)
+    dmrg_nsweeps = _env_int("ITE_DMRG_NSWEEPS", 24)
+    dmrg_cutoff = _env_float("ITE_DMRG_CUTOFF", 1e-12)
+    maxdim_probe_raw = strip(get(ENV, "ITE_PREP_MAXDIM_PROBE", ""))
+    maxdim_probe = if isempty(maxdim_probe_raw) || lowercase(maxdim_probe_raw) in ("0", "false", "no", "off")
+        Int[]
+    elseif lowercase(maxdim_probe_raw) in ("1", "true", "yes", "on")
+        sort(unique([maxdim, max(300, maxdim), max(400, maxdim)]))
+    else
+        [parse(Int, strip(x)) for x in split(maxdim_probe_raw, ',') if !isempty(strip(x))]
+    end
 
-    # Optional walltime soft ceiling (seconds); auto-computed from SLURM_JOB_END_TIME if available
+    # Optional walltime ceiling (seconds); auto-computed from SLURM_JOB_END_TIME when available.
+    # When driven by SLURM_JOB_END_TIME, pass total remaining allocation plus dynamic margin
+    # max(wall_margin, 2 * max_step_s) to run_metts_chain (R-14).
     wall_limit_env = strip(get(ENV, "ITE_WALLTIME_LIMIT_S", ""))
     wall_margin = _env_float("ITE_WALLTIME_MARGIN_S", 600.0)
-    walltime_limit_s = if !isempty(wall_limit_env)
-        parse(Float64, wall_limit_env)
+    walltime_missing_slurm_end = false
+    if !isempty(wall_limit_env)
+        walltime_limit_s = parse(Float64, wall_limit_env)
+        walltime_margin_s = 0.0
     elseif haskey(ENV, "SLURM_JOB_END_TIME")
-        rem = parse(Float64, ENV["SLURM_JOB_END_TIME"]) - time() - wall_margin
-        rem > 60.0 ? rem : nothing
+        rem_total = parse(Float64, ENV["SLURM_JOB_END_TIME"]) - time()
+        walltime_limit_s = rem_total > 60.0 ? rem_total : nothing
+        walltime_margin_s = wall_margin
     else
-        nothing
+        walltime_limit_s = nothing
+        walltime_margin_s = 0.0
+        walltime_missing_slurm_end = haskey(ENV, "SLURM_JOB_ID")
     end
 
     return (;
@@ -113,7 +130,8 @@ function _parse_config(args)
         safe_eta, window_e, outer_rot_p,
         bath_path, bath_nb, n_steps, burn_in, base_seed, chain_id,
         ckpt_every, flush_every, probe_steps, prep_compare, compare_beta,
-        walltime_limit_s,
+        dmrg_nsweeps, dmrg_cutoff, maxdim_probe,
+        walltime_limit_s, walltime_margin_s, walltime_missing_slurm_end,
     )
 end
 
@@ -220,9 +238,9 @@ function run_stage_prep(cfg)
         bath.eps, bath.V, cfg.U;
         geometry = cfg.geometry,
         hybrid_qn = cfg.hybrid_qn,
-        dmrg_nsweeps = _env_int("ITE_DMRG_NSWEEPS", 14),
+        dmrg_nsweeps = cfg.dmrg_nsweeps,
         dmrg_maxdim = [20, 60, 120, 200, max(200, cfg.maxdim)],
-        dmrg_cutoff = _env_float("ITE_DMRG_CUTOFF", 1e-12),
+        dmrg_cutoff = cfg.dmrg_cutoff,
         compute_variance = true,
         outputlevel = 1,
     )
@@ -263,23 +281,81 @@ function run_stage_prep(cfg)
             verbose = true,
         )
         step_times = [r.evolve_s + r.collapse_s for r in res.records]
-        # Strip first 2 steps (QN-Z and dense-X JIT TTFX) when enough probe steps exist
+        # Strip first 2 steps (QN-Z and dense-X JIT TTFX) when enough probe steps exist.
         n_warm = length(step_times) >= 4 ? 2 : (length(step_times) >= 2 ? 1 : 0)
+        steady_recs = res.records[(n_warm + 1):end]
         steady = step_times[(n_warm + 1):end]
+        steady_z = [r.evolve_s + r.collapse_s for r in steady_recs if r.used_qn]
+        steady_x = [r.evolve_s + r.collapse_s for r in steady_recs if !r.used_qn]
+        # Under hybrid alternating Z/X evolution, step times are strongly bimodal;
+        # use the balanced (mean_Z + mean_X)/2 step average rather than an odd-length median.
+        t_step_est = if !isempty(steady_z) && !isempty(steady_x)
+            0.5 * (mean(steady_z) + mean(steady_x))
+        else
+            mean(steady)
+        end
         t_ttfx = n_warm > 0 ? sum(step_times[1:n_warm]) : step_times[1]
         t_min, t_med, t_max = minimum(steady), median(steady), maximum(steady)
         peak_state = maximum(r.peak_chi_state for r in res.records)
         peak_stage = maximum(r.peak_chi_stage for r in res.records)
-        est_wall = 1.4 * (cfg.n_steps * t_med + t_ttfx)
+        max_srat = maximum(r.max_qn_shift_ratio for r in res.records)
+        tot_bis = sum(r.qn_bisections for r in res.records)
+        est_wall = 1.4 * (cfg.n_steps * t_step_est + t_ttfx)
         rss = _peak_rss_mib()
         @printf(
-            "Probe summary: t_warmup(%d steps incl TTFX)=%.2fs | steady min/med/max = %.2f / %.2f / %.2f s | peak_chi=%d/%d | PeakRSS=%.1f MiB\n",
-            max(1, n_warm), t_ttfx, t_min, t_med, t_max, peak_state, peak_stage, rss
+            "Probe summary: t_warmup(%d steps incl TTFX)=%.2fs | steady min/med/max = %.2f / %.2f / %.2f s | balanced_step_mean=%.2fs (Z=%.2fs, X=%.2fs) | peak_chi=%d/%d | qn_bis=%d max_srat=%.3f | PeakRSS=%.1f MiB\n",
+            max(1, n_warm), t_ttfx, t_min, t_med, t_max, t_step_est,
+            isempty(steady_z) ? NaN : mean(steady_z),
+            isempty(steady_x) ? NaN : mean(steady_x),
+            peak_state, peak_stage, tot_bis, max_srat, rss
         )
         @printf(
-            "Recommended --time for %d steps/chain (1.4x margin): %.1f min (%.2f h)\n",
+            "Recommended --time for %d steps/chain (1.4x margin, same CPU arch): %.1f min (%.2f h)\n",
             cfg.n_steps, est_wall / 60.0, est_wall / 3600.0
         )
+    end
+
+    if !isempty(cfg.maxdim_probe)
+        println("\n--- Running single-trajectory maxdim & basis sensitivity probe (β = $(cfg.compare_beta)) ---")
+        probe_csv = joinpath(cfg.outdir, @sprintf("probe_maxdim_U%.4g_b%.4g.csv", cfg.U, cfg.compare_beta))
+        ϕ_x = seed_initial_state(Xoshiro(cfg.base_seed + 2), bundle.prob; mode = :hot_x_random).state
+        # Also build one windowed_xz collapsed state from ψ_gs to test outer-bath entanglement reduction
+        core = anderson_core_sites(bath.eps, bundle.meta; energy_window = cfg.window_e)
+        basis_win = WindowedXZBasis(core; outer_rot_prob = cfg.outer_rot_p)
+        ϕ_win = collapse_metts!(Xoshiro(cfg.base_seed + 3), bundle.ψ_gs, bundle.prob, basis_win, 1).state
+        β_warm = min(cfg.compare_beta, 0.5)
+        probe_rows = NamedTuple[]
+        for md in cfg.maxdim_probe
+            cfg_md = merge(cfg, (; maxdim = md))
+            prop_md = _make_propagator(cfg_md)
+            ev_w = evolve_metts(bundle.prob, ϕ_x, β_warm, prop_md)
+            measure_double_occupancy(ev_w.state, bundle.meta)
+            t_ev = @elapsed ev = evolve_metts(bundle.prob, ϕ_x, cfg.compare_beta, prop_md)
+            D_val = measure_double_occupancy(ev.state, bundle.meta)
+            @printf(
+                "  maxdim=%4d | dense_x_hot  | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
+                md, t_ev, ev.peak_chi_state, ev.peak_chi_stage, ev.energy_rel, D_val
+            )
+            push!(probe_rows, (; maxdim = md, init = "dense_x_hot", time_s = t_ev, chi_state = ev.peak_chi_state, chi_stage = ev.peak_chi_stage, E_rel = ev.energy_rel, D = D_val, D0 = bundle.D0))
+        end
+        # WindowedXZBasis check at base cfg.maxdim
+        prop_base = _make_propagator(cfg)
+        ev_w2 = evolve_metts(bundle.prob, ϕ_win, β_warm, prop_base)
+        measure_double_occupancy(ev_w2.state, bundle.meta)
+        t_win = @elapsed ev_win = evolve_metts(bundle.prob, ϕ_win, cfg.compare_beta, prop_base)
+        D_win = measure_double_occupancy(ev_win.state, bundle.meta)
+        @printf(
+            "  maxdim=%4d | windowed_xz  | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
+            cfg.maxdim, t_win, ev_win.peak_chi_state, ev_win.peak_chi_stage, ev_win.energy_rel, D_win
+        )
+        push!(probe_rows, (; maxdim = cfg.maxdim, init = "windowed_xz", time_s = t_win, chi_state = ev_win.peak_chi_state, chi_stage = ev_win.peak_chi_stage, E_rel = ev_win.energy_rel, D = D_win, D0 = bundle.D0))
+        open(probe_csv, "w") do io
+            println(io, "maxdim,init_type,time_s,peak_chi_state,peak_chi_stage,energy_rel,D,D0")
+            for r in probe_rows
+                @printf(io, "%d,%s,%.6f,%d,%d,%.12e,%.12e,%.12e\n", r.maxdim, r.init, r.time_s, r.chi_state, r.chi_stage, r.E_rel, r.D, r.D0)
+            end
+        end
+        println("Saved maxdim probe CSV: $probe_csv")
     end
 
     if cfg.prep_compare
@@ -358,10 +434,14 @@ function run_stage_metts(cfg)
     csv_path = joinpath(cfg.outdir, "chains", @sprintf("chain_%04d.csv", cid))
     ckpt_path = joinpath(cfg.outdir, "checkpoints", @sprintf("chain_%04d.jls", cid))
 
+    if cfg.walltime_missing_slurm_end
+        println("WARNING: SLURM_JOB_ID is set but SLURM_JOB_END_TIME is absent; no automatic walltime guard is active (set ITE_WALLTIME_LIMIT_S explicitly).")
+    end
     @printf(
-        "STAGE metts | chain=%d | geometry=%s | U=%.4g | β=%.4g | stepper=%s | seed=%s | n_steps=%d | wall_limit=%s\n",
+        "STAGE metts | chain=%d | geometry=%s | U=%.4g | β=%.4g | stepper=%s | seed=%s | n_steps=%d | wall_limit=%s (min_margin=%.0fs)\n",
         cid, string(cfg.geometry), cfg.U, cfg.β, string(cfg.stepper), string(eff_seed_mode),
-        cfg.n_steps, isnothing(cfg.walltime_limit_s) ? "none" : @sprintf("%.0fs", cfg.walltime_limit_s)
+        cfg.n_steps, isnothing(cfg.walltime_limit_s) ? "none" : @sprintf("%.0fs", cfg.walltime_limit_s),
+        cfg.walltime_margin_s
     )
     res = run_metts_chain(
         bundle.prob, cfg.β, prop, basis;
@@ -374,11 +454,15 @@ function run_stage_metts(cfg)
         checkpoint_every = cfg.ckpt_every,
         flush_every = cfg.flush_every,
         walltime_limit_s = cfg.walltime_limit_s,
+        walltime_margin_s = cfg.walltime_margin_s,
         verbose = _env_bool("ITE_VERBOSE", false),
     )
+    tot_bis = sum(r.qn_bisections for r in res.records; init = 0)
+    max_srat = isempty(res.records) ? 0.0 : maximum(r.max_qn_shift_ratio for r in res.records)
     @printf(
-        "Chain %d exited: completed=%s, steps_done=%d/%d, PeakRSS=%.1f MiB\n",
-        cid, string(res.completed), res.steps_done, cfg.n_steps, _peak_rss_mib()
+        "Chain %d exited: completed=%s, steps_done=%d/%d, max_step=%.1fs, eff_margin=%.0fs, qn_bis=%d, max_qn_srat=%.3f, PeakRSS=%.1f MiB\n",
+        cid, string(res.completed), res.steps_done, cfg.n_steps,
+        res.max_step_s, res.eff_walltime_margin_s, tot_bis, max_srat, _peak_rss_mib()
     )
     return nothing
 end
@@ -403,6 +487,8 @@ function run_stage_aggregate(cfg)
     steady_times = Float64[]
     all_chis = Int[]
     n_incomplete = 0
+    total_qn_bis = 0
+    max_qn_srat = 0.0
 
     for f in files
         obs = Float64[]
@@ -417,6 +503,12 @@ function run_stage_aggregate(cfg)
             ev_v = tryparse(Float64, parts[7])
             col_v = tryparse(Float64, parts[8])
             any(isnothing, (obs_v, chi_v, ev_v, col_v)) && continue
+            if length(parts) >= 10
+                pb = tryparse(Int, parts[9])
+                pr = tryparse(Float64, parts[10])
+                !isnothing(pb) && (total_qn_bis += pb)
+                !isnothing(pr) && (max_qn_srat = max(max_qn_srat, pr))
+            end
             push!(obs, obs_v)
             push!(all_chis, chi_v)
             push!(times, ev_v + col_v)
@@ -448,8 +540,9 @@ function run_stage_aggregate(cfg)
         D0, rel_drop, rel_drop_ci95, agg.tau_int_mean, agg.tau_int_max, agg.n_eff_total, agg.rhat
     )
     @printf(
-        "  steady METTS time med/mean=%.2f/%.2f s | peak_chi_max=%d | maxdim(%d) saturation=%.2f%%\n",
-        t_med, t_mean, isempty(all_chis) ? 0 : maximum(all_chis), cfg.maxdim, 100.0 * sat_rate
+        "  steady METTS time med/mean=%.2f/%.2f s | peak_chi_max=%d | maxdim(%d) saturation=%.2f%% | qn_bis=%d max_qn_srat=%.3f\n",
+        t_med, t_mean, isempty(all_chis) ? 0 : maximum(all_chis), cfg.maxdim, 100.0 * sat_rate,
+        total_qn_bis, max_qn_srat
     )
 
     summary_path = joinpath(cfg.outdir, "metts_summary.csv")

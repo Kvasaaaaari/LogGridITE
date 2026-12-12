@@ -16,7 +16,7 @@
 #   # 2. Parallel METTS job array (1 core = 1 independent chain, zero precompile storm):
 #   JARR=$(ITE_STAGE=metts ITE_U=8 ITE_BETA=32 ITE_STEPS_PER_CHAIN=100 \
 #     sbatch --parsable --dependency=afterok:$JPREP --array=1-32 \
-#     --job-name=aim-metts-U8-b32 --time=04:00:00 --mem=4G \
+#     --job-name=aim-metts-U8-b32 --time=06:00:00 --mem=4G \
 #     hpc/anderson_metts.sbatch)
 #
 #   # 3. Optional mid-chain resume if any array task stopped cleanly near walltime:
@@ -33,7 +33,7 @@
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=4G
-#SBATCH --time=04:00:00
+#SBATCH --time=06:00:00
 #SBATCH --output=logs/%x-%A_%a.out
 #SBATCH --mail-type=END
 
@@ -58,13 +58,15 @@ ITE_HYBRID_QN="${ITE_HYBRID_QN:-1}"
 ITE_DYNAMIC_SHIFT="${ITE_DYNAMIC_SHIFT:-}"
 ITE_QN_DYNAMIC_SHIFT="${ITE_QN_DYNAMIC_SHIFT:-1}"
 ITE_QN_SUBSTEPS="${ITE_QN_SUBSTEPS:-2}"
+ITE_DMRG_NSWEEPS="${ITE_DMRG_NSWEEPS:-24}"
 ITE_DMRG_CUTOFF="${ITE_DMRG_CUTOFF:-1e-12}"
 ITE_STEPS_PER_CHAIN="${ITE_STEPS_PER_CHAIN:-100}"
 ITE_BURN_IN="${ITE_BURN_IN:-15}"
 ITE_BASE_SEED="${ITE_BASE_SEED:-20260601}"
 ITE_CHECKPOINT_EVERY="${ITE_CHECKPOINT_EVERY:-20}"
-ITE_PREP_PROBE_STEPS="${ITE_PREP_PROBE_STEPS:-5}"
+ITE_PREP_PROBE_STEPS="${ITE_PREP_PROBE_STEPS:-6}"
 ITE_PREP_COMPARE="${ITE_PREP_COMPARE:-0}"
+ITE_PREP_MAXDIM_PROBE="${ITE_PREP_MAXDIM_PROBE:-}"
 ITE_PRECOMPILE="${ITE_PRECOMPILE:-0}"
 ITE_WALLTIME_MARGIN_S="${ITE_WALLTIME_MARGIN_S:-600}"
 
@@ -116,9 +118,9 @@ export OUT
 export ITE_STAGE ITE_GEOMETRY ITE_STEPPER ITE_BASIS ITE_SEED_MODE
 export ITE_NB ITE_U ITE_BETA ITE_TAU1 ITE_N ITE_SPECTRAL_P
 export ITE_MAXDIM ITE_CUTOFF ITE_GMRES_TOL ITE_HYBRID_QN
-export ITE_QN_DYNAMIC_SHIFT ITE_QN_SUBSTEPS ITE_DMRG_CUTOFF
+export ITE_QN_DYNAMIC_SHIFT ITE_QN_SUBSTEPS ITE_DMRG_NSWEEPS ITE_DMRG_CUTOFF
 export ITE_STEPS_PER_CHAIN ITE_BURN_IN ITE_BASE_SEED ITE_CHECKPOINT_EVERY
-export ITE_PREP_PROBE_STEPS ITE_PREP_COMPARE ITE_WALLTIME_MARGIN_S
+export ITE_PREP_PROBE_STEPS ITE_PREP_COMPARE ITE_PREP_MAXDIM_PROBE ITE_WALLTIME_MARGIN_S
 [ -n "$ITE_NSWEEPS" ] && export ITE_NSWEEPS
 [ -n "$ITE_DYNAMIC_SHIFT" ] && export ITE_DYNAMIC_SHIFT
 
@@ -138,7 +140,7 @@ if [ "$ITE_STAGE" = "prep" ] || [ "$ITE_STAGE" = "aggregate" ] || [ "${SLURM_ARR
         echo "julia=$(julia --version)"
         echo "threads=$JULIA_NUM_THREADS blas=$OPENBLAS_NUM_THREADS mkl=$MKL_NUM_THREADS precompile_auto=${JULIA_PKG_PRECOMPILE_AUTO:-default}"
         echo "depot=$JULIA_DEPOT_PATH"
-        echo "params=geometry=$ITE_GEOMETRY stepper=$ITE_STEPPER basis=$ITE_BASIS seed=$ITE_SEED_MODE NB=$ITE_NB U=$ITE_U beta=$ITE_BETA tau1=$ITE_TAU1 n=$ITE_N p=$ITE_SPECTRAL_P nsweeps=${ITE_NSWEEPS:-default} maxdim=$ITE_MAXDIM cutoff=$ITE_CUTOFF dmrg_cutoff=$ITE_DMRG_CUTOFF tol=$ITE_GMRES_TOL hybrid_qn=$ITE_HYBRID_QN dynamic_shift=${ITE_DYNAMIC_SHIFT:-default} qn_dynamic_shift=$ITE_QN_DYNAMIC_SHIFT qn_substeps=$ITE_QN_SUBSTEPS steps=$ITE_STEPS_PER_CHAIN burn_in=$ITE_BURN_IN"
+        echo "params=geometry=$ITE_GEOMETRY stepper=$ITE_STEPPER basis=$ITE_BASIS seed=$ITE_SEED_MODE NB=$ITE_NB U=$ITE_U beta=$ITE_BETA tau1=$ITE_TAU1 n=$ITE_N p=$ITE_SPECTRAL_P nsweeps=${ITE_NSWEEPS:-default} maxdim=$ITE_MAXDIM cutoff=$ITE_CUTOFF dmrg_nsweeps=$ITE_DMRG_NSWEEPS dmrg_cutoff=$ITE_DMRG_CUTOFF tol=$ITE_GMRES_TOL hybrid_qn=$ITE_HYBRID_QN dynamic_shift=${ITE_DYNAMIC_SHIFT:-default} qn_dynamic_shift=$ITE_QN_DYNAMIC_SHIFT qn_substeps=$ITE_QN_SUBSTEPS steps=$ITE_STEPS_PER_CHAIN burn_in=$ITE_BURN_IN"
     } | tee "$MANIFEST_FILE"
     cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 fi

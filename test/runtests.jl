@@ -377,9 +377,27 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
             @test maximum(abs.(Qmat' * Qmat - I)) < 1e-14
         end
 
-        # Small N_B = 3 exact ED parity & excited Z-sector zero-leakage
+        # Small N_B = 3, 4 exact block-diagonal ED parity vs independent NumPy ED (R-12)
         bath3 = small_anderson_bath(3)
         ed3 = anderson_exact_thermal(bath3.eps, bath3.V, 8.0, [2.0, 8.0])
+        @test ed3.gs_N == 4 && ed3.gs_Sz == 0.0 && ed3.gs_parity_even
+        @test isapprox(ed3.by_beta[2.0].D_gc, 0.0351447513; atol = 1e-9)
+        @test isapprox(ed3.by_beta[2.0].D_parity_gs, 0.0352844491; atol = 1e-9)
+        @test isapprox(ed3.by_beta[2.0].D_canonical, 0.0448877545; atol = 1e-9)
+        @test isapprox(ed3.by_beta[8.0].D_gc, 0.0556086414; atol = 1e-9)
+        @test isapprox(ed3.by_beta[8.0].D_parity_gs, 0.0594013349; atol = 1e-9)
+        @test isapprox(ed3.by_beta[8.0].D_canonical, 0.0617728346; atol = 1e-9)
+
+        bath4 = small_anderson_bath(4)
+        ed4 = anderson_exact_thermal(bath4.eps, bath4.V, 8.0, [2.0, 8.0])
+        @test ed4.gs_N == 5 && abs(ed4.gs_Sz) == 0.5 && !ed4.gs_parity_even
+        @test isapprox(ed4.by_beta[2.0].D_gc, 0.0347625887; atol = 1e-9)
+        @test isapprox(ed4.by_beta[2.0].D_parity_gs, 0.0347615188; atol = 1e-9)
+        @test isapprox(ed4.by_beta[2.0].D_canonical, 0.0385789476; atol = 1e-9)
+        @test isapprox(ed4.by_beta[8.0].D_gc, 0.0540720473; atol = 1e-9)
+        @test isapprox(ed4.by_beta[8.0].D_parity_gs, 0.0534006967; atol = 1e-9)
+        @test isapprox(ed4.by_beta[8.0].D_canonical, 0.0544670256; atol = 1e-9)
+
         tb3 = build_anderson_metts_problem(bath3.eps, bath3.V, 8.0; geometry = :two_branch_fermion, hybrid_qn = true)
         el3 = build_anderson_metts_problem(bath3.eps, bath3.V, 8.0; geometry = :electron, hybrid_qn = true)
         @test abs(tb3.E0 - ed3.E0) < 1e-10
@@ -389,7 +407,19 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
         @test tb3.variance < 1e-10
         @test tb3.Lambda >= ed3.Lambda - 1e-10
 
-        # Z-sector zero-leakage at β = 1024 (N_up = 1, N_dn = 1 vs GS N = 4)
+        # R-15: METTSProblem rejects mismatched local site types between sites_dense and sites_qn
+        bad_spin_qn = siteinds("S=1/2", length(tb3.sites_dense); conserve_qns = true)
+        @test_throws ArgumentError METTSProblem(
+            H_dense = tb3.prob.H_dense,
+            sites_dense = tb3.sites_dense,
+            H_qn = tb3.prob.H_qn,
+            sites_qn = bad_spin_qn,
+            E0 = tb3.E0,
+            spectral_width = tb3.Lambda,
+            measure_fn = tb3.prob.measure_fn,
+        )
+
+        # Z-sector conservation at β = 1024 (N_up = 1, N_dn = 1 vs GS N = 4) + R-13 shift diagnostics
         ϕ_exc = product_mps_from_sample(tb3.sites_qn, [1, 1, 1, 2, 2, 1, 1, 1])
         flux_exc = flux(ϕ_exc)
         E_sec_rel, ψ_sec = dmrg(tb3.prob.H_qn, ϕ_exc; nsweeps = 8, maxdim = [20, 60], cutoff = 1e-12, outputlevel = 0)
@@ -398,6 +428,8 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
         @test ev_r.used_qn && flux(ev_r.state) == flux_exc
         @test abs(ev_r.energy_rel - E_sec_rel) < 1e-6
         @test abs(measure_double_occupancy(ev_r.state, tb3.meta) - D_sec) < 1e-6
+        @test ev_r.qn_bisections == 0
+        @test isfinite(ev_r.max_qn_shift_ratio) && 0.0 <= ev_r.max_qn_shift_ratio < 1.0
 
         # Multi-scale excited QN-sector cooling regression (N_B = 5, L = 12):
         # catches Radau IIA 1/z algebraic stalling when sector E_min > E0.
@@ -441,6 +473,19 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
             @test maximum(abs.(p2.observables .- full.observables)) < 1e-12
             # Verify atomic rewrite scrubbed the corrupt line and produced exact 1 header + 8 data lines
             @test length(readlines(csv_p)) == 9
+            @test startswith(first(readlines(csv_p)), "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio")
+
+            # R-14: dynamic walltime margin halts chain early and writes checkpoint
+            ckpt_w = joinpath(dir, "w.jls")
+            pw = run_metts_chain(
+                tb3.prob, 2.0, prop, basis_w;
+                n_steps = 8, rng = Xoshiro(314), seed_mode = :hot_random,
+                checkpoint_path = ckpt_w, checkpoint_every = 8,
+                walltime_limit_s = 1.0, walltime_margin_s = 10.0,
+            )
+            @test !pw.completed && pw.steps_done == 1
+            @test pw.max_step_s > 0.0 && pw.eff_walltime_margin_s >= 10.0
+            @test isfile(ckpt_w)
         end
     end
 end
