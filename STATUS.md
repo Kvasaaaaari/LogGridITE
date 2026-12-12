@@ -106,12 +106,11 @@ shared memory; neither agent keeps state elsewhere.
 |---|---|---|---|
 | claude | review + governance cleanup | `STATUS.md`, `AGENTS.md`, `reports/{README,review-2026-12-12}.md`, `reports/canonical-map.md` (deleted), `reports/paper-L100-ablations-2026-12-04.md` (renamed from `…-phase1-…`), `docs/{spectral,trapezoid,benchmarks_paper_L100,telum_migration}.md`, `ref/{opsum_mpo_design,mps_solvers_and_stiffness}.md`, `ref/custom_linsolver.jl`, `hpc/pilot.sbatch`, `test/check_repo_hygiene.py` | committed 2026-12-12 (`Add STATUS.md, retire canonical map…`); awaiting antigravity review |
 
-Last reviewed commit — by claude: `0d01129` (static review, 2026-12-12; M3b
-commits `576dda4`, `42bb033` only skimmed); by antigravity: —.
+Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
+[`reports/review-m3b-2026-12-12.md`](reports/review-m3b-2026-12-12.md)); by antigravity: —.
 
 ## 7. Open review items and follow-ups
 
-- **R-1** Claude: full review of the M3b commits `576dda4..42bb033`.
 - **R-2** Write `docs/metts.md` (formula level, like `docs/trapezoid.md`).
 - **R-3** `docs/spectral.md` §7 holds run logs, job ids and verdicts; move
   them to `docs/benchmarks_paper_L100.md` / `reports/` and link.
@@ -138,6 +137,19 @@ commits `576dda4`, `42bb033` only skimmed); by antigravity: —.
   Owner: user (allow `julialang-s3.julialang.org`, `pkg.julialang.org` and its
   regional mirrors under Capabilities; link GitHub).  Until then §5 item 6
   applies.
+- **R-12** `anderson_exact_thermal`: assign sectors by diagonalizing each
+  $(N, S_z)$ block instead of rounding eigenvector expectation values;
+  fix the false $\beta = 2$ assertion at `metts_ed_anderson.jl:86`
+  (exact: +0.40 %, not > 4 %).  Review F1/F2.
+- **R-13** QN dynamic shift is uncapped: log $c\,(s - E_\mathrm{rel})$ and
+  guard bisections per step, and fail loudly if the depth-2 step still
+  raises the energy.  Review F3.
+- **R-14** Walltime margin: derive it from the measured step time (e.g.
+  `max(600, 2 * max step time)`), and log when `SLURM_JOB_END_TIME` is
+  absent.  Review F4.
+- **R-15** Replace sample-index `clamp` by assertions, assert equal local
+  basis order of `sites_dense`/`sites_qn` in `METTSProblem`, tighten the
+  register of the `metts.jl` docstrings.  Review F5/F6.
 
 ## 8. HPC profile (LMU `kng`)
 

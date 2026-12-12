@@ -11,6 +11,7 @@ alongside the code.
 | [`paper-L100-dense-postmortem-2026-11-16.md`](paper-L100-dense-postmortem-2026-11-16.md) | 2026-11-16 | archived initial dense ($L = 100$) reproduction snapshot (`P16` Fig. 1 & `P8` Fig. 2) and full four-part root-cause postmortem comparing against the QN campaign |
 | [`paper-L100-ablations-2026-12-04.md`](paper-L100-ablations-2026-12-04.md) | 2026-12-04 | archived M3 `v1`/`v2` QN ablations, superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and `diag-r1`/`diag-r2` Spectral endpoint, interior & residual diagnostics (file renamed from `paper-L100-phase1-ablations-2026-12-04.md` on 2026-12-12) |
 | [`review-2026-12-12.md`](review-2026-12-12.md) | 2026-12-12 | static review of layout, milestone planning and documentation logic after the Condition B/C pruning; what was fixed and what is open |
+| [`review-m3b-2026-12-12.md`](review-m3b-2026-12-12.md) | 2026-12-12 | R-1 review of the M3b METTS / Anderson commits `576dda4..42bb033`: ED sector-labelling defect, uncapped QN shift, walltime margin, independent NumPy ED reference values |
 
 No report is a source of truth for the code.  Where a report and an active
 document disagree, the active document wins; the map of active documents is
