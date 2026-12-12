@@ -96,10 +96,11 @@ shared memory; neither agent keeps state elsewhere.
    Record the last reviewed commit in §6.
 5. **Numerical disagreements** are settled by a small dense-ED check added to
    `test/`; anything else goes to the user.
-6. **Execution limits.**  Claude's shell has no Julia at present: Claude's
-   Julia changes are committed only after Antigravity or the user has run
-   `julia --project=. test/runtests.jl`.  $L = 100$ runs are submitted to
-   `kng` by the user; agents prepare the `sbatch` command and the manifest.
+6. **Execution limits.**  Both agent shells run the three verify commands
+   in `AGENTS.md` (Claude since 2026-12-12: Julia 1.13.2 via juliaup,
+   `julialang.org` reachable, `gh` authenticated).  $L = 100$ runs are
+   submitted to `kng` by the user; agents prepare the `sbatch` command and
+   the manifest.
 
 ## 6. Active work
 
@@ -107,8 +108,10 @@ shared memory; neither agent keeps state elsewhere.
 |---|---|---|---|
 | — | — | — | — |
 
-Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
-[`reports/review-m3b-2026-12-12.md`](reports/review-m3b-2026-12-12.md)); by antigravity: `a31cc2e`
+Last reviewed commit — by claude: `bd1fa95` (R-2/R-7 range
+`7039818..bd1fa95`, reviewed on the working tree before commit, 2026-12-12:
+`check_repo_hygiene.py` 0 issues, `pytest` 11/11,
+`julia --project=. test/runtests.jl` 178/178; findings R-16–R-19); by antigravity: `a31cc2e`
 (2026-12-12; `check_repo_hygiene.py` 0 issues, `pytest` 11/11, `julia --project=. test/runtests.jl` 178/178 pass).
 
 ## 7. Open review items and follow-ups
@@ -132,11 +135,6 @@ Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
   with `git pull` (no rsync overlay), and let the `sbatch` scripts refuse
   `dirty != 0` unless `ITE_ALLOW_DIRTY=1`.  Needs user approval (changes the
   cluster workflow).
-- **R-11** Claude has no Julia and no GitHub access: both agent shells block
-  `*.julialang.org`, and the claude.ai account is not linked to GitHub.
-  Owner: user (allow `julialang-s3.julialang.org`, `pkg.julialang.org` and its
-  regional mirrors under Capabilities; link GitHub).  Until then §5 item 6
-  applies.
 - **R-12** `anderson_exact_thermal`: assign sectors by diagonalizing each
   $(N, S_z)$ block instead of rounding eigenvector expectation values;
   fix the false $\beta = 2$ assertion at `metts_ed_anderson.jl:86`
@@ -150,6 +148,22 @@ Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
 - **R-15** Replace sample-index `clamp` by assertions, assert equal local
   basis order of `sites_dense`/`sites_qn` in `METTSProblem`, tighten the
   register of the `metts.jl` docstrings.  Review F5/F6.
+- **R-16** `docs/metts.md` §7: the dual-geometry row is marked VERIFIED
+  without noting that the exact thermal reference `anderson_exact_thermal`
+  has the sector-labelling defect of R-12; link R-12 and state which
+  quantities ($E_0$, $D_0$ of a non-degenerate ground state) it does not
+  affect.  Owner: antigravity.
+- **R-17** `COLLAB.md` §1.3 and §4 assign "L5" to Claude, but no L5 is
+  defined anywhere in the repository; §4 item 4 points to a §3 that was not
+  committed.  Define or drop L5 and the stale pointer.  Owner: antigravity.
+- **R-18** After `7039818` (`Manifest.toml` re-resolved, package added) the
+  `kng` depot needs `./env/instantiate.sh` on the login node and a
+  compute-node `Pkg.precompile()` before the next submission (§8).
+  Owner: user.
+- **R-19** Minor: drivers moved to `scripts/` still default their outputs to
+  `test/fig/data*` (`scripts/run_anderson_metts.jl:58`, usage lines in
+  `scripts/compare_heisenberg.jl`, `scripts/plot_compare.py`); pick an
+  output location outside `test/` at the next driver change.
 
 ## 8. HPC profile (LMU `kng`)
 
