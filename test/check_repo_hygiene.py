@@ -362,7 +362,6 @@ def check_markdown_links(root: Path, errors: list[str]) -> None:
         # Pre-reorg dated snapshots are frozen historical artifacts
         if md.parent.name == "reports" and md.name in {
             "audit-2026-11-02.md",
-            "canonical-map.md",
         }:
             continue
         text = md.read_text(encoding="utf-8")

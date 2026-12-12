@@ -1,5 +1,5 @@
 #!/bin/bash -l
-# [DEPRECATED — Obsolete Phase 1 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
+# [DEPRECATED — Obsolete M2 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
 # Single-node pilot: one (N, tau_max, P) point of the Fig. 1 driver.
 #
 #   cd $WORK/zima/imaginary_time_evo
@@ -45,7 +45,7 @@ export OMP_NUM_THREADS=1
 
 mkdir -p logs "$OUT"
 
-# Run manifest (PROJECT.md section 7): commit, Julia version, threading, depot.
+# Run manifest: commit, Julia version, threading, depot.
 {
     echo "host=$(hostname)"
     echo "job=${SLURM_JOB_ID:-none} partition=${SLURM_JOB_PARTITION:-none}"

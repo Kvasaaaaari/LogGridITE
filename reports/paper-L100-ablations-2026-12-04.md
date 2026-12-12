@@ -1,8 +1,8 @@
-# Historical Snapshot: Phase 1 $L = 100$ Ablations, Broadwell Baseline & Spectral Diagnostics (2026-12-04)
+# Historical Snapshot: M3 $L = 100$ Ablations, Broadwell Baseline & Spectral Diagnostics (2026-12-04)
 
 > [!NOTE]
 > **Status: Superseded Historical Record (Read-Only Snapshot)**  
-> This report archives the intermediate November–December 2026 Phase 1 QN ablations (`v1` / `v2`), the superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and the two-phase Spectral endpoint/interior/residual diagnostics (`18428895–18428901`, `18437737–18437742`) previously held in `docs/benchmarks_paper_L100.md`.  
+> This report archives the intermediate November–December 2026 M3 QN ablations (`v1` / `v2`), the superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and the two-phase Spectral endpoint/interior/residual diagnostics (`18428895–18428901`, `18437737–18437742`) previously held in `docs/benchmarks_paper_L100.md`.  
 > The canonical active paper-scale record has been finalized on a unified single-node EPYC 7352 allocation (`18438277`, `th-cl-rome05n1`) alongside the canonical Fig. 2 `v3` run in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md).
 
 ---
@@ -103,7 +103,7 @@
 
 ## 3. Superseded `v3` Broadwell Same-Node Fig. 1 Baseline (`18131483` on `th-cl-hua27`, 2026-11-23)
 
-Preserves the Fig. 1 measurements from the `2026-11-23` `v3` same-node run (`18131483` on `th-cl-hua27`, `Intel Xeon E5-2680 v4`, DMRG warmup `150.08–155.60 s`, commit `6f0b4c52`, CSVs in [`cluster_results/paper-itensor-L100-P16-fig12-samenode/`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/), log [`zima-bench-v3-18131483.out`](../cluster_results/logs/zima-bench-v3-18131483.out)). The Fig. 1 timing table below was superseded after Phase 2 by [`cluster_results/paper-itensor-L100-P16-fig1-final/`](../cluster_results/paper-itensor-L100-P16-fig1-final/) (`18438277` on `th-cl-rome05n1`, incorporating `p6-hw-auto` and `p4-hw-auto`); the Fig. 2 `Heun` / `TDVP` measurements and `refs_cache_v3_n16.jls` from `18131482–18131483` remain active and canonical in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md).
+Preserves the Fig. 1 measurements from the `2026-11-23` `v3` same-node run (`18131483` on `th-cl-hua27`, `Intel Xeon E5-2680 v4`, DMRG warmup `150.08–155.60 s`, commit `6f0b4c52`, CSVs in [`cluster_results/paper-itensor-L100-P16-fig12-samenode/`](../cluster_results/paper-itensor-L100-P16-fig12-samenode/), log [`zima-bench-v3-18131483.out`](../cluster_results/logs/zima-bench-v3-18131483.out)). The Fig. 1 timing table below was superseded after `diag-r2` by [`cluster_results/paper-itensor-L100-P16-fig1-final/`](../cluster_results/paper-itensor-L100-P16-fig1-final/) (`18438277` on `th-cl-rome05n1`, incorporating `p6-hw-auto` and `p4-hw-auto`); the Fig. 2 `Heun` / `TDVP` measurements and `refs_cache_v3_n16.jls` from `18131482–18131483` remain active and canonical in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md).
 
 | Method / Arm | Config (`sw(2s+1s) / kr / tol / endpoint`) | Same-Node CPU Time (`th-cl-hua27`) | $\chi_{\max}$ (peak / final) | $\tau = 16$ / $64$ Error | Final $E(\tau=1024)$ | Final Err (vs `v3` ref / DMRG $\psi_{\text{gs}}$) |
 |---|---|---|---|---|---|---|
@@ -117,7 +117,7 @@ Preserves the Fig. 1 measurements from the `2026-11-23` `v3` same-node run (`181
 
 ---
 
-## 4. Phase 1 Spectral Endpoint, Stage-Order & Sweep-Budget Diagnostic (2026-12-03/04)
+## 4. `diag-r1`: Spectral Endpoint, Stage-Order & Sweep-Budget Diagnostic (2026-12-03/04)
 
 - **Status**: **Completed** across 7 parallel SLURM jobs (`18428895–18428901`) using distributed pre-shifted MPO `H_s`, `cutoff = 1e-10`, `gmres_tol = 1e-6`, sequential QN, evaluated against the symlinked `v3` independent reference (`refs_cache_v3_n16.jls`). Results in [`cluster_results/paper-itensor-L100-P16-spectral-diag/`](../cluster_results/paper-itensor-L100-P16-spectral-diag/); logs in [`sd-p6-quad-18428895.out`](../cluster_results/logs/sd-p6-quad-18428895.out), [`sd-p4-quad-18428896.out`](../cluster_results/logs/sd-p4-quad-18428896.out), [`sd-p4-sw1q-18428897.out`](../cluster_results/logs/sd-p4-sw1q-18428897.out), [`sd-p6-sw1q-18428898.out`](../cluster_results/logs/sd-p6-sw1q-18428898.out), [`sd-p6-sw1m-18428899.out`](../cluster_results/logs/sd-p6-sw1m-18428899.out), [`sd-p3-quad-18428900.out`](../cluster_results/logs/sd-p3-quad-18428900.out), [`sd-p5-quad-18428901.out`](../cluster_results/logs/sd-p5-quad-18428901.out).
 
@@ -135,11 +135,11 @@ Preserves the Fig. 1 measurements from the `2026-11-23` `v3` same-node run (`181
   1. **Post-solve `_quadrature_endpoint` (`|ψ_a⟩ - h H_s |c_0⟩`) drives linear $\mathcal{O}(h)$ blowup even on `H_s` + `maxdim = 400`**: across 9 consecutive doublings ($h=2\to 512$), `p6-quad-m400` and `p5-quad-m400` follow $\mathrm{err} \approx 1.4\times 10^{-4}\,h$ while $\chi_{\text{stage}}$ inside `linsolve` stays modest (`99–234`) and `apply(H_s, c0)` saturates $\chi_{\text{state}} = 400$; resolved algebraically via Hairer–Wanner completion `:hw` / `:hw_auto` ([`docs/spectral.md`](../docs/spectral.md) §3.5).
   2. **Stage order `p = 3` falsified**: `2.04e-2` at $\tau = 1.0$ (`8×` above Zima et al.'s digitized peak), whereas order-$2p$ `p = 4` (`2.48e-3` at $\tau = 1.0$, `8.88e-4` at $\tau = 0.5$) matches the early-time peak.
   3. **Site-1 `nsweeps = 1` falsified on current stage-MPS layout**: all three single-sweep arms collapse (`0.83–0.996`), showing Zima et al.'s `111 s` walltime is not explained simply by setting `nsweeps = 1` with `Stage` at site 1.
-  4. **Digitized paper profile & Phase 2 motivation**: column-wise digitization of [`zima2026_fig1_crop.png`](../test/fig/assets/zima2026_fig1_crop.png) shows discontinuous panel-boundary jumps, intra-panel arches across `[32, 256]`, and flat late plateaus, motivating Phase 2 (§5).
+  4. **Digitized paper profile & `diag-r2` motivation**: column-wise digitization of [`zima2026_fig1_crop.png`](../test/fig/assets/zima2026_fig1_crop.png) shows discontinuous panel-boundary jumps, intra-panel arches across `[32, 256]`, and flat late plateaus, motivating `diag-r2` (§5).
 
 ---
 
-## 5. Phase 2: Hairer–Wanner Endpoint, 256-Point Interior & Residual Diagnostic (2026-12-04)
+## 5. `diag-r2`: Hairer–Wanner Endpoint, 256-Point Interior & Residual Diagnostic (2026-12-04)
 
 - **Status**: **Completed** across 6 parallel SLURM jobs (`18437737–18437742`) at $L=100, \tau_{\max}=1024, P=16$ (`H_s`, `cutoff = 1e-10`, `gmres_tol = 1e-6`, `maxdim = 200`, sequential QN, `ITE_SPECTRAL_INTERIOR = 16`, `ITE_SPECTRAL_DIAG = 1`) against symlinked `refs_cache_v3_n16.jls`. Results in [`cluster_results/paper-itensor-L100-P16-spectral-diag-p2/`](../cluster_results/paper-itensor-L100-P16-spectral-diag-p2/); logs in [`sd2-p4-hw-18437737.out`](../cluster_results/logs/sd2-p4-hw-18437737.out), [`sd2-p4-hwa-18437738.out`](../cluster_results/logs/sd2-p4-hwa-18437738.out), [`sd2-p4-hw3-18437739.out`](../cluster_results/logs/sd2-p4-hw3-18437739.out), [`sd2-p6-hw-18437740.out`](../cluster_results/logs/sd2-p6-hw-18437740.out), [`sd2-p6-hwa-18437741.out`](../cluster_results/logs/sd2-p6-hwa-18437741.out), [`sd2-p6-mod-18437742.out`](../cluster_results/logs/sd2-p6-mod-18437742.out).
 
@@ -152,7 +152,7 @@ Preserves the Fig. 1 measurements from the `2026-11-23` `v3` same-node run (`181
 | **`p6-hw-auto`** | `18437741` / `usm-cl-826bac02` (`108.20s`) | `6 / hw_auto / 3 / 15 / 200` | `284.20 s` (`2.63×`) | `161` / `113` | **`3.65e-4`** | **`4.29e-4`** | **`6.93e-4`** | **`1.49e-4`** | **`2.71e-4`** | **`1.10e-4`** (**`6.93e-4`**) |
 | `p6-modal-diag` | `18437742` / `usm-cl-826bac02` (`98.48s`) | `6 / modal / 3 / 15 / 200` | `279.71 s` (`2.84×`) | `161` / `113` | `2.49e-3` | `4.64e-3` | `8.65e-4` | `2.00e-4` | `2.73e-4` | `1.10e-4` (`4.64e-3`) |
 
-![Phase 2 Spectral Endpoint, Intra-Panel & Residual Diagnostic](../test/fig/figures/fig1_spectral_phase2_diag_L100.png)
+![diag-r2 Spectral Endpoint, Intra-Panel & Residual Diagnostic](../test/fig/figures/fig1_spectral_phase2_diag_L100.png)
 
 - **Key Diagnostic Conclusions**:
   1. **`p6-hw-auto` is strictly Pareto-optimal across all 16 panels**: on the same `usm-cl-826bac02` node (`284.20s` vs `279.71s`, `2.63×` vs `2.84×` DMRG), `p6-hw-auto` (`:hw` on panels 1–8, switching to `:modal` at panel 9 where $h=4, \tau=8$) beats `p6-modal-diag` at **every** panel (`10.8×` lower at $\tau=1.0$, `6.7×` lower peak error, $\Delta E = 6.10\times 10^{-8}$, `χ_state = 113`).
@@ -225,7 +225,7 @@ ITE_FIGS=1 ITE_TRAPEZOID_NS="0" ITE_SPECTRAL_PS="6" ITE_RUN_TDVP=0 \
   ITE_SPECTRAL_TOL=1e-6 ITE_SPECTRAL_TOL_SWEEP1=1e-4 ITE_SPECTRAL_TAG=modal-hyb-v2 ITE_N_REF=4 \
   sbatch --dependency=afterok:$JREF --job-name=fig1-spec-hyb-v2 hpc/paper.sbatch
 
-# Phase 2 Spectral diagnostic (reusing v3 refs_cache_v3_n16.jls)
+# diag-r2 Spectral diagnostic (reusing v3 refs_cache_v3_n16.jls)
 export RUNS="$SCRATCH/imaginary_time_evo/runs/spectral-diag-phase2"
 mkdir -p "$RUNS/paper-L100-P16-fig1-notdvp" logs
 ln -sf "$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig12-samenode/refs_cache_v3_n16.jls" \

@@ -57,7 +57,7 @@ boundaries, `H = Σ_j S_j · S_{j+1}`, built with `OpSum`
 | Method | File | Library calls it depends on |
 |---|---|---|
 | Implicit trapezoid, Zima et al. Eq. (4) | [`src/trapezoid.jl`](../src/trapezoid.jl) | `apply(H, ψ; alg="densitymatrix")`, `+(…; alg="directsum"/"densitymatrix")` (with `add_cutoff` dynamic-range scaling when `shift != 0`), `truncate`, **`ITensorMPS.linsolve`**, `init_guess = :auto` + `spectral_width` guard, `normalize!`, `maxlinkdim` |
-| Spectral Gauss–Legendre collocation | [`src/spectral.jl`](../src/spectral.jl) | `ITensorMPS.linsolve` on an `L+1`-site dense or $U(1)$ QN MPS/MPO (`Index([QN() => p], "Stage")`), `:coupled` and `:schur` solvers, `nsweeps_1site` polish, `tol_sweep1`, `init_guess = :auto`, endpoints `:quadrature`/`:modal`/`:hw`/`:auto`/`:hw_auto` (`p6-hw-auto` Phase 1 default), `apply`, `+`, `orthogonalize!`, `onehot`, element-wise `ITensor` assembly of `combined_mpo` |
+| Spectral Gauss–Legendre collocation | [`src/spectral.jl`](../src/spectral.jl) | `ITensorMPS.linsolve` on an `L+1`-site dense or $U(1)$ QN MPS/MPO (`Index([QN() => p], "Stage")`), `:coupled` and `:schur` solvers, `nsweeps_1site` polish, `tol_sweep1`, `init_guess = :auto`, endpoints `:quadrature`/`:modal`/`:hw`/`:auto`/`:hw_auto` (`p6-hw-auto` M3 Fig. 1 default), `apply`, `+`, `orthogonalize!`, `onehot`, element-wise `ITensor` assembly of `combined_mpo` |
 | Explicit Heun | [`src/heun.jl`](../src/heun.jl) | `apply`, `+`, `truncate`, `normalize!` |
 | Hand-written 2-site/1-site DMRG-GMRES solver (reference) | [`ref/custom_linsolver.jl`](../ref/custom_linsolver.jl) | only `*`, `dag`, `prime`, `mapprime`, `svd`, `factorize`, `orthogonalize!`, `inner`, `norm` (verified to machine precision against `ITensorMPS.linsolve` on dense, QN, stiff, complex, and spectral-stage Heisenberg problems) |
 | Benchmarks / ED checks | `test/mps_bench/`, `test/fig/` | `OpSum` (including distributed pre-shifted `H_s` via `heisenberg_mpo(sites; shift=E0)`), `dmrg`, `tdvp`, `MPS(sites, states)`, dense ED |
@@ -67,7 +67,7 @@ The equations, for reference:
 - Trapezoid: $(I + \tfrac{\Delta\tau}{2}(H - sI))\,|\psi_k\rangle = (I - \tfrac{\Delta\tau}{2}(H - sI))\,|\psi_{k-1}\rangle$,
   solved as $(a_0 I + a_1 H)|x\rangle = |b\rangle$ with $a_0 = 1 - \tfrac{\Delta\tau}{2}s$, $a_1 = \tfrac{\Delta\tau}{2}$, and stiffness-guarded initial guess `init_guess = :auto` (`|b⟩` in the non-stiff regime, falling back to `|ψ⟩` on stiff steps via `spectral_width` or `shift`; production QN runs also pre-shift the MPO via $\hat H_s$).
 - Spectral: $((I_p - \tfrac{h}{2}s\,S_{\rm leg}) \otimes I + \tfrac{h}{2} S_{\rm leg} \otimes H)\,c = e_1 \otimes |\psi_a\rangle$,
-  with Legendre preconditioning `S_leg = V \ S`, stiffness-guarded `init_guess = :auto`, `:coupled` or real-`schur` solver, optional `tol_sweep1` / `nsweeps_1site`, and endpoint update `:quadrature` ($|\psi_b\rangle = |\psi_a\rangle + h s |c_0\rangle - h H |c_0\rangle$), `:modal` ($|\psi_b\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$), Hairer–Wanner `:hw` ($|\psi_b\rangle = |\psi_a\rangle + \sum_{\mu=0}^{p-1} w^{\mathrm{HW}}_\mu \Delta c_\mu$), `:auto`, or `:hw_auto` (Phase 1 Fig. 1 default; `Telum` port must carry over `:auto` init and `:modal`/`:hw_auto` endpoints, or replace Gauss–Legendre with an L-stable Radau IIA stage scheme).
+  with Legendre preconditioning `S_leg = V \ S`, stiffness-guarded `init_guess = :auto`, `:coupled` or real-`schur` solver, optional `tol_sweep1` / `nsweeps_1site`, and endpoint update `:quadrature` ($|\psi_b\rangle = |\psi_a\rangle + h s |c_0\rangle - h H |c_0\rangle$), `:modal` ($|\psi_b\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$), Hairer–Wanner `:hw` ($|\psi_b\rangle = |\psi_a\rangle + \sum_{\mu=0}^{p-1} w^{\mathrm{HW}}_\mu \Delta c_\mu$), `:auto`, or `:hw_auto` (M3 Fig. 1 default; `Telum` port must carry over `:auto` init and `:modal`/`:hw_auto` endpoints, or replace Gauss–Legendre with an L-stable Radau IIA stage scheme).
 - Heun: $|\tilde\psi\rangle = (I - hA)|\psi\rangle$, $|\psi_{\rm new}\rangle = |\psi\rangle - \tfrac{h}{2}A(|\psi\rangle + |\tilde\psi\rangle)$, $A = H - sI$.
 
 Full derivations: [`docs/trapezoid.md`](trapezoid.md),
@@ -78,7 +78,7 @@ Full derivations: [`docs/trapezoid.md`](trapezoid.md),
 
 ## 3. What Telum provides and what it does not
 
-### 3.0 Capability Matrix (`PROJECT.md` §2.1 / Milestone M4)
+### 3.0 Capability Matrix (Milestone M4; roadmap in [`STATUS.md`](../STATUS.md))
 
 | # | Capability | Required for | Status (`1e3109c` source audit) | Porting action / guard |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ Full derivations: [`docs/trapezoid.md`](trapezoid.md),
 | 4 | Two-site / one-site DMRG-style sweep | trapezoid, spectral | **Test-only [src]** | Only unexported `test/support/dmrg.jl` (`DMRG_GS_2site!`, `DMRG_GS_1site!`, `getHrl`). Port the 2-site/1-site sweep engine from `ref/custom_linsolver.jl`. |
 | 5 | Linear solve / GMRES or equivalent | trapezoid, spectral | **Missing [src]** | None in Telum. Prefer `KrylovKit.linsolve` + explicit `VectorInterface` shim overriding `AbstractArray` fallbacks on `AbstractTLArray` (§5.1); fallback: port `CustomLinsolver.gmres_solve`. |
 | 6 | SVD / QR, truncation, bond-dimension control | every step | **Partial [src]** | `svd` (`CGTSVD`) + `eigen`/`discard_eigen` exist; **no `qr`**. Telum `cutoff` is $\sigma/\sigma_{\max}$ and `Nkeep` counts multiplets; `get_lists=true` exposes `(sv, degeneracy, sector, full_index)` for an exact discarded-weight adapter. Upstream TODO in `src/svd.jl:44` requires validation. |
-| 7 | Complex tensors and complex MPS | spectral diag., tanTRG | **Partial / Untested upstream [src]** | `ComplexF64`/`ComplexF32` RMT plumbing exists in `contract.jl` (`zTensorTranspose`), `svd.jl`, `io_hdf5.jl`; partial tests in `test_eigen.jl` (1), `test_oplus.jl` (6), `test_hdf5_io.jl` (2), **0 complex tests in `test_contraction.jl` and `test_factorization.jl`**. Run complex contraction/SVD smoke tests before Phase 3/4. |
+| 7 | Complex tensors and complex MPS | spectral diag., tanTRG | **Partial / Untested upstream [src]** | `ComplexF64`/`ComplexF32` RMT plumbing exists in `contract.jl` (`zTensorTranspose`), `svd.jl`, `io_hdf5.jl`; partial tests in `test_eigen.jl` (1), `test_oplus.jl` (6), `test_hdf5_io.jl` (2), **0 complex tests in `test_contraction.jl` and `test_factorization.jl`**. Run complex contraction/SVD smoke tests before M7/M8. |
 | 8 | Checkpointing and threaded / parallel execution | HPC | **Supported [src]** | `save_tlarray`/`load_tlarray` HDF5 schema v1.0 (`src/io_hdf5.jl`); `Threads.nthreads()` passed to `HPTT_jll` + BLAS/MKL (`contract.jl`, `svd.jl`), no block-level Julia task scheduler. Runtime scaling check pending. |
 
 ### 3.1 Provided (exported) **[src: `src/Telum.jl` lines 55–73]**
@@ -187,13 +187,12 @@ Tensors and indices (`TLArray`, `TLIndex`, `Itag`), local spaces
    only an interactive `@warn`), `HPTT_jll` ships native `aarch64-apple-darwin`
    wrappers, and `LurCGT.jl` (`v1.0.0`, `julia >= 1.10`, `Nemo 0.54`) has no
    x86-only binary dependencies. Even if `using Telum` loads on Apple Silicon
-   with OpenBLAS, MKL-backed performance benchmarks and Phase 2 `x86_64 + MKL`
-   workloads remain routed to Colab High-RAM CPU and LMU `kng` (`AGENTS.md`,
-   `PROJECT.md` §7), and workstation loading must still be smoke-tested.
+   with OpenBLAS, MKL-backed performance benchmarks and M4–M6 `x86_64 + MKL`
+   workloads remain routed to LMU `kng` (`AGENTS.md`), and workstation loading must still be smoke-tested.
 7. **Not registry-installable.** Neither `Telum` nor `LurCGT` is in the Julia
    General registry (checked 2026-11-12); Telum's own README installs with
-   `Pkg.add(url=…)` / `Pkg.develop(path=…)` **[src]**. Per `AGENTS.md` and
-   `PROJECT.md` §6, Telum's non-registry dependencies are isolated in
+   `Pkg.add(url=…)` / `Pkg.develop(path=…)` **[src]**. Per decision D1 in
+   [`STATUS.md`](../STATUS.md), Telum's non-registry dependencies are isolated in
    `env/telum/` so the root `Project.toml` remains registry-only.
 8. **No unique index ids & silent `Base.:*` space filter.** Two legs with the
    same `(itags, plev, dual)` and opposite `dir` **will contract** when `*` is
@@ -363,8 +362,8 @@ so `S'·S` corresponds to unit-normalized $\mathbf{S}_i\cdot\mathbf{S}_j$
 
 | # | Decision | Status / Options |
 |---|---|---|
-| 1 | Environment | **Decided (`AGENTS.md` / `PROJECT.md`):** isolated Julia project at `env/telum/` (`MKL`, `HPTT_jll`, non-registry deps; root `Project.toml` stays registry-only) |
-| 2 | Code location | **Decided (`AGENTS.md`):** `src/telum/` during M4–M6 migration gate, promoting to `src/` at M6 cutover, and `test/telum/` |
+| 1 | Environment | **Decided ([`STATUS.md`](../STATUS.md) D1):** isolated Julia project at `env/telum/` (`MKL`, `HPTT_jll`, non-registry deps; root `Project.toml` stays registry-only) |
+| 2 | Code location | **Decided ([`STATUS.md`](../STATUS.md) D2):** `src/telum/` during M4–M6 migration gate, promoting to `src/` at M6 cutover, and `test/telum/` |
 | 3 | Local solver | KrylovKit + `VectorInterface` shim on `AbstractTLArray` (preferred) vs. ported `CustomLinsolver.gmres_solve` |
 | 4 | Initial state | dimer product state vs. S_tot = 0 projected Néel |
 | 5 | Truncation parameters | how ITensor `maxdim` maps to Telum `Nkeep` in reported comparisons |
@@ -389,4 +388,4 @@ so `S'·S` corresponds to unit-normalized $\mathbf{S}_i\cdot\mathbf{S}_j$
 | Heun threshold carries over unchanged | no; the S_tot = 0 spectrum is narrower; §4.4 |
 | Telum example files `MPO.jl`, `DMRG_GS.jl` exist | not at commit `1e3109c`; DMRG is in `test/support/dmrg.jl` |
 | Missing items: MKL dependency, non-registry install, truncation TODO upstream, missing `tdvp`/`OpSum`/`qr`, no index ids | added (§3.0, §3.2, §3.4) |
-| Folder name `src_telum/` | superseded; `AGENTS.md` fixes `src/telum/` during M4–M6 and `env/telum/` for dependencies |
+| Folder name `src_telum/` | superseded; [`STATUS.md`](../STATUS.md) D1/D2 fix `src/telum/` during M4–M6 and `env/telum/` for dependencies |
