@@ -51,7 +51,22 @@ For every $\tau > 0$, the propagator $e^{-\tau\lambda}$ acts as a smooth **low-p
 
 ### 1.3 Why Logarithmic Panel Grids Are Natural—and the Scalar Stability Lens
 
-A uniform step size $\Delta\tau$ dictated by the ultraviolet bandwidth $\Lambda^{-1}$ expends $\mathcal{O}(\Lambda\beta)$ steps marching to large $\beta$, even though all modes faster than $1/\tau$ have already vanished. Matching the local temporal resolution to the instantaneous active bandwidth $\lambda_{\mathrm{act}}(\tau) \sim 1/\tau$ requires panel widths that grow proportionally to elapsed imaginary time, $h_j \asymp \tau_j$. %%could u provide a more detailed explanation on the elapsed imaginary time?%%
+A uniform step size $\Delta\tau$ dictated by the ultraviolet bandwidth $\Lambda^{-1}$ expends $\mathcal{O}(\Lambda\beta)$ steps marching to large $\beta$, even though all modes faster than $1/\tau$ have already vanished. To see quantitatively why panel widths should scale with **elapsed imaginary time** $\tau_{j-1}$, consider a $q$-th order one-step integrator on panel $j = [\tau_{j-1}, \tau_j]$ of width $h_j = \tau_j - \tau_{j-1}$. On an eigenmode of energy $\lambda \ge 0$ whose exact amplitude has already decayed to $e^{-\tau_{j-1}\lambda}$, the leading local truncation error scales with the $(q+1)$-th derivative of $e^{-\tau\lambda}$ at $\tau = \tau_{j-1}$:
+
+$$
+e_{\mathrm{loc}}(\lambda;\, \tau_{j-1}, h_j)
+\;\sim\; h_j^{q+1}\,\left|\frac{d^{q+1}}{d\tau^{q+1}} e^{-\tau\lambda}\right|_{\tau = \tau_{j-1}}
+= (h_j\lambda)^{q+1}\,e^{-\tau_{j-1}\lambda}.
+$$
+
+Taking the worst-case supremum over the entire positive spectrum $\lambda \ge 0$ (differentiating with respect to $\lambda$ gives the maximum at the instantaneous active energy scale $\lambda_* = (q + 1)/\tau_{j-1}$) yields
+
+$$
+\sup_{\lambda \ge 0} (h_j\lambda)^{q+1}\,e^{-\tau_{j-1}\lambda}
+= \left(\frac{q + 1}{e}\right)^{q+1} \left(\frac{h_j}{\tau_{j-1}}\right)^{q+1}.
+$$
+
+Equalizing this worst-case spectral error across all panels therefore requires the **dimensionless ratio $h_j / \tau_{j-1} = \mathrm{const}$**—that is, panel widths must grow linearly with elapsed imaginary time ($h_j \asymp \tau_{j-1} \asymp \tau_j$). Only at the very start ($\tau_0 = 0$), where $\lambda_* = (q+1)/\tau_0$ would formally diverge, does the finite lattice spectral bandwidth $\Lambda$ cap $\lambda \le \Lambda$, dictating an initial ultraviolet panel $[0, \tau_1]$ with $\tau_1 \lesssim \mathcal{O}(\Lambda^{-1})$.
 
 Concretely, anchoring a short ultraviolet startup panel $[0, \tau_1]$ at $\tau_1 \lesssim \mathcal{O}(\Lambda^{-1})$ and partitioning $[\tau_1, \beta]$ into geometric (e.g., dyadic) panels $[\tau_{j-1}, \tau_j]$ with $\tau_j = r\,\tau_{j-1}$ ($r > 1$, so $h_j = \tau_j - \tau_{j-1} = (1 - r^{-1})\tau_j \asymp \tau_j$) spans the entire interval $[0, \beta]$ in only
 
@@ -74,11 +89,64 @@ Before any spatial MPS approximation enters, survival on a logarithmic grid requ
 ---
 
 ## 2. Implicit Time Stepping on Logarithmic Grids
-%%can u state the general update rule u_k+1 = u_k + sum b_jY_j,k in this chapter (all comment only apply for this tut.md), fit in the later discussion.%%
+
+### 2.0 General $s$-Stage Runge–Kutta Update Rule and Butcher Tableau
+
+For a general autonomous ODE $\dot u = f(u)$ advanced from $\tau_{k-1}$ to $\tau_k = \tau_{k-1} + \Delta\tau$, an **$s$-stage Runge–Kutta (RK)** method defines $s$ internal stage states $\{|Y_i\rangle\}_{i=1}^s$ at intermediate nodes $\tau_{k-1} + c_i\Delta\tau$ and combines their slopes $|K_j\rangle \equiv f(|Y_j\rangle)$ into the next step $|\psi^{(k)}\rangle$:
+
+$$
+|Y_i\rangle = |\psi^{(k-1)}\rangle + \Delta\tau \sum_{j=1}^{s} a_{ij}\,|K_j\rangle
+\quad (i = 1, \dots, s),
+\qquad
+|\psi^{(k)}\rangle = |\psi^{(k-1)}\rangle + \Delta\tau \sum_{j=1}^{s} b_j\,|K_j\rangle.
+$$
+
+All coefficients $(a_{ij}, b_j, c_i)$ are packaged in the **Butcher tableau**, where row $i$ encodes the internal stage equation for $|Y_i\rangle$ and the bottom row encodes the final update weights $b_j$:
+
+$$
+\begin{array}{c|c}
+\mathbf{c} & A_{\mathrm{RK}} \\
+\hline
+           & \mathbf{b}^T
+\end{array}
+\qquad \equiv \qquad
+\begin{array}{c|ccc}
+c_1 & a_{11} & \cdots & a_{1s} \\
+\vdots & \vdots & \ddots & \vdots \\
+c_s & a_{s1} & \cdots & a_{ss} \\
+\hline
+    & b_1 & \cdots & b_s
+\end{array}.
+$$
+
+Specializing to our linear imaginary-time generator $f(|\psi\rangle) = -\hat H_s|\psi\rangle$ ($|K_j\rangle = -\hat H_s|Y_j\rangle$) and moving all unknown stage vectors to the left-hand side gives
+
+$$
+|Y_i\rangle + \Delta\tau \sum_{j=1}^{s} a_{ij}\,\hat H_s|Y_j\rangle = |\psi^{(k-1)}\rangle
+\quad \Longleftrightarrow \quad
+\sum_{j=1}^{s}\big(\delta_{ij}\hat I + \Delta\tau\,a_{ij}\hat H_s\big)|Y_j\rangle = |\psi^{(k-1)}\rangle
+\qquad (i = 1, \dots, s).
+$$
+
+Stacking the $s$ stage states into $\mathbf{Y} = (|Y_1\rangle, \dots, |Y_s\rangle)^T$ and the $s$ copies of the right-hand side into $\mathbf{1}_s \otimes |\psi^{(k-1)}\rangle$ turns these coupled equations into the $s \times s$ Kronecker-product block linear system
+
+$$
+\big(I_s \otimes \hat I + \Delta\tau\,A_{\mathrm{RK}} \otimes \hat H_s\big)\mathbf{Y} = \mathbf{1}_s \otimes |\psi^{(k-1)}\rangle,
+\qquad
+|\psi^{(k)}\rangle = |\psi^{(k-1)}\rangle - \Delta\tau \sum_{j=1}^{s} b_j\,\hat H_s|Y_j\rangle.
+$$
+
+On a single eigenmode $\hat H_s|E_n\rangle = \lambda_n|E_n\rangle$ with dimensionless step $z = \Delta\tau\lambda_n$, solving for the scalar stage vector $\mathbf{y} = (I_s + z A_{\mathrm{RK}})^{-1}\mathbf{1}_s$ and substituting into the completion sum yields the universal RK **stability function**
+
+$$
+R(z) = 1 - z\,\mathbf{b}^T\!\left(I_s + z A_{\mathrm{RK}}\right)^{-1}\mathbf{1}_s.
+$$
+
+The entire architectural divide between explicit stepping (§2.1), implicit trapezoid/midpoint (§2.2), and high-order Gauss–Legendre collocation (§3.3) is governed by the sparsity structure of $A_{\mathrm{RK}}$.
 
 ### 2.1 Why Explicit Runge–Kutta Methods Hit a Hard Wall
 
-For the linear autonomous system $\dot y = -\hat H_s y$, an $s$-stage Runge–Kutta (RK) step of size $\Delta\tau$ is specified by its Butcher tableau $(A_{\mathrm{RK}}, \mathbf{b}, \mathbf{c})$. In **explicit** RK schemes, $A_{\mathrm{RK}}$ is strictly lower triangular ($a_{ij} = 0$ for $j \ge i$), so each stage requires only matrix–vector products:
+In **explicit** RK schemes, $A_{\mathrm{RK}}$ is strictly lower triangular ($a_{ij} = 0$ for $j \ge i$), so each stage $|Y_i\rangle$ depends only on previously computed slopes $|K_1\rangle, \dots, |K_{i-1}\rangle$ and requires only matrix–vector products:
 
 $$
 \text{Forward Euler ($s=1$):}\quad
@@ -97,13 +165,15 @@ $$
 \end{array}
 $$
 
-In Heun's predictor–corrector step, a forward-Euler prediction $|\tilde\psi^{(k)}\rangle = (\hat I - \Delta\tau\hat H_s)|\psi^{(k-1)}\rangle$ substitutes for the unknown endpoint inside the trapezoid quadrature rule, yielding the quadratic operator polynomial
+In Heun's predictor–corrector step, a forward-Euler prediction $|\tilde\psi^{(k)}\rangle = (\hat I - \Delta\tau\hat H_s)|\psi^{(k-1)}\rangle$ substitutes for the unknown endpoint inside the trapezoid quadrature rule, yielding the degree-$2$ truncated Taylor polynomial of $e^{-\Delta\tau\hat H_s}$:
 
 $$
 |\psi^{(k)}\rangle
 = |\psi^{(k-1)}\rangle - \frac{\Delta\tau}{2}\hat H_s\!\left(|\psi^{(k-1)}\rangle + |\tilde\psi^{(k)}\rangle\right)
-= \left(\hat I - \Delta\tau\hat H_s + \frac{\Delta\tau^2}{2}\hat H_s^2\right)|\psi^{(k-1)}\rangle.
+= \left(\hat I - \Delta\tau\hat H_s + \frac{\Delta\tau^2}{2}\hat H_s^2\right)|\psi^{(k-1)}\rangle,
 $$
+
+whose omitted remainder $-\frac{1}{6}(\Delta\tau\hat H_s)^3 + \dots$ is the $\mathcal{O}(\Delta\tau^3)$ local truncation error (global order $2$). More generally, any explicit $s$-stage RK method of classical order $s$ reproduces the degree-$s$ Taylor expansion $\sum_{m=0}^{s}(-z)^m/m!$ on linear autonomous systems—matching $e^{-z}$ accurately near $z = 0$ while inevitably diverging as $z^s/s!$ at large $z$.
 
 Comparing stability functions along $z = \Delta\tau\lambda \ge 0$ exposes a universal obstruction:
 
@@ -114,7 +184,7 @@ Comparing stability functions along $z = \Delta\tau\lambda \ge 0$ exposes a univ
 
 ### 2.2 The Implicit Rational Leap and Linear-Autonomous Coincidence
 
-Allowing nonzero diagonal or upper-triangular entries in $A_{\mathrm{RK}}$ replaces the polynomial $R(z)$ with a **rational function** $P(z)/Q(z)$ whose denominator $Q(z) = \det(I_s + z A_{\mathrm{RK}})$ can balance growth at infinity. The two simplest second-order implicit tableaux are the $2$-stage Lobatto IIIA **trapezoid rule** (Crank–Nicolson) and the $1$-stage Gauss–Legendre **implicit midpoint rule**: %%may translate the update rule (in sum. form) to the table%%
+Allowing nonzero diagonal or upper-triangular entries in $A_{\mathrm{RK}}$ replaces the polynomial $R(z)$ with a **rational function** $P(z)/Q(z)$ whose denominator $Q(z) = \det(I_s + z A_{\mathrm{RK}})$ can balance growth at infinity. The two simplest second-order implicit tableaux are the $2$-stage Lobatto IIIA **trapezoid rule** (Crank–Nicolson) and the $1$-stage Gauss–Legendre **implicit midpoint rule**:
 
 $$
 \text{Implicit Trapezoid:}\quad
@@ -133,14 +203,19 @@ $$
 \end{array}
 $$
 
-For general nonlinear non-autonomous ODEs $\dot y = f(\tau, y)$ these are distinct integrators. For our linear autonomous generator $f(y) = -\hat H_s y$, however, both tableaux collapse to the identical discrete linear system (with $c = \Delta\tau / 2$):
+Reading the general summation rule of §2.0 directly off each tableau shows how the entries translate into stage updates:
+
+- **Implicit Trapezoid ($s = 2$):** Row 1 ($c_1 = 0$, $a_{11} = a_{12} = 0$) sets $|Y_1\rangle = |\psi^{(k-1)}\rangle$; Row 2 ($c_2 = 1$, $a_{21} = a_{22} = \tfrac{1}{2}$) sets $|Y_2\rangle = |\psi^{(k-1)}\rangle - \tfrac{\Delta\tau}{2}\hat H_s(|Y_1\rangle + |Y_2\rangle)$; and the bottom row ($b_1 = b_2 = \tfrac{1}{2}$) matches Row 2 identically, giving $|\psi^{(k)}\rangle = |\psi^{(k-1)}\rangle - \tfrac{\Delta\tau}{2}\hat H_s(|\psi^{(k-1)}\rangle + |Y_2\rangle) = |Y_2\rangle$ (the *stiffly accurate* property $a_{sj} = b_j$).
+- **Implicit Midpoint ($s = 1$):** Row 1 ($c_1 = \tfrac{1}{2}$, $a_{11} = \tfrac{1}{2}$) gives $|Y_1\rangle = |\psi^{(k-1)}\rangle - \tfrac{\Delta\tau}{2}\hat H_s|Y_1\rangle$, i.e., $(\hat I + c\hat H_s)|Y_1\rangle = |\psi^{(k-1)}\rangle$ with $c = \Delta\tau/2$; the bottom row ($b_1 = 1$) then updates $|\psi^{(k)}\rangle = |\psi^{(k-1)}\rangle - \Delta\tau\hat H_s|Y_1\rangle$.
+
+For general nonlinear non-autonomous ODEs $\dot u = f(\tau, u)$ these are distinct integrators. For our linear autonomous generator $f(u) = -\hat H_s u$, however, both tableaux collapse to the identical discrete linear system:
 
 $$
 \left(\hat I + \frac{\Delta\tau}{2}\hat H_s\right)|\psi^{(k)}\rangle
 = \left(\hat I - \frac{\Delta\tau}{2}\hat H_s\right)|\psi^{(k-1)}\rangle.
 $$
 
-Indeed, the midpoint stage satisfies $(\hat I + c\hat H_s)|k_1\rangle = |\psi^{(k-1)}\rangle$ with completion $|\psi^{(k)}\rangle = |\psi^{(k-1)}\rangle - 2c\hat H_s|k_1\rangle = 2|k_1\rangle - |\psi^{(k-1)}\rangle$; left-multiplying by $(\hat I + c\hat H_s)$ yields $(\hat I + c\hat H_s)|\psi^{(k)}\rangle = (2\hat I - (\hat I + c\hat H_s))|\psi^{(k-1)}\rangle = (\hat I - c\hat H_s)|\psi^{(k-1)}\rangle$. Its scalar amplification factor is the $(1,1)$ diagonal Padé approximant to $e^{-z}$:
+Indeed, rewriting the midpoint completion via $c\hat H_s|Y_1\rangle = |\psi^{(k-1)}\rangle - |Y_1\rangle$ gives $|\psi^{(k)}\rangle = 2|Y_1\rangle - |\psi^{(k-1)}\rangle$; left-multiplying by $(\hat I + c\hat H_s)$ yields $(\hat I + c\hat H_s)|\psi^{(k)}\rangle = (2\hat I - (\hat I + c\hat H_s))|\psi^{(k-1)}\rangle = (\hat I - c\hat H_s)|\psi^{(k-1)}\rangle$. Its scalar amplification factor is the $(1,1)$ diagonal Padé approximant to $e^{-z}$:
 
 $$
 R_{1}(z) = \frac{1 - z/2}{1 + z/2},
@@ -150,20 +225,36 @@ $$
 
 Because $|1 - z/2| \le |1 + z/2|$ throughout the entire closed right half-plane $\operatorname{Re} z \ge 0$, the method is **A-stable**: $|R_1(z)| \le 1$ for every $\Delta\tau > 0$ and every $\lambda \ge 0$, removing the step-size ceiling completely. Moreover, its linear-autonomous identity with $1$-stage Gauss–Legendre makes §2 the $p = 1$ base case of §3.
 
-### 2.3 Why the Hamiltonian Shift $\hat H_s = \hat H - E_0\hat I$ Is Non-Negotiable
+### 2.3 The Safe-Shift Window $E_0 \le s < E_0 + 2/\Delta\tau$ and Cancellation Control
 
-Although continuous evolution is invariant under energy shifts (§1.1), the rational map $R_1(\Delta\tau E)$ is **not** shift-invariant: $R_1(\Delta\tau(E - s)) \ne e^{s\Delta\tau} R_1(\Delta\tau E)$. Omitting the ground-state shift $s = E_0$ breaks implicit stepping in two ways:
+Although continuous evolution is invariant under energy shifts (§1.1), the rational map $R_1(\Delta\tau E)$ is **not** shift-invariant: $R_1(\Delta\tau(E - s)) \ne e^{s\Delta\tau} R_1(\Delta\tau E)$. For a general shift $s$, the eigenvalues of the left-hand operator $\hat I + c(\hat H - s\hat I)$ are $1 + \frac{\Delta\tau}{2}(E - s)$, confining safe implicit stepping to a strict **dominance-and-positivity window**:
 
-1. **Discrete pole crossing (mathematical instability):** On bare $\hat H$, the step factor $g(\Delta\tau E) = \frac{1 - \Delta\tau E / 2}{1 + \Delta\tau E / 2}$ has a real pole at $E = -2/\Delta\tau$ and satisfies $|g(\Delta\tau E)| > 1$ for all $E < 0$. Typical many-body lattice Hamiltonians (such as antiferromagnetic spin chains) have extensive negative ground-state energies $E_0 \propto -L < 0$. As soon as a logarithmic panel reaches $\Delta\tau \ge 2/|E_0| \propto L^{-1}$, the pole sweeps directly through the spectrum, inverting the operator sign and causing catastrophic divergence. Shifting $s = E_0$ confines $\lambda = E - E_0 \ge 0$ to the pole-free half-plane where $\hat I + c\hat H_s \succeq \hat I$ has eigenvalues bounded below by $1$.
-2. **Dynamic-range cancellation (numerical conditioning):** Even if $s = E_0$ is supplied as a scalar parameter inside $(1 - cs)\hat I + c\hat H$, forming the right-hand side $((1 + cs)\hat I - c\hat H)|\psi\rangle$ on large lattices with $c|E_0| \gg 1$ subtracts two giant vectors of norm $\mathcal{O}(c|E_0|)$ whose leading ground-state components cancel to leave an $\mathcal{O}(1)$ state. Pre-shifting the operator $\hat H_s = \hat H - E_0\hat I$ keeps every intermediate norm governed solely by active excitation energies rather than the extensive bulk offset $E_0$.
+$$
+E_0 \;\le\; s \;<\; E_0 + \frac{2}{\Delta\tau}.
+$$
+
+Leaving this window—or applying the shift naively—breaks implicit stepping in three ways:
+
+1. **Upper boundary ($s \ge E_0 + 2/\Delta\tau$, discrete pole crossing):** The step factor $g(\Delta\tau(E - s)) = \frac{1 - c(E - s)}{1 + c(E - s)}$ hits a pole at $E - s = -2/\Delta\tau$ and turns the left-hand operator singular (then indefinite) once $s \ge E_0 + 2/\Delta\tau$. For typical antiferromagnetic lattice Hamiltonians with extensive negative ground-state energy $E_0 \propto -L < 0$, an unshifted run ($s = 0$) violates this ceiling as soon as $\Delta\tau \ge 2/|E_0| \propto L^{-1}$ (and amplifies negative-energy modes at every $\Delta\tau > 0$).
+2. **Lower boundary ($s < E_0$, silent loss of ground-state dominance):** Overshifting below $E_0$ keeps $\hat I + c(\hat H - s\hat I)$ Hermitian positive definite ($z_0 = \Delta\tau(E_0 - s) > 0$), yet breaks ground-state projection on wide panels. Because $|R_1(z)|$ drops from $1$ at $z = 0$ to $0$ at $z = 2$ and then *rises back toward $1$* for $z > 2$, the ground state dominates the top of the spectrum ($|R_1(z_0)| > |R_1(z_{\max})|$ for $z_0 < 2 < z_{\max}$) if and only if
+
+$$
+\frac{1 - z_0/2}{1 + z_0/2} > \frac{z_{\max}/2 - 1}{z_{\max}/2 + 1}
+\quad \Longleftrightarrow \quad
+z_0\,z_{\max} = \Delta\tau^2(E_0 - s)(E_{\max} - s) < 4.
+$$
+
+   For any fixed $s < E_0$, wide logarithmic panels inevitably cross $z_0 z_{\max} \ge 4$, causing the stiffest excited mode to decay *slower* than $|E_0\rangle$ so the normalized trajectory silently drifts toward $|E_{\max}\rangle$. Setting $s = E_0$ ($z_0 = 0$) uniquely guarantees unconditional ground-state dominance $|R_1(0)| = 1 > |R_1(z)|$ at arbitrarily large $\Delta\tau$ (while an adaptive Rayleigh-quotient shift $s = \langle\hat H\rangle$ stays inside the window whenever $\langle\hat H\rangle - E_0 < 2/\Delta\tau$).
+3. **Dynamic-range cancellation (numerical conditioning):** Even when $s = E_0$ is supplied as a scalar parameter inside $(1 - cs)\hat I + c\hat H$, forming the right-hand side $((1 + cs)\hat I - c\hat H)|\psi\rangle$ on large lattices with $c|E_0| \gg 1$ subtracts two giant vectors of norm $\mathcal{O}(c|E_0|)$ whose leading ground-state components cancel to leave an $\mathcal{O}(1)$ state. Pre-shifting the operator $\hat H_s = \hat H - E_0\hat I$ keeps every intermediate norm governed solely by active excitation energies rather than the extensive bulk offset $E_0$.
 
 ### 2.4 Failure-Mode Summary and Why Lack of L-Stability Works in Exact Arithmetic
 
-| Regime / Scheme                                            | Amplification Factor $R(\Delta\tau\lambda)$                                    | Asymptotic Limit ($z \to +\infty$)    | Behaviour on Logarithmic Grids ($h_j \asymp \tau_j$)                                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------- | -------------------------------------------------------------------------------------- |
-| Explicit $s$-stage RK (Euler, Heun, RK4)                   | Degree-$s$ polynomial $1 - z + \dots$                                          | $\pm\infty$                           | Unconditionally unstable once $\Delta\tau > C_s / \Lambda$                             |
-| Implicit Trapezoid on unshifted $\hat H$ ($E_0 < 0$)       | $\dfrac{1 - \Delta\tau E / 2}{1 + \Delta\tau E / 2}$ ($E \in [E_0, E_{\max}]$) | $-1$, but pole at $E = -2/\Delta\tau$ | Diverges once $\Delta\tau \ge 2/E_0$, amplifying $E < 0$ modes at all $\Delta\tau > 0$ |
-| Implicit Trapezoid on shifted $\hat H_s$ ($\lambda \ge 0$) | $\dfrac{1 - z/2}{1 + z/2}$ ($z = \Delta\tau\lambda \ge 0$)                     | $-1$ (A-stable, not L-stable)         | Bounded ($R_1(z)\le 1$) across arbitrary panel widths                                  |
+| Regime / Scheme                                      | Amplification Factor $R(\Delta\tau\lambda)$                                    | Asymptotic Limit ($z \to +\infty$)    | Behaviour on Logarithmic Grids ($h_j \asymp \tau_j$)                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------- |
+| Explicit $s$-stage RK (Euler, Heun, RK4)             | Degree-$s$ polynomial $1 - z + \dots$                                          | $\pm\infty$                           | Unconditionally unstable once $\Delta\tau > C_s / \Lambda$                            |
+| Implicit Trapezoid on unshifted $\hat H$ ($E_0 < 0$) | $\dfrac{1 - \Delta\tau E / 2}{1 + \Delta\tau E / 2}$ ($E \in [E_0, E_{\max}]$) | $-1$, but pole at $E = -2/\Delta\tau$ | Diverges once $\Delta\tau \ge 2/E_0$; amplifies $E < 0$ modes at all $\Delta\tau > 0$ |
+| Implicit Trapezoid, overshifted ($s < E_0$)          | $\dfrac{1 - \Delta\tau(E-s)/2}{1 + \Delta\tau(E-s)/2}$                         | $-1$ (HPD, but $z_0 > 0$)             | Silently drifts to $E_{\max}\rangle$ once $\Delta\tau^2(E_0 - s)(E_{\max} - s) \ge 4$ |
+| Implicit Trapezoid on shifted $\hat H_s$ ($s = E_0$) | $\dfrac{1 - z/2}{1 + z/2}$ ($z = \Delta\tau\lambda \ge 0$)                     | $-1$ (A-stable, not L-stable)         | Bounded ($R_1(z)\le 1$) with unconditional ground-state dominance ($R_1(0) = 1$)      |
 
 Notice that $R_1(z) \to -1$ as $z \to +\infty$: the trapezoid rule is **A-stable**, not **L-stable** ($R(\infty) \ne 0$), so a single wide step does not damp modes with $\Delta\tau\lambda \gg 1$—it flips their sign with unit modulus. Why does this not ruin accuracy on late logarithmic panels?
 
@@ -199,13 +290,18 @@ $$
 \qquad |\psi_a\rangle \equiv |\psi(\tau_a)\rangle.
 $$
 
-Expand the unknown trajectory on $[-1, 1]$ in the first $p$ orthogonal Legendre polynomials $\{P_\mu(x)\}_{\mu=0}^{p-1}$ ($\int_{-1}^1 P_\mu(x) P_\nu(x)\,dx = \frac{2}{2\mu+1}\delta_{\mu\nu}$):%%can we relate this to the lagrange interpolation here?%%
+Approximate the trajectory on $[-1, 1]$ by a vector-valued polynomial of degree at most $p - 1$. Let $\{x_i, w_i\}_{i=1}^p$ denote the $p$-point **Gauss–Legendre quadrature** nodes and weights on $[-1, 1]$—the roots $P_p(x_i) = 0$, computed to machine precision as the eigenvalues and doubled squared first-row eigenvector components of the $p \times p$ symmetric tridiagonal Golub–Welsch Jacobi matrix ($\beta_k = k/\sqrt{4k^2 - 1}$). Because any polynomial in $\mathcal{P}_{p-1}([-1, 1])$ is uniquely determined by its values $|\psi_j\rangle \equiv |\psi(\tau(x_j))\rangle$ at the $p$ distinct Gauss nodes, the **same** degree-$(p-1)$ collocation polynomial admits two natural basis representations—the **orthogonal Legendre (modal) basis** $\{P_\mu(x)\}_{\mu=0}^{p-1}$ ($\int_{-1}^1 P_\mu(x) P_\nu(x)\,dx = \frac{2}{2\mu+1}\delta_{\mu\nu}$) and the **Lagrange (nodal) interpolation basis** $\{\ell_j(x)\}_{j=1}^p$:
 
 $$
-|\psi(\tau(x))\rangle \approx \sum_{\mu=0}^{p-1} P_\mu(x)\,|c_\mu\rangle.
+|\psi(\tau(x))\rangle
+\;\approx\; \underbrace{\sum_{\mu=0}^{p-1} P_\mu(x)\,|c_\mu\rangle}_{\text{Legendre (modal) expansion}}
+\;=\; \underbrace{\sum_{j=1}^{p} \ell_j(x)\,|\psi_j\rangle}_{\text{Lagrange (nodal) interpolation}},
+\qquad
+\ell_j(x) = \prod_{\substack{m=1 \\ m \ne j}}^{p} \frac{x - x_m}{x_j - x_m},
+\quad \ell_j(x_i) = \delta_{ij}.
 $$
 
-Let $\{x_i, w_i\}_{i=1}^p$ denote the $p$-point **Gauss–Legendre quadrature** nodes and weights on $[-1, 1]$—the roots $P_p(x_i) = 0$, computed to machine precision as the eigenvalues and doubled squared first-row eigenvector components of the $p \times p$ symmetric tridiagonal Golub–Welsch Jacobi matrix ($\beta_k = k/\sqrt{4k^2 - 1}$). Enforcing the Volterra equation at the $p$ interior collocation nodes $x_1, \dots, x_p$ yields the $p \times p$ block linear system
+Evaluating this identity at $x = x_i$ yields $|\psi_i\rangle = \sum_{\mu=0}^{p-1} P_\mu(x_i)|c_\mu\rangle = \sum_{\mu=0}^{p-1} V_{i\mu}|c_\mu\rangle$, so the Legendre Vandermonde matrix $V_{i\mu} = P_\mu(x_i)$ is precisely the **change-of-basis matrix** converting modal Legendre coefficients $\mathbf{c}$ to Lagrange nodal values $\boldsymbol{\psi}$ (and $\ell_j(x) = \sum_{\mu=0}^{p-1} P_\mu(x)(V^{-1})_{\mu j}$). Enforcing the Volterra equation at the $p$ interior collocation nodes $x_1, \dots, x_p$ yields the $p \times p$ block linear system
 
 $$
 \left(V \otimes \hat I + \frac{h}{2}\,S \otimes \hat H_s\right)\mathbf{c} = \mathbf{1}_p \otimes |\psi_a\rangle,
@@ -229,7 +325,12 @@ $$
 
 ### 3.3 Two Equivalent Formulations: Nodal IRK vs. Basis-Consistent Legendre Modal Form
 
-Because the $p$ Gauss nodes are distinct, the Legendre Vandermonde matrix $V$ is nonsingular (and remarkably well-conditioned: $\operatorname{cond}_2(V) \le 5.3$ for all $p \le 10$). Depending on whether we eliminate $V$ on the right or on the left, we obtain two mathematically equivalent views that serve complementary roles:
+Because the $p$ Gauss nodes are distinct, the Legendre Vandermonde matrix $V$ is nonsingular (and remarkably well-conditioned: $\operatorname{cond}_2(V) \le 5.3$ for all $p \le 10$). Starting from the raw mixed-basis equation $(V\otimes\hat I + \frac{h}{2}S\otimes\hat H_s)\mathbf{c} = \mathbf{1}_p\otimes|\psi_a\rangle$ (nodal rows, modal columns), we can **eliminate $V$ either on the right or on the left**:
+
+- **Right-elimination** inserts $(V^{-1}\otimes\hat I)(V\otimes\hat I)$ on the right to change unknowns to nodal states $\boldsymbol{\psi} = (V\otimes\hat I)\mathbf{c}$, putting both rows and columns at the Gauss nodes with stage matrix $Q = S V^{-1}$.
+- **Left-elimination** multiplies the equations on the left by $V^{-1}\otimes\hat I$ while keeping modal unknowns $\mathbf{c}$, transforming the rows into the Legendre basis with stage matrix $\tilde S = V^{-1}S$ and right-hand side $(V^{-1}\mathbf{1}_p)\otimes|\psi_a\rangle = \mathbf{e}_1\otimes|\psi_a\rangle$.
+
+Because $\tilde S = V^{-1} Q V$ is a similarity transform, both views share the exact same eigenvalues and Padé stability function $R_p(z)$, while differing in non-normality, conditioning, and truncated-MPS Galerkin behavior (analysed systematically in the companion NLA review, Chapter 7):
 
 #### 1. Nodal View ($p$-Stage Gauss–Legendre Implicit Runge–Kutta)
 
@@ -291,11 +392,13 @@ $$
 \end{pmatrix}_{p \times p}.
 $$
 
-Moreover, in the Legendre $L^2$-weight metric $W = \operatorname{diag}\!\big(2, \frac{2}{3}, \frac{2}{5}, \dots, \frac{2}{2p-1}\big)$, all off-diagonal entries of $W\tilde S$ become skew-symmetric, leaving $W\tilde S + (W\tilde S)^T = \operatorname{diag}(4, 0, \dots, 0) \succeq 0$. Thus $I_p + \frac{z}{2}\tilde S$ has a strictly positive-definite symmetric part in the $W$-inner product for all $z \ge 0$, guaranteeing a bounded field of values away from zero without forming dense $Q$.
+Moreover, in the Legendre $L^2$-weight metric $W = \operatorname{diag}\!\big(2, \frac{2}{3}, \frac{2}{5}, \dots, \frac{2}{2p-1}\big)$, all off-diagonal entries of $W\tilde S$ become skew-symmetric, leaving $W\tilde S + (W\tilde S)^T = \operatorname{diag}(4, 0, \dots, 0) \succeq 0$—the exact Legendre-modal image of the classical Gauss–Legendre algebraic stability identity $BA_{\mathrm{RK}} + A_{\mathrm{RK}}^T B = \mathbf{b}\mathbf{b}^T$ (with $B = \operatorname{diag}(\mathbf{b})$ and $V^T(2B)V = W$). Thus $I_p + \frac{z}{2}\tilde S$ is strictly coercive in the **$W$-weighted inner product** for all $z \ge 0$, proving all eigenvalues lie in $\operatorname{Re}\mu > 0$ (nonsingularity for every $z \ge 0$).
+
+> **Important metric distinction (weighted $W$ vs. unweighted Euclidean inner product):** Because $W \ne I_p$, $W$-metric coercivity does **not** make $\operatorname{Sym}(I_p + \frac{z}{2}\tilde S)$ positive definite in the **unweighted Euclidean inner product** used by standard MPS SVD and Krylov GMRES! Indeed, $\lambda_{\min}(\operatorname{Sym}(\tilde S)) < 0$ for every $p \ge 2$ (e.g., $-0.1009$ at $p = 2$ and $-0.1331$ at $p \ge 4$), so the unweighted symmetric part turns indefinite at large $z$. Rescaling to **orthonormal** Legendre polynomials $\hat P_\mu(x) = \sqrt{(2\mu + 1)/2}\,P_\mu(x)$ applies the diagonal similarity transform $\tilde S_{\mathrm{ortho}} = W^{1/2}\tilde S W^{-1/2}$, which satisfies $\tilde S_{\mathrm{ortho}} + \tilde S_{\mathrm{ortho}}^T = \operatorname{diag}(2, 0, \dots, 0) \succeq 0$ and therefore yields $\operatorname{Sym}(I_p + \frac{z}{2}\tilde S_{\mathrm{ortho}}) \succeq I_p$ directly in the unweighted Euclidean inner product.
 
 ### 3.4 Three Endpoint Completions and the $p = 1$ Unification Check
 
-Once $\mathbf{c}$ is solved in the Legendre basis, advancing to the right panel boundary $\tau_b = \tau(+1)$ admits three completions that cleanly separate post-solve operator amplification from asymptotic L-stability:
+Because all $p$ Gauss–Legendre roots lie strictly in the **interior** of the reference interval ($-1 < x_1 < \dots < x_p < +1$), neither panel boundary is a collocation node. Solving the $p$-stage linear system therefore produces the interior polynomial coefficients $\mathbf{c}$ (equivalently the interior nodal states $|\psi(\tau(x_i))\rangle$), **not** the right-endpoint state $|\psi_b\rangle = |\psi(\tau_b)\rangle = |\psi(\tau(+1))\rangle$ needed to initialize the next panel $[\tau_b, \tau_c]$. Reconstructing $|\psi_b\rangle$ from $\mathbf{c}$ admits three completions that cleanly separate post-solve operator amplification from asymptotic L-stability:
 
 1. **Quadrature (single-slice) completion:** Because $\int_{-1}^{1} P_\mu(x)\,dx = 2\delta_{\mu 0}$, all modes $\mu \ge 1$ integrate to zero across $[-1, 1]$, and $(V^{-1})_{0j} = w_j / 2 = b_j^{\mathrm{RK}}$ implies $|c_0\rangle = \sum_{j=1}^p b_j^{\mathrm{RK}}|\psi_j\rangle$. Evaluating the Volterra integral at $x = +1$ therefore collapses the $p$-stage RK sum into a **single mode slice** $\mu = 0$:
 
@@ -324,6 +427,8 @@ $$
    Extrapolating the interior collocation polynomial to the boundary forfeits Gauss quadrature superconvergence—reducing classical global order from $2p$ to $p - 1$ (and rendering $p = 1$ inconsistent since $R_1^{\mathrm{modal}}(z) = (1 + z/2)^{-1} = 1 - \frac{z}{2} + \mathcal{O}(z^2)$ steps only halfway, while $p = 2$ is $A_0$-stable along $z \ge 0$ rather than fully A-stable on $i\mathbb{R}$). In exchange, because $\tilde S$ is invertible, $R_p^{\mathrm{modal}}(z) = \mathcal{O}(1/z) \to 0$ as $z \to +\infty$, adding **strong asymptotic L-damping** alongside zero $\hat H_s$ multiplication (§5.4).
 
 Finally, setting $p = 1$ gives $V = [1]$, $S = [1]$, $\tilde S = [1]$, so $(\hat I + \frac{h}{2}\hat H_s)|c_0\rangle = |\psi_a\rangle$ and both $|\psi_b^{\mathrm{quad}}\rangle = |\psi_a\rangle - h\hat H_s|c_0\rangle$ and the $p=1$ Hairer–Wanner formula $|\psi_b^{\mathrm{HW}}\rangle = 2|c_0\rangle - |\psi_a\rangle$ recover the implicit trapezoid / midpoint step of §2.2 identically.
+
+*Remark (Stiffly accurate Radau IIA alternative vs. `:hw` anchoring):* If one instead pins the rightmost collocation node to $x_p = +1$ ($p$-stage **Radau IIA** collocation), the Legendre modal integration matrix changes only in its bottom-right entry, $\tilde S_{\mathrm{Radau}} = \tilde S_{\mathrm{GL}} + \frac{1}{2p-1}\mathbf e_p \mathbf e_p^T$, making the direct modal sum $|\psi_b^{\mathrm{modal}}\rangle = \sum_{\mu=0}^{p-1}|c_\mu\rangle$ algebraically identical to $|\psi_b^{\mathrm{quad}}\rangle$ at order $2p - 1$ with $(p+1)\times$ stronger L-stability ($R_p^{\mathrm{Radau}}(z) \sim (-1)^{p-1}p/z$, reducing to Backward Euler at $p = 1$). On large chains ($L=100$), however, subtracting the two completions exposes an important MPS truncation asymmetry: $|\psi_b^{\mathrm{modal}}\rangle - |\psi_b^{\mathrm{HW}}\rangle = \pm(\sum_{\mu=0}^{p-1}(-1)^\mu|c_\mu\rangle - |\psi_a\rangle)$. On early high-decay panels ($\|\psi_b\|/\|\psi_a\| \ll 1$), `:modal` directly inherits the $\mathcal{O}(\sqrt{L\epsilon_{\mathrm{disc}}})$ coupled-MPS truncation defect in the dominant $|c_0\rangle$ mode, whereas even-$p$ `:hw` anchors directly to the uncorrupted $|\psi_a\rangle$ and skips $|c_0\rangle$. Consequently, Radau IIA cuts pure-`:modal` peak error $3.7\times$ and outperforms Gauss–Legendre at $p=4$, while adaptive Gauss–Legendre (`p = 6`, `:hw_auto`) remains the $L=100$ default by pairing `:hw` on early panels with `:modal` once $h\Lambda$ enters the stiff regime (`docs/benchmarks_paper_L100.md` §2.4).
 
 ---
 
@@ -486,9 +591,9 @@ Once $\Theta$ is solved inside $\mathcal{V}_{j,j+1}$ by an exact matrix-free loc
 Although both integrators use the same two-site sweep skeleton, their local effective operators $\mathcal{A}_{\mathrm{eff}}^{[j,j+1]}$ belong to different numerical linear algebra classes:
 
 - **Single-stage Trapezoid (Hermitian Positive Definite):** Because $\hat H_s \succeq 0$ is Hermitian and $\hat P_{j,j+1}$ is an orthogonal projector, $\mathcal{A}_{\mathrm{eff}} = I_{\mathrm{loc}} + c\,\mathcal{H}_{s,\mathrm{eff}} \succeq I_{\mathrm{loc}}$ is **Hermitian Positive Definite (HPD)** (real symmetric positive definite for real Hamiltonians) with spectral condition number bounded by $\kappa(\mathcal{A}_{\mathrm{eff}}) \le 1 + c\Lambda_{\mathrm{loc}} \le 1 + c\Lambda$. While general-purpose MPS libraries often run local GMRES by default, an HPD local solve is variationally equivalent to minimizing the quadratic functional $F(\Theta) = \frac{1}{2}\langle\Theta, \mathcal{A}_{\mathrm{eff}}\Theta\rangle - \operatorname{Re}\langle b_{\mathrm{eff}}, \Theta\rangle$ and can equally dispatch three-term-recurrence Conjugate Gradients (CG) with guaranteed $\big(\frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1}\big)^m$ convergence and zero Arnoldi storage growth.
-- **Coupled $p$-stage Gauss–Legendre (Real Non-Hermitian):** Because $\tilde S = V^{-1}S$ is non-symmetric for all $p \ge 2$, $\hat{\mathcal{M}} = I_p \otimes \hat I + \frac{h}{2}\tilde S \otimes \hat H_s$ is **non-Hermitian**, making restarted **GMRES** mandatory (CG is mathematically invalid). Nevertheless, because $W\tilde S + (W\tilde S)^T \succeq 0$ in the Legendre $L^2$-metric (§3.3) and $\hat H_s \succeq 0$, the field of values of $\mathcal{M}_{\mathrm{eff}}$ remains strictly separated from the origin in the right half-plane, preventing GMRES stagnation inside small Krylov subspaces ($m_K \sim 15\text{–}25$).
+- **Coupled $p$-stage Gauss–Legendre (Real Non-Hermitian):** Because $\tilde S = V^{-1}S$ is non-symmetric for all $p \ge 2$, $\hat{\mathcal{M}} = I_p \otimes \hat I + \frac{h}{2}\tilde S \otimes \hat H_s$ is **non-Hermitian**, making restarted **GMRES** mandatory (CG is mathematically invalid). As noted in §3.3, $W$-metric coercivity proves that all eigenvalues of $I_p \otimes \hat I + \frac{h}{2}\tilde S \otimes \hat H_s$ stay strictly in the open right half-plane, **but** in the unweighted Euclidean inner product used by `KrylovKit` GMRES the symmetric part $\operatorname{Sym}(\mathcal{M}_{\mathrm{eff}})$ becomes indefinite at large $h\Lambda$ (its Euclidean field of values contains the origin). Strictly separating the unweighted Euclidean field of values from zero requires switching from unnormalized $P_\mu$ to the orthonormal Legendre basis $\tilde S_{\mathrm{ortho}} = W^{1/2}\tilde S W^{-1/2}$ ($\operatorname{Sym}(I_p + \frac{h}{2}\tilde S_{\mathrm{ortho}} \otimes \hat H_s) \succeq I$); empirically, however, rescaling higher modes by $1/\sqrt{2\mu+1}$ causes earlier unweighted MPS SVD truncation of those modes and degrades trajectory peak error by $2.6\text{–}3.5\times$ (`ref/radau_iia_bench.jl`), whereas unnormalized $\tilde S$ already exhibits modest $\kappa_2$ and converges reliably within $m_K \sim 15\text{–}25$ Krylov vectors on well-conditioned panels.
 
-This Galerkin projection geometry also reveals **why the left-$V^{-1}$ modal basis transformation of §3.3 is essential** rather than cosmetic. Suppose one passed the raw mixed-basis operator $V \otimes \hat I + \frac{h}{2}S \otimes \hat H_s$ to the alternating sweep. On moderate or late panels, higher Legendre modes $|c_{\mu \ge 4}\rangle$ have squared norms below $\epsilon_{\mathrm{disc}}$, so the SVD at bond `(Stage, Site 1)` truncates the stage bond to rank $r < p$ with left singular vectors $U^{[0]} \in \mathbb{R}^{p \times r}$ spanning only low-degree Legendre modes. Because the standard sweep forms $L^{[1]}$ using $(U^{[0]})^\dagger$ on *both* the bra and ket legs, it computes $(U^{[0]})^\dagger V U^{[0]}$—applying a modal basis projector onto nodal Gauss rows! That inconsistent **Petrov–Galerkin basis mismatch** corrupts the reduced stage matrix and locks high-order panels ($p \ge 6$) at a spurious rank-$1$ fixed point. Pre-transforming into $\tilde S = V^{-1}S$ places both rows and columns in the orthogonal Legendre modal basis, so $(U^{[0]})^\dagger \tilde S U^{[0]}$ is simply the principal $r \times r$ leading submatrix of $\tilde S$—which is exact for degree-$(r-1)$ polynomials and preserves positive definiteness for every truncated rank $r \in \{1, \dots, p\}$.
+This Galerkin projection geometry also reveals **why the left-$V^{-1}$ modal basis transformation of §3.3 is essential** rather than cosmetic. Suppose one passed the raw mixed-basis operator $V \otimes \hat I + \frac{h}{2}S \otimes \hat H_s$ to the alternating sweep. On moderate or late panels, higher Legendre modes $|c_{\mu \ge 4}\rangle$ have squared norms below $\epsilon_{\mathrm{disc}}$, so the SVD at bond `(Stage, Site 1)` truncates the stage bond to rank $r < p$ with left singular vectors $U^{[0]} \in \mathbb{R}^{p \times r}$ spanning only low-degree Legendre modes. Because the standard sweep forms $L^{[1]}$ using $(U^{[0]})^\dagger$ on *both* the bra and ket legs, it computes $(U^{[0]})^\dagger V U^{[0]}$—applying a modal basis projector onto nodal Gauss rows! That inconsistent **Petrov–Galerkin basis mismatch** corrupts the reduced stage matrix and locks high-order panels ($p \ge 6$) at a spurious rank-$1$ fixed point. Pre-transforming into $\tilde S = V^{-1}S$ places both rows and columns in the orthogonal Legendre modal basis, so $(U^{[0]})^\dagger \tilde S U^{[0]}$ is simply the principal $r \times r$ leading submatrix of $\tilde S$—which is exact for degree-$(r-1)$ polynomials and preserves $W$-metric coercivity and right-half-plane nonsingularity for every truncated rank $r \in \{1, \dots, p\}$ (and strict Euclidean positive definiteness if rescaled to $\tilde S_{\mathrm{ortho}}$).
 
 ### 5.4 Controlling Step–Truncation Stiffness Coupling and Sweep Cost
 
@@ -511,7 +616,7 @@ $$
 \mathcal{C}_{\mathrm{panel}} = \mathcal{O}\!\Big(N_{\mathrm{sweep}}\,m_K\,\big(D_{\mathcal{M}}\,L\,\chi^3 d^2 + D_{\mathcal{M}}^2\,L\,\chi^2 d^3\big) + N_{\mathrm{sweep}}\,L\,\chi^3 d^3\Big),
 $$
 
-plus a subleading $\mathcal{O}\!\big(N_{\mathrm{sweep}}\,m_K\,(p d \chi^2 + p^2 d^2 \chi)\big)$ boundary cost on the left `(Stage, Site 1)` bond (where the left virtual dimension is $\chi_{-1} = 1$, avoiding any $\chi^3 p^2$ bulk scaling), with $D_{\mathcal{M}} = D_H$ for single-stage trapezoid and $D_H + 1$ for coupled spectral panels. Across large chains, intermediate-$\tau$ entanglement peaks—and any future extension that enlarges the local Hilbert space (such as $d \mapsto d^2$ for vectorized operators)—push runtime squarely against the **cubic bond-dimension wall $\chi^3$**.
+plus a subleading $\mathcal{O}\!\big(N_{\mathrm{sweep}}\,m_K\,(D_{\mathcal{M}}\,p d \chi^2 + D_{\mathcal{M}}\,p d^2 \chi + p^2 d \chi)\big)$ boundary cost on the left `(Stage, Site 1)` bond (where the left virtual dimension is $\chi_{-1} = 1$ and the stage-to-site-1 MPO link has dimension $2$, avoiding any $\chi^3 p^2$ bulk scaling), with $D_{\mathcal{M}} = D_H$ for single-stage trapezoid and $D_H + 1$ for coupled spectral panels. Across large chains, intermediate-$\tau$ entanglement peaks—and any future extension that enlarges the local Hilbert space (such as $d \mapsto d^2$ for vectorized operators)—push runtime squarely against the **cubic bond-dimension wall $\chi^3$**.
 
 ### 6.2 From Abelian $U(1)$ to Non-Abelian $SU(2)$: Wigner–Eckart Compression and Sector Selection Rules
 
@@ -537,7 +642,9 @@ Adopting exact $SU(2)$ symmetry, however, imposes stricter physical selection ru
 2. **Singlet boundary conditions and initial-state admissibility:** An $SU(2)$-symmetric MPS with trivial ($j = 0$) vacuum boundary legs represents an exact eigenstate of total spin $S_{\mathrm{tot}} = 0$. Product states defined in the $S^z$ basis—most notably the antiferromagnetic Néel state $|\uparrow\downarrow\uparrow\downarrow\dots\rangle$—conserve $S^z_{\mathrm{tot}} = 0$ under $U(1)$ **but break $SU(2)$**, spanning multiplets $S_{\mathrm{tot}} = 0, 1, \dots, L/2$, and therefore *cannot* be represented as a single $S_{\mathrm{tot}} = 0$ `Telum.jl` MPS. Valid $SU(2)$ imaginary-time runs must start from genuine singlet states (such as a product of nearest-neighbor singlet dimers $\bigotimes_{k=1}^{L/2}\frac{|\uparrow\downarrow\rangle - |\downarrow\uparrow\rangle}{\sqrt{2}}$, which has $\chi_{SU(2)} = 1$ on inter-dimer bonds and $\chi_{SU(2)} = 1$ of spin $j = 1/2$, i.e. $\chi_{U(1)} = 2$, on intra-dimer bonds).
 3. **Sector-restricted spectral bounds and oracle parity:** Restricting evolution to $S_{\mathrm{tot}} = 0$ leaves the singlet ground state $|E_0\rangle$ exact (for even-length antiferromagnets) while excluding higher-spin extrema (such as the $S_{\mathrm{tot}} = L/2$ ferromagnetic state), narrowing the active spectral width to $\Lambda_{S=0} < \Lambda_{\mathrm{full}}$. Consequently, step-by-step numerical verification against an Abelian reference implementation requires initializing the Abelian oracle in the **exact same singlet initial state**.
 
-### 6.3 How §§2–5 Directly Specify the `Telum.jl` Solver Architecture
+### 6.3 Target Architecture Specification on `Telum.jl` Primitives
+
+> **Scope note:** Unlike the empirically validated Abelian `ITensorMPS.jl` workflow in §§1–5, this section documents the **target design specification** for the planned non-Abelian `Telum.jl` port rather than an already-benchmarked production backend.
 
 Unlike `ITensorMPS.jl`, `Telum.jl` is a low-level symmetric tensor engine: it provides Clebsch–Gordan-protected contractions, `oplus` direct sums, and multiplet SVDs, **without** high-level `OpSum` MPO builders, element-wise `setindex!` mutation (which would violate Wigner–Eckart block closure), or a built-in `linsolve`. Far from being throwaway scaffolding, every structural formulation derived in §§2–5 maps one-to-one onto the `Telum.jl` solver design:
 
