@@ -62,9 +62,10 @@ One canonical document per topic; any other place links instead of restating.
 | setup, build, verify commands | [`README.md`](README.md) |
 | rules for agents | [`AGENTS.md`](AGENTS.md) |
 | plan, state, decisions, collaboration | this file |
+| Claude ↔ Antigravity exchange & review notes | [`COLLAB.md`](COLLAB.md) |
 | method overview / tutorial | [`docs/algorithm_overview.md`](docs/algorithm_overview.md), [`ref/algorithm_tutorial.md`](ref/algorithm_tutorial.md) |
 | trapezoid / spectral / Heun (formula level) | [`docs/trapezoid.md`](docs/trapezoid.md), [`docs/spectral.md`](docs/spectral.md), [`docs/heun.md`](docs/heun.md) |
-| METTS / Anderson | missing (R-2); interim: `src/metts.jl` header, [`test/mps_bench/README.md`](test/mps_bench/README.md) |
+| METTS / Anderson | [`docs/metts.md`](docs/metts.md), [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | $L = 100$ results (only place for these numbers) | [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) |
 | small-system ED checks (only place for these numbers) | [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | Telum port | [`docs/telum_migration.md`](docs/telum_migration.md), [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md), [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md) |
@@ -104,14 +105,14 @@ shared memory; neither agent keeps state elsewhere.
 
 | Agent | Scope | Files | State |
 |---|---|---|---|
-| claude | review + governance cleanup | `STATUS.md`, `AGENTS.md`, `reports/{README,review-2026-12-12}.md`, `reports/canonical-map.md` (deleted), `reports/paper-L100-ablations-2026-12-04.md` (renamed from `…-phase1-…`), `docs/{spectral,trapezoid,benchmarks_paper_L100,telum_migration}.md`, `ref/{opsum_mpo_design,mps_solvers_and_stiffness}.md`, `ref/custom_linsolver.jl`, `hpc/pilot.sbatch`, `test/check_repo_hygiene.py` | committed 2026-12-12 (`Add STATUS.md, retire canonical map…`); awaiting antigravity review |
+| — | — | — | — |
 
 Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
-[`reports/review-m3b-2026-12-12.md`](reports/review-m3b-2026-12-12.md)); by antigravity: —.
+[`reports/review-m3b-2026-12-12.md`](reports/review-m3b-2026-12-12.md)); by antigravity: `a31cc2e`
+(2026-12-12; `check_repo_hygiene.py` 0 issues, `pytest` 11/11, `julia --project=. test/runtests.jl` 178/178 pass).
 
 ## 7. Open review items and follow-ups
 
-- **R-2** Write `docs/metts.md` (formula level, like `docs/trapezoid.md`).
 - **R-3** `docs/spectral.md` §7 holds run logs, job ids and verdicts; move
   them to `docs/benchmarks_paper_L100.md` / `reports/` and link.
 - **R-4** `test/check_repo_hygiene.py` still carries optional
@@ -123,6 +124,8 @@ Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
 - **R-8** Mark each `cluster_results/` campaign `canonical` or `superseded`
   in its manifest; unify the `paper-L100-` / `paper-itensor-L100-` prefixes
   for new campaigns.
+- **R-9** Index `ref/radau_iia_bench.jl` in `ref/README.md` (minor,
+  pre-existing).
 - **R-10** Run provenance: archived campaign `18623170` (Radau) ran with
   `commit=dd0e376 dirty=13`, so it cannot be reproduced from the commit alone.
   Proposal: commit before every submission, update the cluster checkout only

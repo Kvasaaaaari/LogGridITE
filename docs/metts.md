@@ -1,0 +1,353 @@
+# Minimally Entangled Typical Thermal States (METTS)
+
+`src/metts.jl`, `src/grids.jl`, and `src/mcmc_stats.jl` implement a
+solver-agnostic METTS engine on logarithmic imaginary-time grids, together with
+the single-impurity Anderson model setup used for Fig. 3 and Appendix D of
+
+> J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, J. Kaye,
+> *Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on
+> Logarithmic Grids*, arXiv:2606.02930.
+
+This note is the formula-level reference for [`src/metts.jl`](../src/metts.jl),
+[`src/grids.jl`](../src/grids.jl), and [`src/mcmc_stats.jl`](../src/mcmc_stats.jl).
+It is organised as: thermal expectations and detailed balance (§1), collapse
+bases and real-orthogonal rotations (§2), hybrid QN-Z / dense-X propagation and
+dynamic spectral shifts (§3), the single-impurity Anderson model and dual star
+geometries (§4), MCMC diagnostics and checkpointing (§5), implementation map
+(§6), and verification status (§7).
+
+**Source tags.**  Every formula and claim is tagged by provenance:
+
+| tag | meaning |
+|---|---|
+| `[PAPER]` | stated in Zima et al. (arXiv:2606.02930), or White (2009) / Stoudenmire & White (2010) |
+| `[RECON]` | our derivation, numerical guard, or architectural choice not stated in the paper |
+| `[IMPL]` | current behaviour of this repository, anchored to `file:line` |
+| `[UNVERIFIED]` | implemented and locally tested at small $N_B$, but full paper-scale run not yet archived |
+
+---
+
+## 1. Thermal expectations via METTS
+
+For a Hamiltonian $\hat H$ and inverse temperature $\beta = 1/T$, insert an
+orthonormal product-state basis $\{|i\rangle\}$ into the canonical or
+grand-canonical thermal trace `[PAPER]`:
+
+$$
+Z = \operatorname{Tr}\!\left(e^{-\beta\hat H}\right)
+  = \sum_i \langle i|e^{-\beta\hat H}|i\rangle
+  = \sum_i P(i),
+\qquad
+P(i) = \bigl\|e^{-\beta\hat H/2}|i\rangle\bigr\|^2 .
+\tag{1}
+$$
+
+Define the normalised METTS state associated with classical product state
+$|i\rangle$:
+
+$$
+|\psi(i)\rangle = P(i)^{-1/2}\,e^{-\beta\hat H/2}|i\rangle .
+\tag{2}
+$$
+
+Any observable $\hat O$ has thermal expectation value
+
+$$
+\langle \hat O\rangle_\beta
+  = \frac{1}{Z}\operatorname{Tr}\!\left(e^{-\beta\hat H}\hat O\right)
+  = \sum_i \frac{P(i)}{Z}\,\langle\psi(i)|\hat O|\psi(i)\rangle .
+\tag{3}
+$$
+
+Generating a Markov chain of product states $i_0 \to i_1 \to \dots$ with
+transition probability given by Born projective collapse of $|\psi(i)\rangle$
+onto an orthonormal product basis $\{|j\rangle\}$,
+
+$$
+T(i \to j) = \bigl|\langle j|\psi(i)\rangle\bigr|^2
+           = \frac{\bigl|\langle j|e^{-\beta\hat H/2}|i\rangle\bigr|^2}{P(i)},
+\tag{4}
+$$
+
+satisfies detailed balance with respect to the stationary distribution
+$\pi(i) = P(i)/Z$ because $\hat H$ is Hermitian:
+
+$$
+P(i)\,T(i \to j)
+  = \bigl|\langle j|e^{-\beta\hat H/2}|i\rangle\bigr|^2
+  = \bigl|\langle i|e^{-\beta\hat H/2}|j\rangle\bigr|^2
+  = P(j)\,T(j \to i)
+\qquad\text{[PAPER, White 2009]}.
+\tag{5}
+$$
+
+Each METTS step therefore requires imaginary-time evolution only to
+$\tau_{\max} = \beta / 2$ (rather than $\beta$), followed by observable
+evaluation $\langle\psi(i)|\hat O|\psi(i)\rangle$ and one Born collapse.
+
+---
+
+## 2. Collapse bases and real-orthogonal rotations
+
+### 2.1 Breaking Z-basis trapping
+
+Collapsing exclusively in the computational ($Z$) basis leaves any operator
+that commutes with $\hat H$ conserved along the chain: if $\hat H$ conserves
+particle number or $S^z$, $Z$-only collapse traps the Markov chain inside a
+single symmetry sector and fails to sample the grand-canonical ensemble.
+Alternating or mixing rotated local product bases restores ergodicity across
+symmetry sectors `[PAPER, Stoudenmire & White 2010]`.
+
+### 2.2 Real-orthogonal local rotations
+
+When $\hat H$ is real symmetric, complex local collapse rotations (such as
+$Y$-basis or Haar $U(d)$ gates) promote the MPS to `ComplexF64`, roughly
+quadrupling BLAS contraction cost.  To stay in real `Float64` arithmetic,
+`src/metts.jl` restricts local rotations to real orthogonal matrices
+$U_j \in O(d_j)$ `[RECON]`, `[IMPL]`:
+
+- **Real Hadamard** (`real_hadamard_matrix(d)`, `src/metts.jl`): for $d=2$,
+  $H_2 = \tfrac{1}{\sqrt{2}}\begin{pmatrix}1 & 1\\ 1 & -1\end{pmatrix}$; for
+  $d=4$ (`Electron` sites), $H_4 = H_2 \otimes H_2$, satisfying $H_d^T H_d = I_d$
+  and mapping computational basis states into equal-weight real superpositions
+  across all local occupations (even and odd local fermion parity).
+- **Random real orthogonal** (`real_random_orthogonal_matrix(rng, d)`,
+  `src/metts.jl`): Mezzadri sign-corrected QR factorisation of an i.i.d.
+  Gaussian matrix $G \in \mathbb{R}^{d\times d}$, drawing uniformly from the
+  Haar measure on $O(d)$.
+
+Three collapse schedules are implemented (`src/metts.jl`):
+
+| Basis type | Behaviour |
+|---|---|
+| `AlternatingXZBasis(; z_first = true)` | Alternates pure $Z$-basis steps (odd or even) with full-chain real Hadamard $X$-basis steps `[PAPER, Stoudenmire & White 2010]`, `[IMPL]` |
+| `WindowedXZBasis(core_sites; outer_rot_prob = 0.0, z_first = true)` | Alternates pure $Z$-basis steps with partial rotations that always rotate `core_sites` (near the Fermi level) and independently rotate outer bath sites with probability `outer_rot_prob`, reducing bond-dimension spikes from high-$|\varepsilon_j|$ bath modes while keeping grand-canonical ergodicity `[RECON]`, `[IMPL]` |
+| `RandomOrthogonalBasis()` | Draws independent Haar $O(d_j)$ rotations per site on every step `[RECON]`, `[IMPL]` |
+
+### 2.3 Conditional Born sampling
+
+Given a normalised state $|\psi\rangle$ and forward local gates
+$U = \bigotimes_{j=1}^L U_j$, collapse computes
+$|\psi_{\mathrm{rot}}\rangle = U|\psi\rangle$, orthogonalises to site 1, and
+draws a classical configuration $s = (s_1,\dots,s_L)$ sequentially from the
+exact conditional distribution
+
+$$
+p(s_1,\dots,s_L) = \prod_{j=1}^L p(s_j \mid s_1,\dots,s_{j-1})
+$$
+
+in $\mathcal{O}(L\chi^2 d)$ time via `ITensorMPS.sample!(rng, ψ_rot)`
+(`collapse_metts!`, `src/metts.jl`), then maps the collapsed product state back
+to the original basis via $|\phi\rangle = U^T|s\rangle$ `[IMPL]`.
+
+---
+
+## 3. Hybrid QN-Z / dense-X propagation and dynamic spectral shifts
+
+### 3.1 Hybrid symmetry dispatch
+
+Because `AlternatingXZBasis` and `WindowedXZBasis` alternate pure $Z$-basis
+product states with rotated product states, `evolve_metts` dispatches each step
+according to `hasqns(ϕ)` (`src/metts.jl`) `[RECON]`, `[IMPL]`:
+
+- **Pure $Z$-basis steps:** `collapse_metts!` constructs $|\phi\rangle$ on
+  `prob.sites_qn` (when `prob.H_qn !== nothing`) and evolves with the
+  block-sparse QN-conserving shifted MPO `prob.H_qn`.  Abelian quantum numbers
+  are conserved exactly within the sector of $|\phi\rangle$ while exploiting
+  block-sparse tensor contractions.
+- **Rotated ($X$ / partial / $O(d)$) steps:** `collapse_metts!` strips QNs to
+  `prob.sites_dense`, applies real orthogonal rotations, samples, and evolves
+  with the real `Float64` dense MPO `prob.H_dense`, allowing the chain to cross
+  all grand-canonical particle-number and total-fermion-parity sectors.
+
+### 3.2 Fixed-$\tau_1$ logarithmic panel grid
+
+Unlike the Heisenberg Figs. 1–2 grid (`panel_edges(τmax, P)` with fixed panel
+count $P$), Appendix D of Zima et al. fixes the ultraviolet first panel
+$[0, \tau_1]$ (default $\tau_1 = 0.01$) and doubles panel widths until
+$\tau_{\max} = \beta / 2$ (`panel_edges_by_tau1`, `src/grids.jl`) `[PAPER, App. D]`, `[IMPL]`:
+
+$$
+\tau_0 = 0,\quad \tau_1,\quad 2\tau_1,\quad 4\tau_1,\quad \dots,\quad
+\tau_{P-1} < \frac{\beta}{2},\quad \tau_P = \frac{\beta}{2} .
+\tag{6}
+$$
+
+Optional sliver merging (`min_last_ratio > 0`) folds an unusually narrow final
+panel into the preceding panel.  For `TrapezoidPropagator`, each panel is
+subdivided into $n$ uniform substeps (`panel_grid_by_tau1`); for
+`SpectralPropagator`, each panel of width $h_j = \tau_j - \tau_{j-1}$ is solved
+as a single $p$-stage collocation step (`panel_widths_by_tau1`, with optional
+`qn_substeps` subdivision on QN steps) `[IMPL]`.
+
+### 3.3 Dynamic spectral shift and pole-crossing guards
+
+Both `prob.H_qn` and `prob.H_dense` are pre-shifted by the global ground-state
+energy $E_0$ so that $\hat H_s = \hat H - E_0\hat I \succeq 0$.  An individual
+METTS trajectory starting from an excited product state $|\phi\rangle$ in a
+conserved sector with sector minimum $E_{\min}(\mathrm{sector}) > E_0$ still
+satisfies $\langle\psi|\hat H_s|\psi\rangle > 0$ at large $\tau$.  Without an
+additional dynamic shift $\delta s$, large panels suffer either:
+
+- slow convergence / $\mathcal{O}(1/z)$ algebraic stalling of Radau IIA
+  collocation on excited QN sectors when $h(E_{\min}(\mathrm{sector}) - E_0) \gg 1$, or
+- poor scaling of the implicit linear system rhs when $\delta s$ is left fixed
+  at $E_0$.
+
+Let $E_{\mathrm{before}} = \langle\psi|\hat H_s|\psi\rangle$ before a substep
+of width $\Delta\tau$ (Trapezoid, $c = \Delta\tau/2$) or $h$ (Spectral,
+$c = h/2$).  The linear operator $(\hat I + c(\hat H_s - \delta s\,\hat I))$
+(Trapezoid) or $(I_p \otimes \hat I + c\,\tilde S \otimes (\hat H_s - \delta s\,\hat I))$
+(Spectral, with eigenvalues $\mu_k$ of $\tilde S$) develops a pole whenever
+$\lambda - \delta s \le -1/c$ (Trapezoid) or
+$\operatorname{Re}(1 + c\mu_k(\lambda - \delta s)) \le 0$ (Spectral).  The
+engine handles the two regimes separately (`_trapezoid_substep`,
+`_spectral_substep`, `src/metts.jl`) `[RECON]`, `[IMPL]`:
+
+1. **Dense trajectories ($E_0 = 0$ is live in the Hilbert space):** cap the
+   dynamic shift so the worst-case $\lambda = 0$ mode remains strictly positive
+   definite with margin $1 - \eta_{\mathrm{safe}}$ (`safe_shift_eta = 0.6`):
+   $$
+   \delta s_{\mathrm{trap}} = \operatorname{clamp}\!\left(E_{\mathrm{before}},\,0,\,\frac{\eta_{\mathrm{safe}}}{c}\right),
+   \qquad
+   \delta s_{\mathrm{spec}} = \operatorname{clamp}\!\left(E_{\mathrm{before}},\,0,\,\frac{\eta_{\mathrm{safe}}}{c\max_k\operatorname{Re}\mu_k}\right),
+   \tag{7}
+   $$
+   and enforce `check_hpd_shift = true` inside `trapezoid_step` /
+   `spectral_step`.
+2. **QN-protected $Z$-basis trajectories:** because all eigenstates below
+   $E_{\min}(\mathrm{sector})$ are absent from the block, set
+   $\delta s = \max(0, E_{\mathrm{before}})$ and apply an energy-monotonicity
+   bisection guard: exact imaginary-time evolution cannot raise energy, so if
+   $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$ (signalling a pole
+   overshoot when $E_{\mathrm{before}} - E_{\min}(\mathrm{sector}) > 1/c$), the
+   substep is bisected recursively up to depth 2 (`dt / 2` or `h / 2`).
+
+---
+
+## 4. Single-impurity Anderson model and dual star geometries
+
+### 4.1 Hamiltonian and bath discretisation
+
+The particle-hole symmetric single-impurity Anderson model at half-filling
+($\varepsilon_d = -U/2$) is `[PAPER, Sec. III & App. D]`
+
+$$
+\hat H = \varepsilon_d\,(n_{d\uparrow} + n_{d\downarrow})
+       + U\,n_{d\uparrow}n_{d\downarrow}
+       + \sum_{j=1}^{N_B}\sum_{\sigma\in\{\uparrow,\downarrow\}}
+         \varepsilon_j\,c_{j\sigma}^\dagger c_{j\sigma}
+       + \sum_{j=1}^{N_B}\sum_{\sigma\in\{\uparrow,\downarrow\}}
+         V_j\,\bigl(d_\sigma^\dagger c_{j\sigma} + c_{j\sigma}^\dagger d_\sigma\bigr) .
+\tag{8}
+$$
+
+The semi-circular bath spectral density is discretised offline via `adapol`
+([`test/mps_bench/generate_adapol_bath.py`](../test/mps_bench/generate_adapol_bath.py))
+at $\beta = 1024$ and tolerance $10^{-6}$ into $N_B = 29$ poles frozen in
+[`test/mps_bench/bath_semicircular_b1024_tol1e-6.csv`](../test/mps_bench/bath_semicircular_b1024_tol1e-6.csv)
+($\sum_{j=1}^{29} V_j^2 = 1$, central zero-energy pole $\varepsilon_{15} = 0$)
+`[PAPER, App. D]`, `[IMPL]`.
+
+An exact upper bound on the full many-body spectral width $\Lambda = E_{\max} - E_0$
+is computed in $\mathcal{O}(N_B^3)$ time from the $(N_B+1)\times(N_B+1)$
+single-particle hopping matrix $h^{(1)}$ (`anderson_spectral_width_bound`,
+`test/mps_bench/anderson_common.jl`) `[RECON]`, `[IMPL]`:
+
+$$
+E_{\max} \le 2\sum_{\omega_\alpha > 0} \omega_\alpha
+           + \max\bigl(0,\;\varepsilon_d,\;2\varepsilon_d + U\bigr),
+\qquad
+\Lambda \le E_{\max} - E_0 .
+\tag{9}
+$$
+
+### 4.2 Dual star-geometry representations
+
+[`test/mps_bench/anderson_common.jl`](../test/mps_bench/anderson_common.jl)
+implements two exact star-geometry MPS mappings of Eq. (8) `[RECON]`, `[IMPL]`:
+
+| Property | `:two_branch_fermion` (default) | `:electron` (`[PAPER, App. D]` oracle) |
+|---|---|---|
+| Site ordering | $\text{bath}_\uparrow\,(|\varepsilon|\downarrow) \mid d_\uparrow \mid d_\downarrow \mid \text{bath}_\downarrow\,(|\varepsilon|\uparrow)$ | $\varepsilon < 0\,(\uparrow) \mid d \mid \varepsilon = 0 \mid \varepsilon > 0\,(\uparrow)$ |
+| Site type & count | `Fermion`, $L = 2(N_B + 1)$ ($60$ for $N_B = 29$), $d = 2$ | `Electron`, $L = N_B + 1$ ($30$ for $N_B = 29$), $d = 4$ |
+| MPO bond dimension $D_H$ | $D_H = 4$ (center $d_\uparrow\text{–}d_\downarrow$ bond $D_H = 3$) | $D_H = 6$ |
+| QNs on $Z$-steps | Separate $U(1)_{N_\uparrow} \times U(1)_{N_\downarrow}$ (`NfUp`, `NfDn`) | $U(1)_N \times U(1)_{S^z}$ (`Nf`, `Sz`) |
+
+### 4.3 Double occupancy and Pomeranchuk diagnostic
+
+The primary thermal observable in Zima et al. Fig. 3 is the impurity double
+occupancy
+
+$$
+D(T) = \langle n_{d\uparrow}\,n_{d\downarrow} \rangle_\beta
+\tag{10}
+$$
+
+and its relative suppression $1 - D(T)/D(0)$ (where $D(0) = \langle\psi_0|n_{d\uparrow}n_{d\downarrow}|\psi_0\rangle$
+is obtained from the DMRG ground state) `[PAPER, Fig. 3]`, `[IMPL]`.
+
+---
+
+## 5. MCMC statistical diagnostics and checkpointing
+
+[`src/mcmc_stats.jl`](../src/mcmc_stats.jl) provides standard Markov-chain error
+estimation without external statistics packages `[IMPL]`:
+
+- **Madras–Sokal integrated autocorrelation time** (`autocorrelation_time`):
+  uses the convention
+  $$
+  \tau_{\mathrm{int}} = \frac{1}{2} + \sum_{t=1}^{W} \rho(t),
+  \qquad
+  N_{\mathrm{eff}} = \frac{N}{2\tau_{\mathrm{int}}},
+  \qquad
+  \mathrm{SE} = \frac{\hat\sigma}{\sqrt{N_{\mathrm{eff}}}},
+  \tag{11}
+  $$
+  stopping at the smallest lag $W \ge c_{\mathrm{window}}\tau_{\mathrm{int}}(W)$
+  ($c_{\mathrm{window}} = 5.0$), so i.i.d. white noise satisfies
+  $\tau_{\mathrm{int}} = 0.5$ and $N_{\mathrm{eff}} = N$.
+- **Power-of-2 blocking** (`binning_analysis`): computes block-mean standard
+  errors for block sizes $b = 1, 2, 4, \dots$ down to `min_bins`.
+- **Gelman–Rubin split-$\hat R$** (`split_rhat`): splits each post-burn-in chain
+  in half and computes $\hat R = \sqrt{\widehat{\mathrm{var}}^+ / W}$ across all
+  $2C$ half-chains to detect metastability or sector trapping.
+- **Multi-chain aggregation** (`aggregate_chains`): computes inter-chain
+  standard error across $C$ independent chains and 95% confidence intervals with
+  exact Student-$t$ quantiles (`student_t_975`, tabulated for $\mathrm{df}\le 30$,
+  4-term Cornish–Fisher expansion for $\mathrm{df} > 30$).
+- **Resumable checkpointing** (`run_metts_chain`, `src/metts.jl`): writes
+  append-only per-chain CSV rows and atomic `.jls` checkpoints (state + RNG +
+  step counter); on resume after a premature kill, trailing CSV rows beyond the
+  last committed checkpoint step (including partial/corrupt lines) are scrubbed
+  via atomic rewrite before continuing.
+
+---
+
+## 6. Implementation map
+
+| Component | File | Key symbols |
+|---|---|---|
+| Logarithmic panel grids | [`src/grids.jl`](../src/grids.jl) | `panel_edges`, `panel_grid`, `panel_edges_by_tau1`, `panel_widths_by_tau1`, `panel_grid_by_tau1` |
+| METTS engine | [`src/metts.jl`](../src/metts.jl) | `METTSProblem`, `TrapezoidPropagator`, `SpectralPropagator`, `AlternatingXZBasis`, `WindowedXZBasis`, `RandomOrthogonalBasis`, `collapse_metts!`, `evolve_metts`, `run_metts_chain` |
+| MCMC statistics | [`src/mcmc_stats.jl`](../src/mcmc_stats.jl) | `autocorrelation_time`, `binning_analysis`, `split_rhat`, `student_t_975`, `aggregate_chains` |
+| Anderson model helpers | [`test/mps_bench/anderson_common.jl`](../test/mps_bench/anderson_common.jl) | `load_anderson_bath`, `anderson_mpo`, `anderson_spectral_width_bound`, `anderson_exact_thermal`, `build_anderson_metts_problem` |
+| Production / cluster driver | [`scripts/run_anderson_metts.jl`](../scripts/run_anderson_metts.jl) | 3-stage `prep` / `metts` / `aggregate` driver (`hpc/anderson_metts.sbatch`) |
+
+---
+
+## 7. Verification status
+
+Small-system and unit checks live in [`test/runtests.jl`](../test/runtests.jl),
+[`test/mps_bench/metts_heisenberg.jl`](../test/mps_bench/metts_heisenberg.jl),
+and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.jl)
+(summaries belong in [`test/mps_bench/README.md`](../test/mps_bench/README.md)):
+
+| Claim | Check | Status |
+|---|---|---|
+| `panel_edges_by_tau1` & `panel_grid_by_tau1` sum to $\tau_{\max}$; sliver merge and pole guards reject invalid inputs | `test/runtests.jl` ("Logarithmic grids & pole guards") | **VERIFIED** |
+| Madras–Sokal $\tau_{\mathrm{int}}$ on i.i.d. ($\approx 0.5$) and AR(1) ($\phi=0.6$, exact $2.0$); split-$\hat R$ separates mixed vs. trapped chains; Student-$t$ quantiles | `test/runtests.jl` ("MCMC statistical diagnostics") | **VERIFIED** |
+| Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
+| Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact ED $(E_0, D_0)$ at $N_B = 3$ and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
+| Atomic `.jls` checkpoint/resume and corrupt-tail CSV scrubbing match uninterrupted chain to $< 10^{-12}$ | `test/runtests.jl` | **VERIFIED** |
+| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch` | **NOT YET RUN** (`[UNVERIFIED]`; tracked in [`STATUS.md`](../STATUS.md) M3b) |
