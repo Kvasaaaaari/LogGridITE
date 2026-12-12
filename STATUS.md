@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + ED suite committed (`576dda4`); $N_B = 29$ run pending; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8, \beta = 32$ archived ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`); $\beta \in \{2, 8, 128, 256\}$ pending; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -111,8 +111,9 @@ shared memory; neither agent keeps state elsewhere.
 Last reviewed commit — by claude: `bd1fa95` (R-2/R-7 range
 `7039818..bd1fa95`, reviewed on the working tree before commit, 2026-12-12:
 `check_repo_hygiene.py` 0 issues, `pytest` 11/11,
-`julia --project=. test/runtests.jl` 178/178; findings R-16–R-19); by antigravity: `a31cc2e`
-(2026-12-12; `check_repo_hygiene.py` 0 issues, `pytest` 11/11, `julia --project=. test/runtests.jl` 178/178 pass).
+`julia --project=. test/runtests.jl` 178/178; findings R-16–R-19); by antigravity: `28220d8`
+(2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 199/199 pass).
 
 ## 7. Open review items and follow-ups
 
@@ -129,30 +130,11 @@ Last reviewed commit — by claude: `bd1fa95` (R-2/R-7 range
   for new campaigns.
 - **R-9** Index `ref/radau_iia_bench.jl` in `ref/README.md` (minor,
   pre-existing).
-- **R-10** Run provenance: archived campaign `18623170` (Radau) ran with
-  `commit=dd0e376 dirty=13`, so it cannot be reproduced from the commit alone.
+- **R-10** Run provenance: archived campaigns `18623170` (Radau, `commit=dd0e376 dirty=13`) and `18658232–18658234` (Anderson METTS $\beta=32$, `commit=42bb0335 dirty=13`) cannot be reproduced from the commit alone.
   Proposal: commit before every submission, update the cluster checkout only
   with `git pull` (no rsync overlay), and let the `sbatch` scripts refuse
   `dirty != 0` unless `ITE_ALLOW_DIRTY=1`.  Needs user approval (changes the
   cluster workflow).
-- **R-12** `anderson_exact_thermal`: assign sectors by diagonalizing each
-  $(N, S_z)$ block instead of rounding eigenvector expectation values;
-  fix the false $\beta = 2$ assertion at `metts_ed_anderson.jl:86`
-  (exact: +0.40 %, not > 4 %).  Review F1/F2.
-- **R-13** QN dynamic shift is uncapped: log $c\,(s - E_\mathrm{rel})$ and
-  guard bisections per step, and fail loudly if the depth-2 step still
-  raises the energy.  Review F3.
-- **R-14** Walltime margin: derive it from the measured step time (e.g.
-  `max(600, 2 * max step time)`), and log when `SLURM_JOB_END_TIME` is
-  absent.  Review F4.
-- **R-15** Replace sample-index `clamp` by assertions, assert equal local
-  basis order of `sites_dense`/`sites_qn` in `METTSProblem`, tighten the
-  register of the `metts.jl` docstrings.  Review F5/F6.
-- **R-16** `docs/metts.md` §7: the dual-geometry row is marked VERIFIED
-  without noting that the exact thermal reference `anderson_exact_thermal`
-  has the sector-labelling defect of R-12; link R-12 and state which
-  quantities ($E_0$, $D_0$ of a non-degenerate ground state) it does not
-  affect.  Owner: antigravity.
 - **R-17** `COLLAB.md` §1.3 and §4 assign "L5" to Claude, but no L5 is
   defined anywhere in the repository; §4 item 4 points to a §3 that was not
   committed.  Define or drop L5 and the stale pointer.  Owner: antigravity.
@@ -160,10 +142,10 @@ Last reviewed commit — by claude: `bd1fa95` (R-2/R-7 range
   `kng` depot needs `./env/instantiate.sh` on the login node and a
   compute-node `Pkg.precompile()` before the next submission (§8).
   Owner: user.
-- **R-19** Minor: drivers moved to `scripts/` still default their outputs to
-  `test/fig/data*` (`scripts/run_anderson_metts.jl:58`, usage lines in
-  `scripts/compare_heisenberg.jl`, `scripts/plot_compare.py`); pick an
-  output location outside `test/` at the next driver change.
+- **R-19** Minor: `scripts/compare_heisenberg.jl` and `scripts/plot_compare.py`
+  usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
+  now defaults to `cluster_results/local-anderson-metts`); pick an output
+  location outside `test/` at the next Heisenberg driver change.
 
 ## 8. HPC profile (LMU `kng`)
 

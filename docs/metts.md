@@ -217,11 +217,15 @@ engine handles the two regimes separately (`_trapezoid_substep`,
    `spectral_step`.
 2. **QN-protected $Z$-basis trajectories:** because all eigenstates below
    $E_{\min}(\mathrm{sector})$ are absent from the block, set
-   $\delta s = \max(0, E_{\mathrm{before}})$ and apply an energy-monotonicity
-   bisection guard: exact imaginary-time evolution cannot raise energy, so if
-   $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$ (signalling a pole
-   overshoot when $E_{\mathrm{before}} - E_{\min}(\mathrm{sector}) > 1/c$), the
-   substep is bisected recursively up to depth 2 (`dt / 2` or `h / 2`).
+   $\delta s = \max(0, E_{\mathrm{before}})$ and apply a post-step
+   energy-monotonicity guard: exact imaginary-time evolution cannot raise
+   energy, so if $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$
+   (signalling a pole overshoot when $E_{\mathrm{before}} - E_{\min}(\mathrm{sector}) > 1/c$),
+   the substep is bisected recursively up to depth 2 (`dt / 2` or `h / 2`,
+   capped at 16 bisections per METTS step).  If the energy increase persists
+   at depth 2, the step fails loudly with an error instead of accepting a
+   pole-corrupted state.  Each `evolve_metts` call records `qn_bisections`
+   and `max_qn_shift_ratio` ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{rel}})$).
 
 ---
 
@@ -316,11 +320,14 @@ estimation without external statistics packages `[IMPL]`:
   standard error across $C$ independent chains and 95% confidence intervals with
   exact Student-$t$ quantiles (`student_t_975`, tabulated for $\mathrm{df}\le 30$,
   4-term Cornish–Fisher expansion for $\mathrm{df} > 30$).
-- **Resumable checkpointing** (`run_metts_chain`, `src/metts.jl`): writes
-  append-only per-chain CSV rows and atomic `.jls` checkpoints (state + RNG +
-  step counter); on resume after a premature kill, trailing CSV rows beyond the
-  last committed checkpoint step (including partial/corrupt lines) are scrubbed
-  via atomic rewrite before continuing.
+- **Resumable checkpointing and dynamic walltime guard** (`run_metts_chain`,
+  `src/metts.jl`): writes append-only per-chain CSV rows (including
+  `qn_bisections` and `max_qn_shift_ratio`) and atomic `.jls` checkpoints
+  (state + RNG + step counter); on resume after a premature kill, trailing
+  CSV rows beyond the last committed checkpoint step (including
+  partial/corrupt lines) are scrubbed via atomic rewrite before continuing.
+  When driven by `SLURM_JOB_END_TIME`, the chain exits cleanly once elapsed
+  time reaches `walltime_limit_s - max(walltime_margin_s, 2 * max_step_s)`.
 
 ---
 
@@ -348,6 +355,53 @@ and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.
 | `panel_edges_by_tau1` & `panel_grid_by_tau1` sum to $\tau_{\max}$; sliver merge and pole guards reject invalid inputs | `test/runtests.jl` ("Logarithmic grids & pole guards") | **VERIFIED** |
 | Madras–Sokal $\tau_{\mathrm{int}}$ on i.i.d. ($\approx 0.5$) and AR(1) ($\phi=0.6$, exact $2.0$); split-$\hat R$ separates mixed vs. trapped chains; Student-$t$ quantiles | `test/runtests.jl` ("MCMC statistical diagnostics") | **VERIFIED** |
 | Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
-| Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact ED $(E_0, D_0)$ at $N_B = 3$ and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
-| Atomic `.jls` checkpoint/resume and corrupt-tail CSV scrubbing match uninterrupted chain to $< 10^{-12}$ | `test/runtests.jl` | **VERIFIED** |
-| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch` | **NOT YET RUN** (`[UNVERIFIED]`; tracked in [`STATUS.md`](../STATUS.md) M3b) |
+| Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact block-diagonal $(N, S_z)$ ED (`E0`, `D0`, `D_gc`, `D_parity_gs`, `D_canonical` at $N_B = 3, 4$, cross-checked to $< 10^{-9}$ against NumPy ED in [`reports/review-m3b-2026-12-12.md`](../reports/review-m3b-2026-12-12.md) §2) and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
+| Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, and `METTSProblem` site-basis order validation | `test/runtests.jl` | **VERIFIED** |
+| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1 below | **PARTIAL** ($\beta = 32$ archived; $\beta \in \{2, 8, 128, 256\}$ pending; [`STATUS.md`](../STATUS.md) M3b) |
+
+### 7.1 Archived $N_B = 29, U = 8, \beta = 32$ `kng` campaign (`18658232–18658234`)
+
+First paper-scale Anderson METTS reference run archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b32/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b32/)
+(`metts_summary.csv`, `compare_geometry_stepper_U8_b32.csv`, `chains/chain_*.csv`,
+`manifest*.txt`).  **Provenance caveat (R-10):** submitted from a `kng` checkout
+at `commit = 42bb0335` with `dirty = 13` (rsync overlay prior to `7039818`).
+
+**Setup:** `:two_branch_fermion` ($L = 60$, $D_H = 4$), frozen 29-pole
+`adapol` semi-circular bath ($\sum V_j^2 = 1$, $\Gamma_0 = 2$), $U = 8$,
+$\varepsilon_d = -4$, $\beta = 32$ ($\tau_{\max} = 16$), `TrapezoidPropagator`
+($\tau_1 = 0.01$, $n = 4$, `nsweeps = 1`, `maxdim = 200`, `cutoff = 1e-11`,
+`gmres_tol = 1e-6`), `AlternatingXZBasis`, `hybrid_qn = true`, 32 independent
+1-core chains (16 `cold_dmrg` + 16 `hot_random`, target 100 steps/chain,
+`burn_in = 15`).
+
+**Physics and MCMC summary (`18658232` prep, `18658233_[1-32]` array, `18658234` aggregate):**
+
+| Quantity | Value | Diagnostic / baseline |
+|---|---|---|
+| DMRG ground state (`14` sweeps, `210.7 s`, `th-cl-hua17`) | $E_0 = -9.607323714043$, $D(0) = 5.936254\times 10^{-2}$ | $\operatorname{var}(H) = 3.965\times 10^{-6}$, $\chi_{\mathrm{gs}} = 200$; `:electron` DMRG gives $D(0) = 5.936131\times 10^{-2}$ ($\Delta = 1.23\times 10^{-6}$); sweep-14 $E_0$ drop is $4.48\times 10^{-5}$ (geometric tail $\approx -2.2\times 10^{-4}$; default `ITE_DMRG_NSWEEPS` raised to 24 for future runs) |
+| Thermal double occupancy $D(\beta=32)$ | `5.873970e-2 ± 3.502e-5` (95% CI, `N = 2696`) | 1σ inter-chain SE `1.717e-5` vs. pooled SE `1.715e-5` vs. blocking ($b = 4, 8$) `1.72e-5` |
+| Pomeranchuk suppression $1 - D(T)/D(0)$ | **`1.0492% ± 0.0590%`** (`1.0492e-2 ± 5.899e-4`) | ~36σ above zero |
+| Thermal excitation energy $\langle H\rangle_{\beta=32} - E_0$ | `0.15090 ± 0.00150` (95% CI) | Exact $U = 0$ 30-orbital bath thermal energy at $\beta = 32$ is `0.15182` |
+| Mixing and stationarity | `split-R̂(D) = 1.00415`, `split-R̂(E_rel) = 1.00405`, $\tau_{\mathrm{int}} = 0.615$ (max `1.349`), $N_{\mathrm{eff}} = 2332.6$ (`86.5%`) | ACF $\rho(1) = +0.129$, $\rho(2) = +0.024$, $\rho(3) = -0.002$; cold vs. hot chains agree within `0.06σ` for all `burn_in >= 2` |
+| Alternating $Z \leftrightarrow X$ systematic check (`32` paired chains) | `D_Z = 5.87194e-2 ± 2.97e-5` (`0.00%` sat, max $\chi = 140$) vs. `D_X = 5.87592e-2 ± 1.28e-5` (`75.15%` sat at $\chi = 200$) | Paired $\Delta D(Z - X) = -3.98\times 10^{-5} \pm 2.99\times 10^{-5}$ (`-1.33σ`), $\Delta E(Z - X) = +2.47\times 10^{-3} \pm 1.51\times 10^{-3}$ (`+1.64σ`): no `maxdim = 200` bias detected at $\beta = 32$ (95% bound $\lesssim 1.0\times 10^{-4}$); check `maxdim ∈ {200, 300, 400}` before $\beta \in \{128, 256\}$ |
+| Walltime, RSS and wall-limit behavior | `100.42 core-h` evolution (`85.0%` `Dense-X`, `15.0%` `QN-Z`), `PeakRSS = 1.83–2.23 GiB`; uncontended Rome `2.86 h`/100 steps vs. Broadwell `hua*` `3.84 h` (`1.34×`) | 4 chains (`1, 2, 5, 30`: `90–98/100` steps) exited cleanly via `SLURM_JOB_END_TIME` at `wall_limit = 13459–13501 s` with zero SLURM kills, confirming `SLURM_JOB_END_TIME` is exported on `kng` |
+
+**Same-node geometry & stepper comparison (`18658232`, `th-cl-hua17`, TTFX-stripped, $\beta = 32$, `compare_geometry_stepper_U8_b32.csv`):**
+
+| Geometry | Stepper | Init | Wall time | $\chi_{\mathrm{state}} / \chi_{\mathrm{stage}}$ | $E_{\mathrm{rel}}$ | $D$ |
+|---|---|---|---|---|---|---|
+| `two_branch_fermion` | `trapezoid_n4_sw1` | `qn_z_cold` | `46.41 s` | `78 / 78` | `3.6201e-2` | `5.98435e-2` |
+| `two_branch_fermion` | `radau_p3_sw2` | `qn_z_cold` | `62.60 s` | `88 / 111` | `3.6339e-2` | `5.98572e-2` |
+| `two_branch_fermion` | `trapezoid_n4_sw1` | `dense_x_hot` | **`245.64 s`** | `200 / 200` | `1.4923e-1` | `5.90959e-2` |
+| `two_branch_fermion` | `radau_p3_sw2` | `dense_x_hot` | `307.29 s` | `200 / 200` | `1.5335e-1` | `5.90901e-2` |
+| `electron` | `trapezoid_n4_sw1` | `qn_z_cold` | `77.26 s` | `182 / 182` | `2.7619e-2` | `5.77156e-2` |
+| `electron` | `radau_p3_sw2` | `qn_z_cold` | `130.67 s` | `182 / 200` | `2.7631e-2` | `5.77079e-2` |
+| `electron` | `trapezoid_n4_sw1` | `dense_x_hot` | `2025.48 s` | `200 / 200` | `1.6267e-1` | `5.85060e-2` |
+| `electron` | `radau_p3_sw2` | `dense_x_hot` | `1616.67 s` | `200 / 200` | `1.6881e-1` | `5.84531e-2` |
+
+On the same node, `two_branch_fermion + trapezoid_n4_sw1` runs **`8.25×`**
+faster than `electron + trapezoid_n4_sw1` on `dense_x_hot` (`245.64 s` vs.
+`2025.48 s`), cuts `qn_z_cold` bond dimension by **`2.33×`** (`78` vs. `182`),
+and beats `two_branch_fermion + radau_p3_sw2` by `1.25×` while agreeing on $D$
+to `5.8e-6` (`9.9e-5` relative).
