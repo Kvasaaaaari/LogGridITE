@@ -114,3 +114,19 @@ def test_markdown_links_reject_repo_escape_and_allow_gitignored_logs(tmp_path: P
     check_markdown_links(tmp_path, errors)
     assert any("Out-of-repo link" in e for e in errors)
     assert not any("cluster_results/logs" in e for e in errors)
+
+
+def test_cluster_results_accepts_metts_campaign_spec(tmp_path: Path) -> None:
+    good = tmp_path / "cluster_results" / "anderson-metts-u8-b32"
+    good.mkdir(parents=True)
+    (good / "metts_summary.csv").write_text("U,beta\n8,32\n", encoding="utf-8")
+    (good / "manifest-agg.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    bad = tmp_path / "cluster_results" / "anderson-metts-incomplete"
+    bad.mkdir(parents=True)
+
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    assert not any("anderson-metts-u8-b32" in e for e in errors)
+    assert any("anderson-metts-incomplete missing metts_summary.csv" in e for e in errors)
+    assert any("anderson-metts-incomplete missing manifest*.txt" in e for e in errors)

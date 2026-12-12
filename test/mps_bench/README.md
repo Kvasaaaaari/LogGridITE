@@ -13,6 +13,10 @@ reference, never only timed.
 | `trapezoid_heisenberg.jl` | implicit trapezoid step: single-step check vs dense, QN consistency, full evolution, n-convergence |
 | `heun_heisenberg.jl` | explicit Heun (predictor-corrector) step: one step vs dense polynomial, second-order convergence, instability on the log grid |
 | `spectral_heisenberg.jl` | spectral (Gauss–Legendre) step: p=1 vs trapezoid, dense coefficient solve, p=2,4,6,8 convergence |
+| `metts_heisenberg.jl` | METTS ED validation on spin-1/2 Heisenberg ($L=6$): hybrid QN-Z/dense-X, Trapezoid vs Radau IIA, split-$\hat{R}$, checkpoint/resume |
+| `anderson_common.jl` | single-impurity Anderson model helpers (`:two_branch_fermion` with `NfUp`/`NfDn` QNs + `:electron` Wolf star, exact ED thermal trace, DMRG with variance check) |
+| `generate_adapol_bath.py` | offline `adapol` generator (`uv run --with adapol`) for the 29-site semi-circular bath (`bath_semicircular_b1024_tol1e-6.csv`, Zima et al. Appendix D) |
+| `metts_ed_anderson.jl` | Anderson METTS falsification & ED suite ($N_B = 3, 4$): grand-canonical vs parity-locked bias, excited Z-sector zero-leakage at $\beta = 1024$, 29-site bath/MPO check |
 
 ---
 

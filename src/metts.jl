@@ -1,0 +1,998 @@
+# ---------------------------------------------------------------------------
+# Solver-agnostic, model-agnostic Minimally Entangled Typical Thermal States
+# (METTS) engine on logarithmic imaginary-time grids.
+#
+# Architectural features:
+#   - Solver-agnostic propagation: drives `Trapezoid.trapezoid_step` (with
+#     safe residual shift capping on dense trajectories and exact sector shift
+#     on QN-protected Z-steps) OR `Spectral.spectral_step` (`:radau_iia` /
+#     `:gauss_legendre` panel solvers).
+#   - Hybrid QN-Z / Real-Dense-X evolution: Z-basis product states lift into
+#     a QN-conserving MPO (`H_qn`) for zero cross-sector symmetry leakage and
+#     block-sparse acceleration; rotated-basis product states evolve in 100%
+#     real `Float64` dense arithmetic to traverse all grand-canonical sectors
+#     (including even and odd total fermion parity).
+#   - Library-first Born collapse via `ITensorMPS.sample!(rng, ψ)` (O(L χ^2 d))
+#     with real orthogonal gates (Hadamard or Mezzadri QR O(d)) preventing
+#     ComplexF64 promotion on real Hamiltonians.
+#   - Lock-free append-only CSV logging + atomic `.jls` state/RNG checkpointing
+#     for resumable SLURM job arrays.
+#
+# References:
+#   - S. R. White, Phys. Rev. Lett. 102, 190601 (2009)
+#   - E. M. Stoudenmire & S. R. White, New J. Phys. 12, 055026 (2010)
+#   - J. P. Zima et al., arXiv:2606.02930 (2026), Appendix D
+# ---------------------------------------------------------------------------
+module METTS
+
+using ITensors
+using ITensorMPS
+using LinearAlgebra
+using Printf: @printf
+using Random
+using Serialization
+
+if !isdefined(@__MODULE__, :Grids)
+    include(joinpath(@__DIR__, "grids.jl"))
+end
+if !isdefined(@__MODULE__, :Trapezoid)
+    include(joinpath(@__DIR__, "trapezoid.jl"))
+end
+if !isdefined(@__MODULE__, :Spectral)
+    include(joinpath(@__DIR__, "spectral.jl"))
+end
+if !isdefined(@__MODULE__, :MCMCStats)
+    include(joinpath(@__DIR__, "mcmc_stats.jl"))
+end
+
+using .Grids
+using .Trapezoid
+using .Spectral
+using .MCMCStats
+
+export TrapezoidPropagator,
+       SpectralPropagator,
+       AlternatingXZBasis,
+       WindowedXZBasis,
+       RandomOrthogonalBasis,
+       METTSProblem,
+       METTSSampleRecord,
+       real_hadamard_matrix,
+       real_random_orthogonal_matrix,
+       product_mps_from_sample,
+       strip_qns_to_sites,
+       collapse_metts!,
+       evolve_metts,
+       seed_initial_state,
+       run_metts_chain
+
+# ===========================================================================
+# Propagator & collapse-basis configurations
+# ===========================================================================
+
+abstract type _AbstractPropagator end
+abstract type _AbstractCollapseBasis end
+
+"""
+    TrapezoidPropagator(; tau1=0.01, n=4, min_last_ratio=0.0, maxdim=200,
+                        cutoff=1e-10, nsweeps=1, krylovdim=10, gmres_maxiter=1,
+                        gmres_tol=1e-6, dynamic_shift=true, safe_shift_eta=0.6,
+                        init_guess=:auto, alg="densitymatrix")
+
+Configuration for implicit trapezoid METTS propagation on the doubling
+logarithmic grid `Grids.panel_grid_by_tau1(β/2; tau1, n, min_last_ratio)`.
+
+When `dynamic_shift = true`:
+- On **dense** trajectories (`hasqns(ψ) == false`), the residual energy shift
+  relative to the pre-shifted `H_E0` is clamped to `min(E_rel, safe_shift_eta / c)`
+  and passed with `check_hpd_shift = true` so `(1 - c * δs)I + c H_E0` stays
+  strictly HPD and pole-free.
+- On **QN-conserving** Z-basis trajectories (`hasqns(ψ) == true`), the state
+  cannot leak to lower `(N, Sz)` sectors, so `δs = ⟨ψ|H_E0|ψ⟩` tracks the
+  sector ground state without undershifting below `E_min(sector)`.
+"""
+Base.@kwdef struct TrapezoidPropagator <: _AbstractPropagator
+    tau1::Float64 = 0.01
+    n::Int = 4
+    min_last_ratio::Float64 = 0.0
+    maxdim::Int = 200
+    cutoff::Float64 = 1e-10
+    nsweeps::Int = 1
+    krylovdim::Int = 10
+    gmres_maxiter::Int = 1
+    gmres_tol::Float64 = 1e-6
+    dynamic_shift::Bool = true
+    safe_shift_eta::Float64 = 0.6
+    init_guess::Symbol = :auto
+    alg::String = "densitymatrix"
+end
+
+"""
+    SpectralPropagator(; tau1=0.01, min_last_ratio=0.0, p=3,
+                       collocation=:radau_iia, endpoint=nothing, maxdim=200,
+                       cutoff=1e-10, nsweeps=2, nsweeps_1site=0, krylovdim=10,
+                       gmres_maxiter=1, gmres_tol=1e-6, tol_sweep1=nothing,
+                       dynamic_shift=false, qn_dynamic_shift=true,
+                       qn_substeps=2, safe_shift_eta=0.6,
+                       init_guess=:auto, solver=:coupled)
+
+Configuration for high-order implicit collocation METTS propagation
+(`Spectral.spectral_step`, default L-stable `p = 3` Radau IIA) across the
+panel widths `Grids.panel_widths_by_tau1(β/2; tau1, min_last_ratio)`.
+
+Shift & stability behavior:
+- On **dense** trajectories (`hasqns(ψ) == false`), the global ground state
+  `E0 = 0` is active, so `dynamic_shift = false` (static pre-shifted `H_E0`)
+  avoids shift poles and keeps L-stable `R(z) -> 0` damping.
+- On **QN-conserving** Z-basis trajectories (`hasqns(ψ) == true`), excited
+  `(N, Sz)` sectors have `E_min(sector) - E0 = ΔE > 0`. Because Radau IIA's
+  rational stability function decays algebraically (`R(z) ~ p / z`, and for
+  `p = 3` rebounds between `z ≈ 4.8` and `z ≈ 17.7`), leaving `shift = 0` on
+  wide panels (`h * ΔE >> 1`) stalls intra-sector cooling. Therefore
+  `qn_dynamic_shift = true` (default) tracks the sector Rayleigh quotient while
+  `qn_substeps = 2` halves each panel width on QN steps to avoid coercivity
+  overshoots during rapid early cooling.
+"""
+Base.@kwdef struct SpectralPropagator <: _AbstractPropagator
+    tau1::Float64 = 0.01
+    min_last_ratio::Float64 = 0.0
+    p::Int = 3
+    collocation::Symbol = :radau_iia
+    endpoint::Union{Nothing, Symbol} = nothing
+    maxdim::Int = 200
+    cutoff::Float64 = 1e-10
+    nsweeps::Int = 2
+    nsweeps_1site::Int = 0
+    krylovdim::Int = 10
+    gmres_maxiter::Int = 1
+    gmres_tol::Float64 = 1e-6
+    tol_sweep1::Union{Nothing, Float64} = nothing
+    dynamic_shift::Bool = false
+    qn_dynamic_shift::Bool = true
+    qn_substeps::Int = 2
+    safe_shift_eta::Float64 = 0.6
+    init_guess::Symbol = :auto
+    solver::Symbol = :coupled
+end
+
+"""
+    AlternatingXZBasis(; rotate_sites = nothing)
+
+Standard real-orthogonal METTS collapse schedule alternating strictly with
+Z-seeded chains (`Z -> evolve -> X -> evolve -> Z -> ...`):
+- **odd steps**: real symmetric Hadamard X-basis (`H_2` for `d = 2`,
+  `H_2 ⊗ H_2` for `d = 4`) on `rotate_sites` (default: all sites `1:L`),
+  keeping the MPS strictly `Float64` while traversing all particle-number,
+  spin, and fermion-parity sectors.
+- **even steps**: computational Z-basis (`is_z_basis = true`, eligible for
+  QN-conserving evolution on the next step).
+"""
+struct AlternatingXZBasis <: _AbstractCollapseBasis
+    rotate_sites::Union{Nothing, Vector{Int}}
+    AlternatingXZBasis(; rotate_sites::Union{Nothing, AbstractVector{Int}} = nothing) =
+        new(isnothing(rotate_sites) ? nothing : collect(Int, rotate_sites))
+end
+
+"""
+    WindowedXZBasis(core_sites::AbstractVector{Int}; outer_rot_prob::Real = 0.25)
+
+Site-selective real-orthogonal collapse schedule for multi-scale bath models
+such as the Anderson impurity model (matching Z-seeded chain parity):
+- **odd steps**: rotates every site in `core_sites` (e.g., impurity and
+  near-Fermi bath modes) with a real Hadamard gate, and independently rotates
+  each remaining outer bath site with probability `outer_rot_prob ∈ [0, 1]`.
+- **even steps**: computational Z-basis (`is_z_basis = true`, QN-eligible).
+
+Because the basis choice depends only on the PRNG and not on `|ψ⟩`, the
+resolution of identity `∑_i |i⟩⟨i| = I` and grand-canonical detailed balance
+hold exactly while reducing unnecessary deep-bath re-excitation.
+"""
+struct WindowedXZBasis <: _AbstractCollapseBasis
+    core_sites::Vector{Int}
+    outer_rot_prob::Float64
+    function WindowedXZBasis(core_sites::AbstractVector{Int}; outer_rot_prob::Real = 0.25)
+        (isfinite(outer_rot_prob) && 0.0 <= outer_rot_prob <= 1.0) ||
+            throw(ArgumentError("outer_rot_prob must lie in [0, 1]"))
+        return new(sort(unique(Int.(core_sites))), Float64(outer_rot_prob))
+    end
+end
+
+"""
+    RandomOrthogonalBasis(; alternate_z::Bool = true)
+
+Real Haar-random `O(d)` local collapse basis (Mezzadri QR construction,
+100% `Float64`). When `alternate_z = true`, odd steps collapse in independent
+random `O(d)` local bases and even steps collapse into the computational
+Z-basis (enabling QN-protected evolution on alternating steps of Z-seeded chains).
+"""
+struct RandomOrthogonalBasis <: _AbstractCollapseBasis
+    alternate_z::Bool
+    RandomOrthogonalBasis(; alternate_z::Bool = true) = new(alternate_z)
+end
+
+"""
+    METTSProblem(; H_dense, sites_dense, H_qn=nothing, sites_qn=nothing,
+                 E0=0.0, spectral_width, measure_fn)
+
+Model-agnostic container bundling the Hamiltonian MPO(s) and observable callback
+for [`run_metts_chain`](@ref).
+
+`H_dense` (and optional `H_qn`) must be **pre-shifted** by the global ground
+state energy `E0` (`H_E0 = H - E0 * I`). When `H_qn` and `sites_qn` are
+supplied, Z-basis collapsed product states automatically execute in
+QN-conserving mode (`conserve_qns = true`), eliminating symmetry leakage at
+large `β`, while rotated-basis states execute in `Float64` dense mode on
+`H_dense`.
+
+`measure_fn(ψ::MPS)` returns either a `Real` scalar or a `NamedTuple` of
+real-valued observables (the first field is used as the primary observable in
+summary statistics).
+"""
+struct METTSProblem
+    H_dense::MPO
+    sites_dense::Vector{<:Index}
+    H_qn::Union{Nothing, MPO}
+    sites_qn::Union{Nothing, Vector{<:Index}}
+    E0::Float64
+    spectral_width::Float64
+    measure_fn::Function
+
+    function METTSProblem(;
+            H_dense::MPO,
+            sites_dense::AbstractVector{<:Index},
+            H_qn::Union{Nothing, MPO} = nothing,
+            sites_qn::Union{Nothing, AbstractVector{<:Index}} = nothing,
+            E0::Real = 0.0,
+            spectral_width::Real,
+            measure_fn::Function
+        )
+        !hasqns(H_dense) || throw(ArgumentError("H_dense must be dense (hasqns == false)"))
+        length(H_dense) == length(sites_dense) ||
+            throw(ArgumentError("H_dense and sites_dense length mismatch"))
+        if !isnothing(H_qn) || !isnothing(sites_qn)
+            (!isnothing(H_qn) && !isnothing(sites_qn)) ||
+                throw(ArgumentError("H_qn and sites_qn must both be provided or both be nothing"))
+            hasqns(H_qn) || throw(ArgumentError("H_qn must conserve QNs (hasqns == true)"))
+            length(H_qn) == length(H_dense) ||
+                throw(ArgumentError("H_qn and H_dense length mismatch"))
+            length(sites_qn) == length(sites_dense) ||
+                throw(ArgumentError("sites_qn and sites_dense length mismatch"))
+        end
+        isfinite(E0) || throw(ArgumentError("E0 must be finite"))
+        (isfinite(spectral_width) && spectral_width > 0) ||
+            throw(ArgumentError("spectral_width must be finite and positive"))
+        return new(
+            H_dense,
+            collect(sites_dense),
+            H_qn,
+            isnothing(sites_qn) ? nothing : collect(sites_qn),
+            Float64(E0),
+            Float64(spectral_width),
+            measure_fn,
+        )
+    end
+end
+
+"""
+    METTSSampleRecord
+
+Per-step diagnostic record produced by [`run_metts_chain`](@ref), storing the
+chain step index, scalar primary observable, optional extra observables,
+energy `E_rel = ⟨ψ|H_E0|ψ⟩`, peak state/stage bond dimension, evolution wall
+time, collapse wall time, and whether the trajectory ran in QN-conserving mode.
+"""
+struct METTSSampleRecord
+    step::Int
+    observable::Float64
+    energy_rel::Float64
+    peak_chi_state::Int
+    peak_chi_stage::Int
+    used_qn::Bool
+    evolve_s::Float64
+    collapse_s::Float64
+    extra::NamedTuple
+end
+
+# ===========================================================================
+# Real orthogonal local basis gates & state utilities
+# ===========================================================================
+
+"""
+    real_hadamard_matrix(d::Int) -> Matrix{Float64}
+
+Return a real symmetric orthogonal Walsh–Hadamard matrix of dimension `d`
+(`d = 2` for `S=1/2`/`Fermion`, `d = 4` for `Electron`, or any power of 2).
+Satisfies `U' == U` and `U * U == I`.
+"""
+function real_hadamard_matrix(d::Int)
+    d >= 1 && (d & (d - 1) == 0) ||
+        throw(ArgumentError("real_hadamard_matrix requires d to be a power of 2 (got $d)"))
+    H = ones(Float64, 1, 1)
+    while size(H, 1) < d
+        H = vcat(hcat(H, H), hcat(H, -H)) ./ sqrt(2.0)
+    end
+    return H
+end
+
+"""
+    real_random_orthogonal_matrix(rng::AbstractRNG, d::Int) -> Matrix{Float64}
+
+Draw a Haar-distributed real orthogonal `d × d` matrix `Q ∈ O(d)` via Mezzadri
+(2007) QR factorization with sign-normalized `R` diagonal.
+"""
+function real_random_orthogonal_matrix(rng::AbstractRNG, d::Int)
+    d >= 1 || throw(ArgumentError("dimension d must be >= 1"))
+    A = randn(rng, d, d)
+    F = qr(A)
+    Q = Matrix(F.Q)
+    rdiag = diag(F.R)
+    signs = [r >= 0.0 ? 1.0 : -1.0 for r in rdiag]
+    return Q * Diagonal(signs)
+end
+
+function _gate_itensor(U::AbstractMatrix{Float64}, s::Index)
+    d = dim(s)
+    size(U) == (d, d) || throw(ArgumentError("gate size $(size(U)) does not match site dim $d"))
+    # ITensor convention: gate acts on `s` -> `s'`, so T[s' => a, s => b] = U[a, b]
+    return ITensor(Matrix{Float64}(U), s', dag(s))
+end
+
+"""
+    product_mps_from_sample(sites::AbstractVector{<:Index}, samp::AbstractVector{Int}) -> MPS
+
+Construct a normalized `χ = 1` computational-basis product MPS on `sites`
+(dense or QN-conserving, including custom-QN sites) from 1-based local state
+indices `samp[j] ∈ 1:dim(sites[j])`.
+"""
+function product_mps_from_sample(sites::AbstractVector{<:Index}, samp::AbstractVector{Int})
+    L = length(sites)
+    length(samp) == L || throw(ArgumentError("sample length $(length(samp)) != length(sites) $L"))
+    for j in 1:L
+        1 <= samp[j] <= dim(sites[j]) ||
+            throw(ArgumentError("samp[$j]=$(samp[j]) out of bounds 1:$(dim(sites[j]))"))
+    end
+    return MPS(sites, samp)
+end
+
+"""
+    strip_qns_to_sites(ψ::MPS, target_sites::AbstractVector{<:Index}) -> MPS
+
+Convert a QN-conserving (or dense) MPS `ψ` into an exact dense MPS living on
+`target_sites` without truncation.
+"""
+function _replace_siteinds!(ψ::MPS, target_sites::AbstractVector{<:Index})
+    cur_sites = siteinds(ψ)
+    for j in eachindex(target_sites)
+        if cur_sites[j] != target_sites[j]
+            ψ[j] = replaceind(ψ[j], cur_sites[j] => target_sites[j])
+        end
+    end
+    return ψ
+end
+
+function strip_qns_to_sites(ψ::MPS, target_sites::AbstractVector{<:Index})
+    L = length(ψ)
+    length(target_sites) == L ||
+        throw(ArgumentError("MPS length $L != length(target_sites) $(length(target_sites))"))
+    ψ_d = hasqns(ψ) ? MPS([ITensors.removeqns(ψ[j]) for j in 1:L]) : copy(ψ)
+    return _replace_siteinds!(ψ_d, target_sites)
+end
+
+function _rotation_plan(
+        rng::AbstractRNG,
+        basis::_AbstractCollapseBasis,
+        step::Int,
+        sites_dense::AbstractVector{<:Index}
+    )
+    L = length(sites_dense)
+    if basis isa AlternatingXZBasis
+        if iseven(step)
+            return (; is_z_basis = true, fwd_gates = ITensor[], inv_gates = ITensor[])
+        end
+        rot_sites = isnothing(basis.rotate_sites) ? collect(1:L) : basis.rotate_sites
+        fwd = ITensor[]
+        inv = ITensor[]
+        for j in rot_sites
+            U = real_hadamard_matrix(dim(sites_dense[j]))
+            push!(fwd, _gate_itensor(U, sites_dense[j]))
+            push!(inv, _gate_itensor(Matrix(U'), sites_dense[j]))
+        end
+        return (; is_z_basis = isempty(fwd), fwd_gates = fwd, inv_gates = inv)
+    elseif basis isa WindowedXZBasis
+        if iseven(step)
+            return (; is_z_basis = true, fwd_gates = ITensor[], inv_gates = ITensor[])
+        end
+        core_set = Set(basis.core_sites)
+        fwd = ITensor[]
+        inv = ITensor[]
+        for j in 1:L
+            if (j in core_set) || (basis.outer_rot_prob > 0.0 && rand(rng) < basis.outer_rot_prob)
+                U = real_hadamard_matrix(dim(sites_dense[j]))
+                push!(fwd, _gate_itensor(U, sites_dense[j]))
+                push!(inv, _gate_itensor(Matrix(U'), sites_dense[j]))
+            end
+        end
+        return (; is_z_basis = isempty(fwd), fwd_gates = fwd, inv_gates = inv)
+    elseif basis isa RandomOrthogonalBasis
+        if basis.alternate_z && iseven(step)
+            return (; is_z_basis = true, fwd_gates = ITensor[], inv_gates = ITensor[])
+        end
+        fwd = Vector{ITensor}(undef, L)
+        inv = Vector{ITensor}(undef, L)
+        for j in 1:L
+            Q = real_random_orthogonal_matrix(rng, dim(sites_dense[j]))
+            fwd[j] = _gate_itensor(Q, sites_dense[j])
+            inv[j] = _gate_itensor(Matrix(Q'), sites_dense[j])
+        end
+        return (; is_z_basis = false, fwd_gates = fwd, inv_gates = inv)
+    else
+        throw(ArgumentError("unsupported collapse basis type $(typeof(basis))"))
+    end
+end
+
+"""
+    collapse_metts!(rng::AbstractRNG, ψ::MPS, prob::METTSProblem, basis, step::Int)
+
+Perform exact `O(L χ^2 d)` sequential Born collapse of the normalized METTS
+`|ψ⟩` into the next `χ = 1` product state according to `basis` and `step`,
+using `ITensorMPS.sample!(rng, ψ_rot)`.
+
+Returns `(; state, is_z_basis, sample)` where:
+- If `is_z_basis == true` and `prob.sites_qn !== nothing`, `state` is built
+  directly on `prob.sites_qn` (ready for QN-conserving evolution).
+- Otherwise `state` is a real `Float64` dense `χ = 1` product MPS on
+  `prob.sites_dense`.
+"""
+function collapse_metts!(
+        rng::AbstractRNG,
+        ψ::MPS,
+        prob::METTSProblem,
+        basis::_AbstractCollapseBasis,
+        step::Int
+    )
+    plan = _rotation_plan(rng, basis, step, prob.sites_dense)
+
+    if plan.is_z_basis
+        # Pure Z-basis collapse can sample directly on ψ (QN or dense) without stripping!
+        ψ_work = copy(ψ)
+        normalize!(ψ_work)
+        orthogonalize!(ψ_work, 1)
+        samp = ITensorMPS.sample!(rng, ψ_work)
+        sites_out = isnothing(prob.sites_qn) ? prob.sites_dense : prob.sites_qn
+        for j in eachindex(samp)
+            samp[j] = clamp(samp[j], 1, dim(sites_out[j]))
+        end
+        ϕ = product_mps_from_sample(sites_out, samp)
+        return (; state = ϕ, is_z_basis = true, sample = samp)
+    else
+        ψ_d = strip_qns_to_sites(ψ, prob.sites_dense)
+        ψ_rot = isempty(plan.fwd_gates) ? ψ_d : apply(plan.fwd_gates, ψ_d)
+        normalize!(ψ_rot)
+        orthogonalize!(ψ_rot, 1)
+        samp = ITensorMPS.sample!(rng, ψ_rot)
+        for j in eachindex(samp)
+            samp[j] = clamp(samp[j], 1, dim(prob.sites_dense[j]))
+        end
+        ϕ_comp = product_mps_from_sample(prob.sites_dense, samp)
+        ϕ = isempty(plan.inv_gates) ? ϕ_comp : apply(plan.inv_gates, ϕ_comp)
+        normalize!(ϕ)
+        return (; state = ϕ, is_z_basis = false, sample = samp)
+    end
+end
+
+# ===========================================================================
+# Solver-agnostic imaginary-time propagation
+# ===========================================================================
+
+"""
+    evolve_metts(prob::METTSProblem, ϕ::MPS, β::Real, prop)
+
+Evolve a normalized product state `|ϕ⟩` by imaginary time `τ_max = β / 2` using
+propagator `prop` (`TrapezoidPropagator` or `SpectralPropagator`).
+
+Automatically dispatches to `prob.H_qn` when `hasqns(ϕ)` and `prob.H_dense`
+otherwise. Returns `(; state, energy_rel, peak_chi_state, peak_chi_stage, used_qn)`.
+"""
+function _trapezoid_substep(
+        H::MPO,
+        ψ::MPS,
+        dt::Float64,
+        prop::TrapezoidPropagator,
+        prob::METTSProblem,
+        use_qn::Bool,
+        depth::Int
+    )
+    c = dt / 2.0
+    δs = 0.0
+    check_hpd = false
+    E_before = NaN
+    if prop.dynamic_shift
+        E_before = real(inner(ψ', H, ψ))
+        if use_qn
+            # Within a QN-protected sector (N, Sz), E_min(sector) >= E0 is the true
+            # floor of the active block, so E_rel tracks the sector ground state cleanly.
+            δs = max(0.0, E_before)
+            check_hpd = false
+        else
+            # In the full dense Hilbert space, E0 = 0 is live; cap c*δs <= safe_shift_eta < 1
+            # to prevent pole crossings (1 - c*δs <= 0) on wide panels.
+            δs = clamp(E_before, 0.0, prop.safe_shift_eta / c)
+            check_hpd = true
+        end
+    end
+    res = trapezoid_step(
+        H, ψ, dt;
+        shift = δs,
+        maxdim = prop.maxdim,
+        cutoff = prop.cutoff,
+        nsweeps = prop.nsweeps,
+        krylovdim = prop.krylovdim,
+        gmres_maxiter = prop.gmres_maxiter,
+        gmres_tol = prop.gmres_tol,
+        alg = prop.alg,
+        init_guess = prop.init_guess,
+        spectral_width = prob.spectral_width,
+        normalize_state = true,
+        check_hpd_shift = check_hpd,
+    )
+    # Zero-overhead monotonicity guard on QN dynamic-shift steps: exact ITE cannot
+    # increase energy; an appreciable upward jump signals pole overshoot -> bisect step.
+    if use_qn && prop.dynamic_shift && depth < 2
+        E_after = real(inner(res.state', H, res.state))
+        if E_after > E_before + 1e-3
+            s1 = _trapezoid_substep(H, ψ, dt / 2.0, prop, prob, use_qn, depth + 1)
+            s2 = _trapezoid_substep(H, s1.state, dt / 2.0, prop, prob, use_qn, depth + 1)
+            return (; state = s2.state, peak_chi = max(s1.peak_chi, s2.peak_chi))
+        end
+    end
+    return (; state = res.state, peak_chi = res.info.state_maxlinkdim)
+end
+
+function evolve_metts(
+        prob::METTSProblem,
+        ϕ::MPS,
+        β::Real,
+        prop::TrapezoidPropagator
+    )
+    (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
+    use_qn = hasqns(ϕ)
+    H = use_qn ? prob.H_qn : prob.H_dense
+    !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
+
+    grid = panel_grid_by_tau1(β / 2.0; tau1 = prop.tau1, n = prop.n, min_last_ratio = prop.min_last_ratio)
+    ψ = copy(ϕ)
+    normalize!(ψ)
+    peak_chi = maxlinkdim(ψ)
+
+    for dt in grid.dts
+        sub = _trapezoid_substep(H, ψ, dt, prop, prob, use_qn, 0)
+        ψ = sub.state
+        peak_chi = max(peak_chi, sub.peak_chi)
+    end
+    E_fin = real(inner(ψ', H, ψ))
+    return (;
+        state = ψ,
+        energy_rel = E_fin,
+        peak_chi_state = peak_chi,
+        peak_chi_stage = peak_chi,
+        used_qn = use_qn,
+    )
+end
+
+function _spectral_substep(
+        H::MPO,
+        ψ::MPS,
+        h::Float64,
+        prop::SpectralPropagator,
+        prob::METTSProblem,
+        use_qn::Bool,
+        use_dyn::Bool,
+        max_re_mu::Float64,
+        depth::Int
+    )
+    c = h / 2.0
+    δs = 0.0
+    check_hpd = false
+    E_before = NaN
+    if use_dyn
+        E_before = real(inner(ψ', H, ψ))
+        if use_qn
+            δs = max(0.0, E_before)
+            check_hpd = false
+        else
+            δs = clamp(E_before, 0.0, prop.safe_shift_eta / (c * max_re_mu))
+            check_hpd = true
+        end
+    end
+    res = spectral_step(
+        H, ψ, h;
+        p = prop.p,
+        collocation = prop.collocation,
+        endpoint = prop.endpoint,
+        shift = δs,
+        maxdim = prop.maxdim,
+        cutoff = prop.cutoff,
+        nsweeps = prop.nsweeps,
+        nsweeps_1site = prop.nsweeps_1site,
+        krylovdim = prop.krylovdim,
+        gmres_maxiter = prop.gmres_maxiter,
+        gmres_tol = prop.gmres_tol,
+        tol_sweep1 = prop.tol_sweep1,
+        init_guess = prop.init_guess,
+        spectral_width = prob.spectral_width,
+        solver = prop.solver,
+        normalize_state = true,
+        check_hpd_shift = check_hpd,
+    )
+    if use_qn && use_dyn && depth < 2
+        E_after = real(inner(res.state', H, res.state))
+        if E_after > E_before + 1e-3
+            s1 = _spectral_substep(H, ψ, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1)
+            s2 = _spectral_substep(H, s1.state, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1)
+            return (;
+                state = s2.state,
+                peak_chi_state = max(s1.peak_chi_state, s2.peak_chi_state),
+                peak_chi_stage = max(s1.peak_chi_stage, s2.peak_chi_stage),
+            )
+        end
+    end
+    return (;
+        state = res.state,
+        peak_chi_state = res.info.state_maxlinkdim,
+        peak_chi_stage = res.info.maxlinkdim,
+    )
+end
+
+function evolve_metts(
+        prob::METTSProblem,
+        ϕ::MPS,
+        β::Real,
+        prop::SpectralPropagator
+    )
+    (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
+    prop.qn_substeps >= 1 || throw(ArgumentError("qn_substeps must be >= 1"))
+    use_qn = hasqns(ϕ)
+    H = use_qn ? prob.H_qn : prob.H_dense
+    !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
+
+    widths = panel_widths_by_tau1(β / 2.0; tau1 = prop.tau1, min_last_ratio = prop.min_last_ratio)
+    rule = spectral_rule(prop.p; collocation = prop.collocation)
+    max_re_mu = maximum(real.(eigvals(rule.S_leg)))
+    use_dyn = use_qn ? (prop.dynamic_shift || prop.qn_dynamic_shift) : prop.dynamic_shift
+    n_sub = (use_qn && use_dyn) ? prop.qn_substeps : 1
+
+    ψ = copy(ϕ)
+    normalize!(ψ)
+    peak_chi_state = maxlinkdim(ψ)
+    peak_chi_stage = peak_chi_state
+
+    for h_panel in widths
+        h_sub = h_panel / n_sub
+        for _ in 1:n_sub
+            sub = _spectral_substep(H, ψ, h_sub, prop, prob, use_qn, use_dyn, max_re_mu, 0)
+            ψ = sub.state
+            peak_chi_state = max(peak_chi_state, sub.peak_chi_state)
+            peak_chi_stage = max(peak_chi_stage, sub.peak_chi_stage)
+        end
+    end
+    E_fin = real(inner(ψ', H, ψ))
+    return (;
+        state = ψ,
+        energy_rel = E_fin,
+        peak_chi_state,
+        peak_chi_stage,
+        used_qn = use_qn,
+    )
+end
+
+# ===========================================================================
+# Initial state seeding & resumable Markov chain driver
+# ===========================================================================
+
+"""
+    seed_initial_state(rng::AbstractRNG, prob::METTSProblem; mode=:hot_random, ψ_gs=nothing)
+
+Generate an initial `χ = 1` product state for a METTS Markov chain:
+- `:cold_dmrg`: Born-sample a Z-basis product state from `ψ_gs` (reduces
+  low-temperature burn-in; Zima et al. Appendix D).
+- `:hot_random`: sample a uniformly random computational Z-basis product state
+  (spanned across all particle-number and fermion-parity sectors; essential for
+  overdispersed split-`R̂` ergodicity diagnostics).
+- `:hot_x_random`: sample a uniformly random real-Hadamard X-basis product
+  state on `prob.sites_dense`.
+
+Returns `(; state, is_z_basis)`.
+"""
+function seed_initial_state(
+        rng::AbstractRNG,
+        prob::METTSProblem;
+        mode::Symbol = :hot_random,
+        ψ_gs::Union{Nothing, MPS} = nothing
+    )
+    sites_z = isnothing(prob.sites_qn) ? prob.sites_dense : prob.sites_qn
+    L = length(sites_z)
+    if mode === :cold_dmrg
+        !isnothing(ψ_gs) || throw(ArgumentError("mode = :cold_dmrg requires ψ_gs"))
+        ψ_work = copy(ψ_gs)
+        normalize!(ψ_work)
+        orthogonalize!(ψ_work, 1)
+        samp = ITensorMPS.sample!(rng, ψ_work)
+        for j in 1:L
+            samp[j] = clamp(samp[j], 1, dim(sites_z[j]))
+        end
+        return (; state = product_mps_from_sample(sites_z, samp), is_z_basis = true)
+    elseif mode === :hot_random
+        samp = [rand(rng, 1:dim(sites_z[j])) for j in 1:L]
+        return (; state = product_mps_from_sample(sites_z, samp), is_z_basis = true)
+    elseif mode === :hot_x_random
+        samp = [rand(rng, 1:dim(prob.sites_dense[j])) for j in 1:L]
+        ϕ = product_mps_from_sample(prob.sites_dense, samp)
+        gates = [_gate_itensor(real_hadamard_matrix(dim(prob.sites_dense[j])), prob.sites_dense[j]) for j in 1:L]
+        ϕ = apply(gates, ϕ)
+        normalize!(ϕ)
+        return (; state = ϕ, is_z_basis = false)
+    else
+        throw(ArgumentError("unknown seed mode = $mode (use :cold_dmrg, :hot_random, or :hot_x_random)"))
+    end
+end
+
+function _normalize_measurement(m)
+    if m isa Real
+        return Float64(m), (;)
+    elseif m isa NamedTuple
+        length(m) >= 1 || throw(ArgumentError("measure_fn returned an empty NamedTuple"))
+        first_val = Float64(first(m))
+        return first_val, m
+    else
+        throw(ArgumentError("measure_fn must return a Real or NamedTuple (got $(typeof(m)))"))
+    end
+end
+
+function _atomic_save_checkpoint(path::AbstractString, payload)
+    mkpath(dirname(abspath(path)))
+    tmp = path * ".tmp.$(getpid())"
+    open(tmp, "w") do io
+        serialize(io, payload)
+    end
+    mv(tmp, path; force = true)
+    return nothing
+end
+
+function _append_csv_row(io::IO, rec::METTSSampleRecord)
+    @printf(
+        io,
+        "%d,%.15e,%.15e,%d,%d,%d,%.6f,%.6f\n",
+        rec.step,
+        rec.observable,
+        rec.energy_rel,
+        rec.peak_chi_state,
+        rec.peak_chi_stage,
+        rec.used_qn ? 1 : 0,
+        rec.evolve_s,
+        rec.collapse_s,
+    )
+    return nothing
+end
+
+function _read_csv_records(path::AbstractString)
+    records = METTSSampleRecord[]
+    had_bad_lines = false
+    isfile(path) || return (; records, had_bad_lines)
+    for (lineno, line) in enumerate(eachline(path))
+        s = strip(line)
+        (isempty(s) || startswith(s, "#") || (lineno == 1 && startswith(s, "step,"))) && continue
+        parts = split(s, ',')
+        if length(parts) < 8
+            had_bad_lines = true
+            continue
+        end
+        step_v = tryparse(Int, parts[1])
+        obs_v = tryparse(Float64, parts[2])
+        erel_v = tryparse(Float64, parts[3])
+        chi_st = tryparse(Int, parts[4])
+        chi_sg = tryparse(Int, parts[5])
+        qn_i = tryparse(Int, parts[6])
+        ev_s = tryparse(Float64, parts[7])
+        col_s = tryparse(Float64, parts[8])
+        if any(isnothing, (step_v, obs_v, erel_v, chi_st, chi_sg, qn_i, ev_s, col_s))
+            had_bad_lines = true
+            continue
+        end
+        push!(
+            records,
+            METTSSampleRecord(
+                step_v,
+                obs_v,
+                erel_v,
+                chi_st,
+                chi_sg,
+                qn_i != 0,
+                ev_s,
+                col_s,
+                (;),
+            ),
+        )
+    end
+    return (; records, had_bad_lines)
+end
+
+"""
+    run_metts_chain(prob::METTSProblem, β::Real, prop, basis;
+                    n_steps::Int,
+                    rng::AbstractRNG = Xoshiro(1234),
+                    init_state::Union{Nothing, MPS} = nothing,
+                    seed_mode::Symbol = :hot_random,
+                    ψ_gs::Union{Nothing, MPS} = nothing,
+                    csv_path::Union{Nothing, AbstractString} = nothing,
+                    checkpoint_path::Union{Nothing, AbstractString} = nothing,
+                    checkpoint_every::Int = 25,
+                    flush_every::Int = 1,
+                    walltime_limit_s::Union{Nothing, Real} = nothing,
+                    verbose::Bool = false)
+
+Execute (or seamlessly resume) a single METTS Markov chain of `n_steps` total
+steps (burn-in + production) at inverse temperature `β`.
+
+If `checkpoint_path` already exists on disk, the chain restores `(step, ϕ, rng)`
+and existing CSV rows (if `csv_path` exists) and resumes from `step + 1` up to
+`n_steps`. When `walltime_limit_s` is set, the loop exits cleanly after saving
+a checkpoint once elapsed wall time approaches the limit.
+
+Returns `(; records, observables, completed, steps_done, next_state)`.
+"""
+function run_metts_chain(
+        prob::METTSProblem,
+        β::Real,
+        prop::_AbstractPropagator,
+        basis::_AbstractCollapseBasis;
+        n_steps::Int,
+        rng::AbstractRNG = Xoshiro(1234),
+        init_state::Union{Nothing, MPS} = nothing,
+        seed_mode::Symbol = :hot_random,
+        ψ_gs::Union{Nothing, MPS} = nothing,
+        csv_path::Union{Nothing, AbstractString} = nothing,
+        checkpoint_path::Union{Nothing, AbstractString} = nothing,
+        checkpoint_every::Int = 25,
+        flush_every::Int = 1,
+        walltime_limit_s::Union{Nothing, Real} = nothing,
+        verbose::Bool = false
+    )
+    n_steps >= 1 || throw(ArgumentError("n_steps must be >= 1"))
+    checkpoint_every >= 1 || throw(ArgumentError("checkpoint_every must be >= 1"))
+    flush_every >= 1 || throw(ArgumentError("flush_every must be >= 1"))
+
+    t_wall_start = time()
+    records = METTSSampleRecord[]
+    start_step = 1
+    local ϕ::MPS
+
+    if !isnothing(checkpoint_path) && isfile(checkpoint_path)
+        ckpt = open(deserialize, checkpoint_path)
+        start_step = Int(ckpt.next_step)
+        rng = ckpt.rng
+        # Rebind saved MPS onto live `prob` site indices (exact same dims/QNs)
+        saved_state = ckpt.next_state
+        if ckpt.is_z_basis && !isnothing(prob.sites_qn)
+            # Reconstruct exact QN product state from saved sample if available
+            if haskey(ckpt, :next_sample) && !isnothing(ckpt.next_sample)
+                ϕ = product_mps_from_sample(prob.sites_qn, ckpt.next_sample)
+            else
+                ϕ = copy(saved_state)
+                _replace_siteinds!(ϕ, prob.sites_qn)
+            end
+        else
+            ϕ = strip_qns_to_sites(saved_state, prob.sites_dense)
+        end
+        if !isnothing(csv_path) && isfile(csv_path)
+            parsed = _read_csv_records(csv_path)
+            all_recs = parsed.records
+            records = filter(r -> r.step < start_step, all_recs)
+            # Atomically rewrite CSV cleanly if crash left trailing/corrupt rows past the checkpoint
+            if parsed.had_bad_lines || length(records) != length(all_recs)
+                tmp_csv = csv_path * ".tmp.$(getpid())"
+                open(tmp_csv, "w") do io
+                    println(io, "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s")
+                    for r in records
+                        _append_csv_row(io, r)
+                    end
+                end
+                mv(tmp_csv, csv_path; force = true)
+            end
+        end
+    else
+        if !isnothing(init_state)
+            ϕ = copy(init_state)
+        else
+            ϕ = seed_initial_state(rng, prob; mode = seed_mode, ψ_gs).state
+        end
+        if !isnothing(csv_path)
+            mkpath(dirname(abspath(csv_path)))
+            open(csv_path, "w") do io
+                println(io, "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s")
+            end
+        end
+    end
+
+    csv_io = isnothing(csv_path) ? nothing : open(csv_path, "a")
+    steps_done = start_step - 1
+    completed = (start_step > n_steps)
+    last_is_z = hasqns(ϕ)
+    last_sample = nothing
+
+    try
+        for step in start_step:n_steps
+            t0 = time()
+            ev = evolve_metts(prob, ϕ, β, prop)
+            t_ev = time() - t0
+
+            obs_val, extra = _normalize_measurement(prob.measure_fn(ev.state))
+
+            t1 = time()
+            col = collapse_metts!(rng, ev.state, prob, basis, step)
+            t_col = time() - t1
+
+            ϕ = col.state
+            last_is_z = col.is_z_basis
+            last_sample = col.sample
+
+            rec = METTSSampleRecord(
+                step,
+                obs_val,
+                ev.energy_rel,
+                ev.peak_chi_state,
+                ev.peak_chi_stage,
+                ev.used_qn,
+                t_ev,
+                t_col,
+                extra,
+            )
+            push!(records, rec)
+            steps_done = step
+
+            if !isnothing(csv_io)
+                _append_csv_row(csv_io, rec)
+                if step % flush_every == 0 || step == n_steps
+                    flush(csv_io)
+                end
+            end
+
+            if verbose
+                @printf(
+                    "METTS step %d/%d: obs=%.8e, E_rel=%.6e, chi=%d/%d, qn=%s, t=%.2fs\n",
+                    step, n_steps, obs_val, ev.energy_rel,
+                    ev.peak_chi_state, ev.peak_chi_stage, string(ev.used_qn), t_ev + t_col
+                )
+            end
+
+            need_ckpt = !isnothing(checkpoint_path) && (step % checkpoint_every == 0 || step == n_steps)
+            near_limit = !isnothing(walltime_limit_s) && (time() - t_wall_start >= Float64(walltime_limit_s))
+
+            if need_ckpt || (near_limit && !isnothing(checkpoint_path))
+                !isnothing(csv_io) && flush(csv_io)
+                _atomic_save_checkpoint(
+                    checkpoint_path,
+                    (;
+                        next_step = step + 1,
+                        next_state = ϕ,
+                        is_z_basis = last_is_z,
+                        next_sample = last_sample,
+                        rng = copy(rng),
+                    ),
+                )
+            end
+
+            if near_limit && step < n_steps
+                completed = false
+                break
+            end
+        end
+        completed = (steps_done >= n_steps)
+    finally
+        !isnothing(csv_io) && close(csv_io)
+    end
+
+    observables = [r.observable for r in records]
+    return (; records, observables, completed, steps_done, next_state = ϕ)
+end
+
+end # module METTS

@@ -10,15 +10,24 @@
 using Test
 using ITensors, ITensorMPS
 using LinearAlgebra
+using Random
+using Statistics
 
+include(joinpath(@__DIR__, "..", "src", "grids.jl"))
 include(joinpath(@__DIR__, "..", "src", "trapezoid.jl"))
 include(joinpath(@__DIR__, "..", "src", "heun.jl"))
 include(joinpath(@__DIR__, "..", "src", "spectral.jl"))
+include(joinpath(@__DIR__, "..", "src", "mcmc_stats.jl"))
+include(joinpath(@__DIR__, "..", "src", "metts.jl"))
+using .Grids
 using .Trapezoid
 using .Heun
 using .Spectral
+using .MCMCStats
+using .METTS
 
 include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
+include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
 
 @testset "imaginary_time_evo suite" begin
     L = 6
@@ -288,5 +297,162 @@ include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
         @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :hw)
         @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :hw_auto)
         @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :auto)
+    end
+
+    @testset "Logarithmic grids & pole guards" begin
+        edges_p = panel_edges(1024.0, 16)
+        @test length(edges_p) == 17
+        @test edges_p[1] == 0.0 && edges_p[end] == 1024.0
+        @test isapprox(edges_p[2], 1024.0 / 2^15; atol = 1e-14)
+
+        g512 = panel_grid_by_tau1(512.0; tau1 = 0.01, n = 4)
+        @test g512.edges[1] == 0.0 && g512.edges[2] == 0.01 && g512.edges[end] == 512.0
+        @test length(g512.edges) == 18 # 17 panels: 0, 0.01, ..., 327.68, 512.0
+        @test isapprox(g512.edges[end - 1], 327.68; atol = 1e-12)
+        @test length(g512.dts) == 68
+        @test isapprox(sum(g512.dts), 512.0; atol = 1e-12)
+        @test isapprox(sum(panel_widths_by_tau1(512.0; tau1 = 0.01)), 512.0; atol = 1e-12)
+
+        # Sliver merge guard & small τmax <= tau1
+        @test panel_edges_by_tau1(0.005; tau1 = 0.01) == [0.0, 0.005]
+        e_merged = panel_edges_by_tau1(0.0205; tau1 = 0.01, min_last_ratio = 0.25)
+        @test e_merged == [0.0, 0.01, 0.0205]
+        @test_throws ArgumentError panel_edges_by_tau1(0.0)
+        @test_throws ArgumentError panel_grid_by_tau1(1.0; n = 0)
+
+        # Explicit positive-semidefinite pole guards
+        @test_throws ArgumentError trapezoid_step(H_s, ψ0, 2.0; shift = 1.0, check_hpd_shift = true)
+        @test_throws ArgumentError spectral_step(H_s, ψ0, 2.0; p = 3, collocation = :radau_iia, shift = 5.0, check_hpd_shift = true)
+        r_zero_cut = trapezoid_step(Hq_s, ψq0, 0.1; shift = 0.1, maxdim = 64, cutoff = 0.0, nsweeps = 1, check_hpd_shift = true)
+        @test r_zero_cut.info.state_maxlinkdim == r_zero_cut.info.maxlinkdim
+    end
+
+    @testset "MCMC statistical diagnostics" begin
+        rng = Xoshiro(2026)
+        # i.i.d. white noise: τ_int ≈ 0.5
+        iid = randn(rng, 2000)
+        st_iid = autocorrelation_time(iid)
+        @test 0.45 <= st_iid.tau_int <= 0.75
+        @test st_iid.n_eff > 1300.0
+
+        # AR(1) with φ = 0.6 => exact τ_int = 0.5 * (1 + φ)/(1 - φ) = 2.0
+        φ = 0.6
+        ar = Vector{Float64}(undef, 4000)
+        ar[1] = randn(rng)
+        for t in 2:length(ar)
+            ar[t] = φ * ar[t - 1] + sqrt(1 - φ^2) * randn(rng)
+        end
+        st_ar = autocorrelation_time(ar)
+        @test 1.3 <= st_ar.tau_int <= 2.8
+        bins = binning_analysis(ar; min_bins = 16)
+        @test length(bins) >= 4
+        @test bins[end].se > bins[1].se
+
+        # Student-t critical values
+        @test isapprox(student_t_975(1), 12.7062047; atol = 1e-6)
+        @test isapprox(student_t_975(100), 1.9839715; atol = 1e-5)
+
+        # Split-R̂ distinguishes mixed vs trapped chains
+        mixed = [randn(Xoshiro(100 + c), 400) for c in 1:4]
+        trapped = [randn(Xoshiro(100 + c), 400) .+ (c <= 2 ? 0.0 : 4.0) for c in 1:4]
+        @test split_rhat(mixed) < 1.05
+        @test split_rhat(trapped) > 2.0
+        agg = aggregate_chains(mixed; burn_in = 20)
+        @test agg.n_chains == 4 && agg.n_samples_total == 4 * 380
+        @test isfinite(agg.se_interchain) && isfinite(agg.se_pooled)
+        # Equal-length weighted SE must match exact std(chain_means)/sqrt(C)
+        @test isapprox(agg.se_interchain, std(agg.chain_means; corrected = true) / sqrt(4); rtol = 1e-12)
+        # Unequal chain lengths stay finite and positive
+        unequal = [mixed[1][1:120], mixed[2][1:200], mixed[3][1:300], mixed[4][1:400]]
+        agg_u = aggregate_chains(unequal; burn_in = 20)
+        @test agg_u.n_samples_total == 100 + 180 + 280 + 380
+        @test isfinite(agg_u.se_interchain) && agg_u.se_interchain > 0.0
+    end
+
+    @testset "Anderson dual-geometry & METTS engine" begin
+        # Frozen 29-site adapol bath & MPO bond dimensions
+        bath29 = load_anderson_bath()
+        @test bath29.N_B == 29
+        @test isapprox(sum(bath29.V2), 1.0; atol = 1e-5)
+        @test bath29.eps[15] == 0.0
+        @test maxlinkdim(anderson_mpo(anderson_sites(29; geometry = :electron), bath29.eps, bath29.V, 8.0; geometry = :electron).H) == 6
+        H_tb29 = anderson_mpo(anderson_sites(29; geometry = :two_branch_fermion), bath29.eps, bath29.V, 8.0; geometry = :two_branch_fermion).H
+        @test maxlinkdim(H_tb29) == 4 && linkdim(H_tb29, 30) == 3
+
+        # Real orthogonal collapse matrices stay Float64 and unitary
+        for d in (2, 4)
+            Hmat = real_hadamard_matrix(d)
+            @test eltype(Hmat) === Float64
+            @test maximum(abs.(Hmat' * Hmat - I)) < 1e-14
+            Qmat = real_random_orthogonal_matrix(Xoshiro(d), d)
+            @test eltype(Qmat) === Float64
+            @test maximum(abs.(Qmat' * Qmat - I)) < 1e-14
+        end
+
+        # Small N_B = 3 exact ED parity & excited Z-sector zero-leakage
+        bath3 = small_anderson_bath(3)
+        ed3 = anderson_exact_thermal(bath3.eps, bath3.V, 8.0, [2.0, 8.0])
+        tb3 = build_anderson_metts_problem(bath3.eps, bath3.V, 8.0; geometry = :two_branch_fermion, hybrid_qn = true)
+        el3 = build_anderson_metts_problem(bath3.eps, bath3.V, 8.0; geometry = :electron, hybrid_qn = true)
+        @test abs(tb3.E0 - ed3.E0) < 1e-10
+        @test abs(el3.E0 - ed3.E0) < 1e-10
+        @test abs(tb3.D0 - ed3.D0) < 1e-8
+        @test abs(el3.D0 - ed3.D0) < 1e-8
+        @test tb3.variance < 1e-10
+        @test tb3.Lambda >= ed3.Lambda - 1e-10
+
+        # Z-sector zero-leakage at β = 1024 (N_up = 1, N_dn = 1 vs GS N = 4)
+        ϕ_exc = product_mps_from_sample(tb3.sites_qn, [1, 1, 1, 2, 2, 1, 1, 1])
+        flux_exc = flux(ϕ_exc)
+        E_sec_rel, ψ_sec = dmrg(tb3.prob.H_qn, ϕ_exc; nsweeps = 8, maxdim = [20, 60], cutoff = 1e-12, outputlevel = 0)
+        D_sec = measure_double_occupancy(ψ_sec, tb3.meta)
+        ev_r = evolve_metts(tb3.prob, ϕ_exc, 1024.0, SpectralPropagator(tau1 = 0.02, p = 3, collocation = :radau_iia, maxdim = 64, cutoff = 1e-10, nsweeps = 2))
+        @test ev_r.used_qn && flux(ev_r.state) == flux_exc
+        @test abs(ev_r.energy_rel - E_sec_rel) < 1e-6
+        @test abs(measure_double_occupancy(ev_r.state, tb3.meta) - D_sec) < 1e-6
+
+        # Multi-scale excited QN-sector cooling regression (N_B = 5, L = 12):
+        # catches Radau IIA 1/z algebraic stalling when sector E_min > E0.
+        bath5 = small_anderson_bath(5)
+        tb5 = build_anderson_metts_problem(bath5.eps, bath5.V, 8.0; geometry = :two_branch_fermion, hybrid_qn = true, dmrg_maxdim = [20, 60])
+        samp5 = fill(1, tb5.meta.L)
+        pos_u5 = [s for (b, s) in tb5.meta.bath_up_map if bath5.eps[b] > 0.0]
+        pos_d5 = [s for (b, s) in tb5.meta.bath_dn_map if bath5.eps[b] > 0.0]
+        samp5[pos_u5[1]] = 2; samp5[pos_d5[1]] = 2
+        samp5[tb5.meta.j_up] = 2; samp5[tb5.meta.j_dn] = 2
+        ϕ5 = product_mps_from_sample(tb5.sites_qn, samp5)
+        E5_sec, ψ5_sec = dmrg(tb5.prob.H_qn, ϕ5; nsweeps = 10, maxdim = [20, 60, 100], cutoff = 1e-12, outputlevel = 0)
+        D5_sec = measure_double_occupancy(ψ5_sec, tb5.meta)
+        @test E5_sec > 0.2
+        ev5_r = evolve_metts(tb5.prob, ϕ5, 256.0, SpectralPropagator(tau1 = 0.01, p = 3, collocation = :radau_iia, maxdim = 100, cutoff = 1e-10, nsweeps = 2, gmres_tol = 1e-7))
+        ev5_t = evolve_metts(tb5.prob, ϕ5, 256.0, TrapezoidPropagator(tau1 = 0.01, n = 4, maxdim = 100, cutoff = 1e-10, nsweeps = 1, gmres_tol = 1e-7))
+        @test abs(ev5_r.energy_rel - E5_sec) < 1e-5
+        @test abs(measure_double_occupancy(ev5_r.state, tb5.meta) - D5_sec) < 1e-5
+        @test abs(ev5_t.energy_rel - E5_sec) < 1e-5
+        @test abs(measure_double_occupancy(ev5_t.state, tb5.meta) - D5_sec) < 1e-5
+
+        # Hybrid QN-Z / Dense-X METTS chain + WindowedXZBasis + atomic checkpoint/resume parity (incl. corrupt tail)
+        prop = SpectralPropagator(tau1 = 0.05, p = 3, collocation = :radau_iia, maxdim = 32, cutoff = 1e-10, nsweeps = 2)
+        core = anderson_core_sites(bath3.eps, tb3.meta; energy_window = 0.1)
+        basis_w = WindowedXZBasis(core; outer_rot_prob = 0.5)
+        full = run_metts_chain(tb3.prob, 2.0, prop, basis_w; n_steps = 8, rng = Xoshiro(314), seed_mode = :hot_random)
+        @test length(full.observables) == 8
+        @test any(r -> r.used_qn, full.records) && any(r -> !r.used_qn, full.records)
+        @test all(r -> 0.0 <= r.observable <= 1.0 + 1e-10, full.records)
+
+        mktempdir() do dir
+            csv_p = joinpath(dir, "c.csv")
+            ckpt_p = joinpath(dir, "c.jls")
+            p1 = run_metts_chain(tb3.prob, 2.0, prop, basis_w; n_steps = 4, rng = Xoshiro(314), seed_mode = :hot_random, csv_path = csv_p, checkpoint_path = ckpt_p, checkpoint_every = 4)
+            # Simulate SIGKILL leaving a partial truncated trailing row past the checkpoint
+            open(csv_p, "a") do io
+                write(io, "5,0.041,1.2e-2,12,12,1,0.12,CORRUPT")
+            end
+            p2 = run_metts_chain(tb3.prob, 2.0, prop, basis_w; n_steps = 8, rng = Xoshiro(1), seed_mode = :hot_random, csv_path = csv_p, checkpoint_path = ckpt_p, checkpoint_every = 4)
+            @test p1.steps_done == 4 && p2.completed && p2.steps_done == 8
+            @test maximum(abs.(p2.observables .- full.observables)) < 1e-12
+            # Verify atomic rewrite scrubbed the corrupt line and produced exact 1 header + 8 data lines
+            @test length(readlines(csv_p)) == 9
+        end
     end
 end

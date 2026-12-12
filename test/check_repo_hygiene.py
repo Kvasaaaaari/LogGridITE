@@ -163,16 +163,21 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
             if p.is_file() and p.suffix.lower() in {".png", ".pdf"}:
                 errors.append(f"Plot belongs in test/fig/figures/, not data/: {p.name}")
 
-    # cluster_results/: kebab-case campaign dirs with compare_meta.csv + manifest*.txt
+    # cluster_results/: kebab-case campaign dirs with compare_meta.csv (Fig 1/2)
+    # or metts_summary.csv (METTS campaigns), plus manifest*.txt
     cr_dir = root / "cluster_results"
     if cr_dir.exists():
         for p in cr_dir.iterdir():
             if not p.is_dir() or p.name == "logs":
                 continue
-            if not re.match(r"^[a-z0-9-]+-L\d+-P\d+-[a-z0-9-]+$", p.name):
+            is_lp_dir = bool(re.match(r"^[a-z0-9-]+-L\d+-P\d+-[a-z0-9-]+$", p.name))
+            is_metts_dir = bool(re.match(r"^[a-z0-9-]+-metts-[a-z0-9-]+$", p.name))
+            if not (is_lp_dir or is_metts_dir):
                 errors.append(f"cluster_results/ dir violates naming spec: {p.name}")
-            if not (p / "compare_meta.csv").is_file():
+            if is_lp_dir and not (p / "compare_meta.csv").is_file():
                 errors.append(f"cluster_results/{p.name} missing compare_meta.csv")
+            if is_metts_dir and not (p / "metts_summary.csv").is_file():
+                errors.append(f"cluster_results/{p.name} missing metts_summary.csv")
             if not list(p.glob("manifest*.txt")):
                 errors.append(f"cluster_results/{p.name} missing manifest*.txt")
 

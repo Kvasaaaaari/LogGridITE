@@ -90,16 +90,11 @@ end
 
 mps_energy(ψ::MPS, H::MPO) = real(inner(ψ', H, ψ)) / real(inner(ψ, ψ))
 
-# panel grid of the paper: P panels with endpoints {0, τmax/2^(P-j)} and
-# n uniform steps per panel
-function panel_grid(τmax::Real, P::Int, n::Int)
-    edges = [j == 0 ? 0.0 : τmax / 2^(P - j) for j in 0:P]
-    dτ = Float64[]
-    for i in 1:P
-        append!(dτ, fill((edges[i + 1] - edges[i]) / n, n))
-    end
-    return dτ
+# Reuse canonical log-grid definitions from src/grids.jl
+if !isdefined(@__MODULE__, :Grids)
+    include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
 end
+using .Grids: panel_edges, panel_grid, panel_edges_by_tau1, panel_widths_by_tau1, panel_grid_by_tau1
 
 # overlap error sqrt(1 - |<a|b>|^2) for normalized vectors (small-N dense checks)
 function overlap_error(a::AbstractVector, b::AbstractVector)

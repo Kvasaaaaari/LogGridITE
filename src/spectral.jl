@@ -715,6 +715,7 @@ function spectral_step(
         solver::Symbol = :coupled,
         spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
+        check_hpd_shift::Bool = false,
         return_stage::Bool = false,
         outputlevel::Int = 0
     )
@@ -758,6 +759,18 @@ function spectral_step(
 
     rule = spectral_rule(p; collocation)
     c = h / 2
+    if check_hpd_shift && shift > 0
+        max_re_mu = maximum(real.(eigvals(rule.S_leg)))
+        if c * shift * max_re_mu >= 1.0
+            throw(
+                ArgumentError(
+                    "pole/coercivity guard triggered for positive-semidefinite MPO: " *
+                    "(h/2)*shift*max(Re(eig(S_leg))) = $(c * shift * max_re_mu) >= 1 " *
+                    "(h=$h, shift=$shift, p=$p, collocation=$collocation)"
+                )
+            )
+        end
+    end
     stiff_scale = isnothing(spectral_width) ? abs(shift) : Float64(spectral_width)
     eff_init, c_eff = _resolve_init_mode(init_guess, p, c, stiff_scale, maxlinkdim(ψ))
     Hψ = eff_init === :rhs ? nothing : apply(H, ψ; alg = "densitymatrix", maxdim, cutoff)
@@ -895,7 +908,8 @@ function spectral_step(
         p, collocation, nsweeps, nsweeps_1site,
         maxlinkdim = chi_stage, stage_rank,
         state_maxlinkdim = maxlinkdim(ψb),
-        endpoint = eff_endpoint
+        endpoint = eff_endpoint,
+        shift = Float64(shift)
     )
     return return_stage ? (; state = ψb, c0, info, stage = stage_out) : (; state = ψb, c0, info)
 end

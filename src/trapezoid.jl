@@ -88,8 +88,8 @@ function _trapezoid_rhs_with_norm(
         b = +(ψscaled, (-c) * Hψ; alg = "directsum")
         truncate(b; maxdim, cutoff)
     elseif add_alg == "densitymatrix"
-        add_cutoff = if shift == 0.0
-            cutoff
+        add_cutoff = if shift == 0.0 || cutoff == 0.0
+            Float64(cutoff)
         else
             # Counteract incoherent Tr(ρ_ψ + ρ_Hψ) ≈ 2 (c*shift)^2 inflation.
             trace_scale = (1 + c * shift)^2 * real(inner(ψ, ψ)) + (c * Hψ_norm)^2
@@ -212,6 +212,7 @@ function trapezoid_step(
         init_guess::Symbol = :auto,
         spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
+        check_hpd_shift::Bool = false,
         outputlevel::Int = 0
     )
     (isfinite(Δτ) && Δτ > 0) || throw(ArgumentError("Δτ must be finite and positive"))
@@ -223,6 +224,14 @@ function trapezoid_step(
     (isnothing(spectral_width) || (isfinite(spectral_width) && spectral_width >= 0)) ||
         throw(ArgumentError("spectral_width must be finite and >= 0"))
     c = Δτ / 2
+    if check_hpd_shift && (1 - c * shift <= 0)
+        throw(
+            ArgumentError(
+                "pole/indefiniteness guard triggered for positive-semidefinite MPO: " *
+                "1 - (Δτ/2)*shift = $(1 - c * shift) <= 0 (Δτ=$Δτ, shift=$shift)"
+            )
+        )
+    end
 
     if outputlevel >= 1
         @printf("trapezoid step: Δτ = %.6g, shift = %.6g\n", Δτ, shift)
@@ -272,7 +281,12 @@ function trapezoid_step(
         normalize!(x)
     end
 
-    return (; state = x, rhs = b, info = (; nsweeps, maxlinkdim = maxlinkdim(x)))
+    χ_fin = maxlinkdim(x)
+    return (;
+        state = x,
+        rhs = b,
+        info = (; nsweeps, maxlinkdim = χ_fin, state_maxlinkdim = χ_fin, shift = Float64(shift))
+    )
 end
 
 end # module Trapezoid
