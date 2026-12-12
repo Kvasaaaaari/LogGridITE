@@ -108,12 +108,12 @@ shared memory; neither agent keeps state elsewhere.
 |---|---|---|---|
 | — | — | — | — |
 
-Last reviewed commit — by claude: `bd1fa95` (R-2/R-7 range
-`7039818..bd1fa95`, reviewed on the working tree before commit, 2026-12-12:
-`check_repo_hygiene.py` 0 issues, `pytest` 11/11,
-`julia --project=. test/runtests.jl` 178/178; findings R-16–R-19); by antigravity: `28220d8`
+Last reviewed commit — by claude: `15d21d6` (R-12–R-16 and $\beta=32$ archive
+`28220d8..15d21d6`, 2026-12-12 via `agent-bridge` thread `t-134d5405`: PASS WITH NITS;
+`check_repo_hygiene.py` 0 issues, `pytest` 11/11, `ruff` clean,
+`julia --project=. test/runtests.jl` 199/199; R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 199/199 pass).
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).
 
 ## 7. Open review items and follow-ups
 
@@ -144,7 +144,7 @@ Last reviewed commit — by claude: `bd1fa95` (R-2/R-7 range
   Owner: user.
 - **R-19** Minor: `scripts/compare_heisenberg.jl` and `scripts/plot_compare.py`
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
-  now defaults to `cluster_results/local-anderson-metts`); pick an output
+  now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
 
 ## 8. HPC profile (LMU `kng`)

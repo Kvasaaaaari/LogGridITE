@@ -224,8 +224,15 @@ engine handles the two regimes separately (`_trapezoid_substep`,
    the substep is bisected recursively up to depth 2 (`dt / 2` or `h / 2`,
    capped at 16 bisections per METTS step).  If the energy increase persists
    at depth 2, the step fails loudly with an error instead of accepting a
-   pole-corrupted state.  Each `evolve_metts` call records `qn_bisections`
-   and `max_qn_shift_ratio` ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{rel}})$).
+   pole-corrupted state; because checkpoint resume replays the saved RNG
+   stream, recovering a chain that trips this guard requires re-running with
+   smaller `tau1`, finer `n` / `qn_substeps`, or `ITE_QN_DYNAMIC_SHIFT=0`.
+   Each `evolve_metts` call records `qn_bisections` and
+   `max_qn_shift_ratio` ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{fin}})$),
+   which is a lower bound on the pole proximity
+   $c_{\mathrm{eff}}(\delta s - E_{\min}(\mathrm{sector}))$ since
+   $E_{\mathrm{fin}} \ge E_{\min}(\mathrm{sector})$ (actual pole safety is
+   enforced by the energy-monotonicity guard).
 
 ---
 
@@ -381,11 +388,11 @@ $\varepsilon_d = -4$, $\beta = 32$ ($\tau_{\max} = 16$), `TrapezoidPropagator`
 |---|---|---|
 | DMRG ground state (`14` sweeps, `210.7 s`, `th-cl-hua17`) | $E_0 = -9.607323714043$, $D(0) = 5.936254\times 10^{-2}$ | $\operatorname{var}(H) = 3.965\times 10^{-6}$, $\chi_{\mathrm{gs}} = 200$; `:electron` DMRG gives $D(0) = 5.936131\times 10^{-2}$ ($\Delta = 1.23\times 10^{-6}$); sweep-14 $E_0$ drop is $4.48\times 10^{-5}$ (geometric tail $\approx -2.2\times 10^{-4}$; default `ITE_DMRG_NSWEEPS` raised to 24 for future runs) |
 | Thermal double occupancy $D(\beta=32)$ | `5.873970e-2 ± 3.502e-5` (95% CI, `N = 2696`) | 1σ inter-chain SE `1.717e-5` vs. pooled SE `1.715e-5` vs. blocking ($b = 4, 8$) `1.72e-5` |
-| Pomeranchuk suppression $1 - D(T)/D(0)$ | **`1.0492% ± 0.0590%`** (`1.0492e-2 ± 5.899e-4`) | ~36σ above zero |
-| Thermal excitation energy $\langle H\rangle_{\beta=32} - E_0$ | `0.15090 ± 0.00150` (95% CI) | Exact $U = 0$ 30-orbital bath thermal energy at $\beta = 32$ is `0.15182` |
-| Mixing and stationarity | `split-R̂(D) = 1.00415`, `split-R̂(E_rel) = 1.00405`, $\tau_{\mathrm{int}} = 0.615$ (max `1.349`), $N_{\mathrm{eff}} = 2332.6$ (`86.5%`) | ACF $\rho(1) = +0.129$, $\rho(2) = +0.024$, $\rho(3) = -0.002$; cold vs. hot chains agree within `0.06σ` for all `burn_in >= 2` |
+| Pomeranchuk suppression $1 - D(T)/D(0)$ | **`1.0492% ± 0.0590%`** (`1.0492e-2 ± 5.899e-4`) | ~36σ above zero (MCMC statistical CI only; excludes finite-sweep DMRG systematic on $D(0)$, bounded by `1.23e-6` two-branch vs. electron difference; re-verify at `ITE_DMRG_NSWEEPS=24`) |
+| Thermal excitation energy $\langle H\rangle_{\beta=32} - E_0$ | `0.15090 ± 0.00150` (95% CI) | Referenced to 14-sweep $E_0$ (biased low by $\approx 2.2\times 10^{-4}$, well inside CI); free $U = 0$ thermal energy $2\sum_{k=1}^{30} |\omega_k|/(e^{\beta|\omega_k|}+1)$ from `bath_semicircular_b1024_tol1e-6.csv` eigenvalues $\omega_k$ is `0.15182` |
+| Mixing and stationarity | `split-R̂(D) = 1.00415`, `split-R̂(E_rel) = 1.00405`, $\tau_{\mathrm{int}} = 0.615$ (max `1.349`), $N_{\mathrm{eff}} = 2332.6$ (`86.5%`) | From committed `chains/*.csv`: ACF $\rho(1) = +0.129$, $\rho(2) = +0.024$, $\rho(3) = -0.002$; blocking SE ($b=4, 8$) `1.72e-5`; odd (`cold_dmrg`) vs. even (`hot_random`) chains agree within `0.06σ` for all `burn_in >= 2` |
 | Alternating $Z \leftrightarrow X$ systematic check (`32` paired chains) | `D_Z = 5.87194e-2 ± 2.97e-5` (`0.00%` sat, max $\chi = 140$) vs. `D_X = 5.87592e-2 ± 1.28e-5` (`75.15%` sat at $\chi = 200$) | Paired $\Delta D(Z - X) = -3.98\times 10^{-5} \pm 2.99\times 10^{-5}$ (`-1.33σ`), $\Delta E(Z - X) = +2.47\times 10^{-3} \pm 1.51\times 10^{-3}$ (`+1.64σ`): no `maxdim = 200` bias detected at $\beta = 32$ (95% bound $\lesssim 1.0\times 10^{-4}$); check `maxdim ∈ {200, 300, 400}` before $\beta \in \{128, 256\}$ |
-| Walltime, RSS and wall-limit behavior | `100.42 core-h` evolution (`85.0%` `Dense-X`, `15.0%` `QN-Z`), `PeakRSS = 1.83–2.23 GiB`; uncontended Rome `2.86 h`/100 steps vs. Broadwell `hua*` `3.84 h` (`1.34×`) | 4 chains (`1, 2, 5, 30`: `90–98/100` steps) exited cleanly via `SLURM_JOB_END_TIME` at `wall_limit = 13459–13501 s` with zero SLURM kills, confirming `SLURM_JOB_END_TIME` is exported on `kng` |
+| Walltime, RSS and wall-limit behavior | `100.42 core-h` evolution (`85.0%` `Dense-X`, `15.0%` `QN-Z`, from `chains/*.csv`); from local SLURM logs/`sacct`: `PeakRSS = 1830.5–2227.6 MiB` (`1.79–2.18 GiB`), uncontended Rome `2.86 h`/100 steps vs. Broadwell `hua*` `3.84 h` (`1.34×`) | 4 chains (`1, 2, 5, 30`: `90–98/100` steps in `chains/*.csv`) exited cleanly via `SLURM_JOB_END_TIME` at `wall_limit = 13459–13501 s` (from local SLURM logs) with zero SLURM kills, confirming `SLURM_JOB_END_TIME` is exported on `kng` |
 
 **Same-node geometry & stepper comparison (`18658232`, `th-cl-hua17`, TTFX-stripped, $\beta = 32$, `compare_geometry_stepper_U8_b32.csv`):**
 

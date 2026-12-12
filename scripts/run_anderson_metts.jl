@@ -55,7 +55,7 @@ function _env_bool(key::String, default::Bool)
 end
 
 function _parse_config(args)
-    outdir = length(args) >= 1 ? args[1] : get(ENV, "OUT", "cluster_results/local-anderson-metts")
+    outdir = length(args) >= 1 ? args[1] : get(ENV, "OUT", "outputs/anderson_metts")
     stage = Symbol(lowercase(strip(get(ENV, "ITE_STAGE", "prep"))))
     geometry = Symbol(lowercase(strip(get(ENV, "ITE_GEOMETRY", "two_branch_fermion"))))
     stepper = Symbol(lowercase(strip(get(ENV, "ITE_STEPPER", "trapezoid"))))
@@ -104,18 +104,20 @@ function _parse_config(args)
         [parse(Int, strip(x)) for x in split(maxdim_probe_raw, ',') if !isempty(strip(x))]
     end
 
-    # Optional walltime ceiling (seconds); auto-computed from SLURM_JOB_END_TIME when available.
-    # When driven by SLURM_JOB_END_TIME, pass total remaining allocation plus dynamic margin
-    # max(wall_margin, 2 * max_step_s) to run_metts_chain (R-14).
+    # Optional walltime ceiling (seconds); when driven by SLURM_JOB_END_TIME,
+    # store the absolute epoch end time and compute remaining budget inside
+    # run_stage_metts right before run_metts_chain so bundle/cache load time is
+    # accounted for (R-14).
     wall_limit_env = strip(get(ENV, "ITE_WALLTIME_LIMIT_S", ""))
     wall_margin = _env_float("ITE_WALLTIME_MARGIN_S", 600.0)
     walltime_missing_slurm_end = false
+    slurm_end_epoch = nothing
     if !isempty(wall_limit_env)
         walltime_limit_s = parse(Float64, wall_limit_env)
         walltime_margin_s = 0.0
     elseif haskey(ENV, "SLURM_JOB_END_TIME")
-        rem_total = parse(Float64, ENV["SLURM_JOB_END_TIME"]) - time()
-        walltime_limit_s = rem_total > 60.0 ? rem_total : nothing
+        slurm_end_epoch = parse(Float64, ENV["SLURM_JOB_END_TIME"])
+        walltime_limit_s = nothing
         walltime_margin_s = wall_margin
     else
         walltime_limit_s = nothing
@@ -131,7 +133,7 @@ function _parse_config(args)
         bath_path, bath_nb, n_steps, burn_in, base_seed, chain_id,
         ckpt_every, flush_every, probe_steps, prep_compare, compare_beta,
         dmrg_nsweeps, dmrg_cutoff, maxdim_probe,
-        walltime_limit_s, walltime_margin_s, walltime_missing_slurm_end,
+        walltime_limit_s, walltime_margin_s, slurm_end_epoch, walltime_missing_slurm_end,
     )
 end
 
@@ -437,10 +439,18 @@ function run_stage_metts(cfg)
     if cfg.walltime_missing_slurm_end
         println("WARNING: SLURM_JOB_ID is set but SLURM_JOB_END_TIME is absent; no automatic walltime guard is active (set ITE_WALLTIME_LIMIT_S explicitly).")
     end
+    eff_wall_limit = if !isnothing(cfg.walltime_limit_s)
+        cfg.walltime_limit_s
+    elseif !isnothing(cfg.slurm_end_epoch)
+        rem_total = cfg.slurm_end_epoch - time()
+        rem_total > 60.0 ? rem_total : nothing
+    else
+        nothing
+    end
     @printf(
         "STAGE metts | chain=%d | geometry=%s | U=%.4g | β=%.4g | stepper=%s | seed=%s | n_steps=%d | wall_limit=%s (min_margin=%.0fs)\n",
         cid, string(cfg.geometry), cfg.U, cfg.β, string(cfg.stepper), string(eff_seed_mode),
-        cfg.n_steps, isnothing(cfg.walltime_limit_s) ? "none" : @sprintf("%.0fs", cfg.walltime_limit_s),
+        cfg.n_steps, isnothing(eff_wall_limit) ? "none" : @sprintf("%.0fs", eff_wall_limit),
         cfg.walltime_margin_s
     )
     res = run_metts_chain(
@@ -453,7 +463,7 @@ function run_stage_metts(cfg)
         checkpoint_path = ckpt_path,
         checkpoint_every = cfg.ckpt_every,
         flush_every = cfg.flush_every,
-        walltime_limit_s = cfg.walltime_limit_s,
+        walltime_limit_s = eff_wall_limit,
         walltime_margin_s = cfg.walltime_margin_s,
         verbose = _env_bool("ITE_VERBOSE", false),
     )

@@ -323,7 +323,8 @@ Per-step diagnostic record produced by [`run_metts_chain`](@ref), storing the
 chain step index, scalar primary observable, optional extra observables,
 energy `E_rel = ⟨ψ|H_E0|ψ⟩`, peak state/stage bond dimension, evolution wall
 time, collapse wall time, QN-mode flag, and QN dynamic-shift diagnostics
-(`qn_bisections`, `max_qn_shift_ratio = max c*(s - E_rel)`).
+(`qn_bisections`, `max_qn_shift_ratio = max c_eff*(s - E_fin)`, a lower bound
+on the pole proximity `c_eff*(s - E_min(sector))` since `E_fin >= E_min(sector)`).
 """
 struct METTSSampleRecord
     step::Int

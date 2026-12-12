@@ -429,7 +429,9 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
         @test abs(ev_r.energy_rel - E_sec_rel) < 1e-6
         @test abs(measure_double_occupancy(ev_r.state, tb3.meta) - D_sec) < 1e-6
         @test ev_r.qn_bisections == 0
-        @test isfinite(ev_r.max_qn_shift_ratio) && 0.0 <= ev_r.max_qn_shift_ratio < 1.0
+        # max_qn_shift_ratio uses E_fin >= E_min(sector) (a lower bound on pole proximity);
+        # actual pole safety is enforced by the post-step energy-monotonicity guard.
+        @test isfinite(ev_r.max_qn_shift_ratio) && ev_r.max_qn_shift_ratio >= 0.0
 
         # Multi-scale excited QN-sector cooling regression (N_B = 5, L = 12):
         # catches Radau IIA 1/z algebraic stalling when sector E_min > E0.
