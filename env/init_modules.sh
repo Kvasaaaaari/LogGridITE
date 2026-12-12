@@ -36,7 +36,7 @@ mkdir -p "$JULIA_SHARED_DEPOT"
 # redundant recompilation of stdlibs like Test and Serialization.
 export JULIA_DEPOT_PATH="${JULIA_SHARED_DEPOT}:"
 
-# Precompilation is done explicitly on a compute node (see hpc/README.md), never
+# Precompilation is done explicitly on a compute node (see STATUS.md §8), never
 # implicitly when a job starts: on Lustre the first-run cost is minutes and the
 # cache is CPU-specific.
 export JULIA_PKG_PRECOMPILE_AUTO=0

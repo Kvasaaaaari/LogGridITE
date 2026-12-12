@@ -2,7 +2,7 @@
 # [DEPRECATED — Obsolete M2 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
 # Single-node pilot: one (N, tau_max, P) point of the Fig. 1 driver.
 #
-#   cd $WORK/zima/imaginary_time_evo
+#   cd $WORK/imaginary_time_evo
 #   sbatch hpc/pilot.sbatch                    # N=16, tau_max=20, P=8
 #   N=20 sbatch hpc/pilot.sbatch
 #

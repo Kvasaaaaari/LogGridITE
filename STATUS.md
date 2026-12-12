@@ -69,7 +69,7 @@ One canonical document per topic; any other place links instead of restating.
 | small-system ED checks (only place for these numbers) | [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | Telum port | [`docs/telum_migration.md`](docs/telum_migration.md), [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md), [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md) |
 | solver background, reference code | [`ref/README.md`](ref/README.md) |
-| cluster jobs | `hpc/*.sbatch` headers, `env/` |
+| cluster jobs, HPC profile | §8, `hpc/*.sbatch` headers, `env/` |
 | dated snapshots (never canonical) | [`reports/README.md`](reports/README.md) |
 
 ## 5. Collaboration: Claude + Antigravity
@@ -127,3 +127,34 @@ commits `576dda4`, `42bb033` only skimmed); by antigravity: —.
 - **R-8** Mark each `cluster_results/` campaign `canonical` or `superseded`
   in its manifest; unify the `paper-L100-` / `paper-itensor-L100-` prefixes
   for new campaigns.
+- **R-10** Run provenance: archived campaign `18623170` (Radau) ran with
+  `commit=dd0e376 dirty=13`, so it cannot be reproduced from the commit alone.
+  Proposal: commit before every submission, update the cluster checkout only
+  with `git pull` (no rsync overlay), and let the `sbatch` scripts refuse
+  `dirty != 0` unless `ITE_ALLOW_DIRTY=1`.  Needs user approval (changes the
+  cluster workflow).
+- **R-11** Claude has no Julia and no GitHub access: both agent shells block
+  `*.julialang.org`, and the claude.ai account is not linked to GitHub.
+  Owner: user (allow `julialang-s3.julialang.org`, `pkg.julialang.org` and its
+  regional mirrors under Capabilities; link GitHub).  Until then §5 item 6
+  applies.
+
+## 8. HPC profile (LMU `kng`)
+
+Agents cannot reach the cluster (no SSH from agent shells); the user syncs and
+submits, agents prepare commands and check manifests.
+
+| Item | Value |
+|---|---|
+| login | SSH alias `kng-sv-clhead04` (user's SSH config) |
+| partition | `cluster`; never `cip` (teaching partition, preempted) |
+| `$WORK` | `/project/theorie/z/Zhiyue.Chen` (Lustre, survives purges; Julia depot `$WORK/.julia`) |
+| `$SCRATCH` | `/scratch/z/Zhiyue.Chen` (purged; run outputs and per-job depot layer `$SCRATCH/imaginary_time_evo/depot/<job>`) |
+| repository / runs | `REPO=$WORK/imaginary_time_evo`; `RUNS=$SCRATCH/imaginary_time_evo/runs/<tag>`; finished campaigns are copied to `cluster_results/<campaign>/` |
+| Julia | `source env/init_modules.sh` in a login shell (module `julia/1.13.1`; local `Manifest.toml` is 1.13.2; no MKL, no spack); override with `JULIA_MODULE` or `JULIA_BIN` |
+| depot | login node, only when `Manifest.toml` changed: `./env/instantiate.sh` |
+| precompile | on a compute node (cache is CPU-specific), never the login node: `intjob` or `salloc -n1 -c8 --mem=16G -t 01:00:00 -p inter`, then `source env/init_modules.sh && julia --project=. -e 'using Pkg; Pkg.precompile()'` |
+| nodes | heterogeneous (`th-cl-rome*` EPYC 7352, `hua*`, `naples*`, `262h*`, `1024us*`; up to ~2.2x walltime spread): compare timings only within one `hpc/paper_samenode.sbatch` job |
+| sync (current) | `rsync -avz --exclude .git --exclude .venv <repo>/ kng-sv-clhead04:$WORK/imaginary_time_evo/` onto a cluster git checkout; the overlay shows up as `dirty` in manifests (R-10) |
+| provenance | every `sbatch` writes `manifest*.txt` (host, cpu, job, commit, dirty, julia, threads, depot) |
+| `--output` | relative path, submit from the repository root; `$SCRATCH` is not expanded in `#SBATCH` lines |

@@ -1,7 +1,7 @@
 #!/bin/bash -l
 # Scaling scan: one array task per system size, same parameters otherwise.
 #
-#   cd $WORK/zima/imaginary_time_evo
+#   cd $WORK/imaginary_time_evo
 #   sbatch hpc/scan.sbatch                     # array 16,20,24
 #   sbatch --array=16,18 hpc/scan.sbatch       # override from the command line
 #
