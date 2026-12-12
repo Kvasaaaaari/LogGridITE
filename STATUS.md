@@ -108,10 +108,12 @@ shared memory; neither agent keeps state elsewhere.
 |---|---|---|---|
 | — | — | — | — |
 
-Last reviewed commit — by claude: `15d21d6` (R-12–R-16 and $\beta=32$ archive
-`28220d8..15d21d6`, 2026-12-12 via `agent-bridge` thread `t-134d5405`: PASS WITH NITS;
-`check_repo_hygiene.py` 0 issues, `pytest` 11/11, `ruff` clean,
-`julia --project=. test/runtests.jl` 199/199; R-12–R-16 confirmed closed); by antigravity: `28220d8`
+Last reviewed commit — by claude: `b4b1efe` (`15d21d6..b4b1efe`, i.e. `811f15b` and
+`b4b1efe`, 2026-12-12 via `agent-bridge` thread `t-134d5405` msgs 17–18: PASS; all
+eight `15d21d6` nits and both `811f15b` doc errors fixed, test-path follow-up logged as
+R-20; at `b4b1efe`: `check_repo_hygiene.py` 0 issues, `pytest` 11/11, `ruff` clean,
+`julia --project=. test/runtests.jl` 199/199; earlier: `15d21d6` PASS WITH NITS,
+R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
 `pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).
 
