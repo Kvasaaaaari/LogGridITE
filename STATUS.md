@@ -146,6 +146,9 @@ Last reviewed commit — by claude: `15d21d6` (R-12–R-16 and $\beta=32$ archiv
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
+- **R-20** Minor (follow-up from `811f15b` re-review): add unit tests
+  exercising the QN dynamic-shift bisection and depth-2 error paths in
+  `src/metts.jl` (`_trapezoid_substep`, `_spectral_substep`).
 
 ## 8. HPC profile (LMU `kng`)
 
