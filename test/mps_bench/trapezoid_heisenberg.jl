@@ -30,12 +30,10 @@
 # {0, tau_max/2^(P-1), ..., tau_max/2, tau_max} with n uniform steps per
 # panel, as in the paper.
 
+using ImaginaryTimeEvo
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf
-
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-using .Trapezoid
 
 include(joinpath(@__DIR__, "heisenberg_common.jl"))
 

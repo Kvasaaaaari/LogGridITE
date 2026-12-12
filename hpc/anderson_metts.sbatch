@@ -143,4 +143,4 @@ if [ "$ITE_STAGE" = "prep" ] || [ "$ITE_STAGE" = "aggregate" ] || [ "${SLURM_ARR
     cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 fi
 
-julia --project=. test/fig/run_anderson_metts.jl "$OUT"
+julia --project=. scripts/run_anderson_metts.jl "$OUT"

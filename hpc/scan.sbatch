@@ -55,4 +55,4 @@ mkdir -p logs "$OUT"
     echo "params=N=$N tau_max=$TAU_MAX P=$P"
 } | tee "$OUT/manifest.txt"
 
-julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"

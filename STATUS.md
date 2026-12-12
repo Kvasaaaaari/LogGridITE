@@ -117,12 +117,9 @@ Last reviewed commit — by claude: `42bb033` (R-1, 2026-12-12,
 - **R-4** `test/check_repo_hygiene.py` still carries optional
   `000_Index_MOC.md` checks (harmless, remove when convenient); it needs
   Python ≥ 3.11 (`tomllib`).
-- **R-5** `test/fig/plot_compare.py` titles and output names still say
+- **R-5** `scripts/plot_compare.py` titles and output names still say
   "Phase 1/2"; rename to `diag-r1/r2` at the next regeneration.
 - **R-6** Tag `zima2026-repro-v1` to close M3 (user).
-- **R-7** Make the code a package (`name`/`uuid`/`[compat]` in
-  `Project.toml`, one `ImaginaryTimeEvo` module, drop unused
-  `ITensorNetworks`); move drivers out of `test/fig/` into `scripts/`.
 - **R-8** Mark each `cluster_results/` campaign `canonical` or `superseded`
   in its manifest; unify the `paper-L100-` / `paper-itensor-L100-` prefixes
   for new campaigns.

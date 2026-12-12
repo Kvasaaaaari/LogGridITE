@@ -18,10 +18,11 @@
 #                   saturation rate, and single-METTS timing statistics.
 #
 # Usage:
-#   ITE_STAGE=prep      julia --project=. test/fig/run_anderson_metts.jl [outdir]
-#   ITE_STAGE=metts     julia --project=. test/fig/run_anderson_metts.jl [outdir]
-#   ITE_STAGE=aggregate julia --project=. test/fig/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=prep      julia --project=. scripts/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=metts     julia --project=. scripts/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=aggregate julia --project=. scripts/run_anderson_metts.jl [outdir]
 
+using ImaginaryTimeEvo
 using ITensors
 using ITensorMPS
 using LinearAlgebra
@@ -35,18 +36,7 @@ BLAS.set_num_threads(parse(Int, get(ENV, "ITE_BLAS_THREADS", "1")))
 ITensors.NDTensors.Strided.disable_threads()
 ITensors.disable_threaded_blocksparse()
 
-include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "mcmc_stats.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "metts.jl"))
-include(joinpath(@__DIR__, "..", "mps_bench", "anderson_common.jl"))
-
-using .Grids
-using .Trapezoid
-using .Spectral
-using .MCMCStats
-using .METTS
+include(joinpath(@__DIR__, "..", "test", "mps_bench", "anderson_common.jl"))
 
 function _env_float(key::String, default::Float64)
     val = strip(get(ENV, key, ""))

@@ -8,9 +8,9 @@
 #     on QN-protected Z-steps) OR `Spectral.spectral_step` (`:radau_iia` /
 #     `:gauss_legendre` panel solvers).
 #   - Hybrid QN-Z / Real-Dense-X evolution: Z-basis product states lift into
-#     a QN-conserving MPO (`H_qn`) for zero cross-sector symmetry leakage and
-#     block-sparse acceleration; rotated-basis product states evolve in 100%
-#     real `Float64` dense arithmetic to traverse all grand-canonical sectors
+#     a QN-conserving MPO (`H_qn`) for exact Abelian QN sector conservation and
+#     block-sparse contractions; rotated-basis product states evolve in real
+#     `Float64` dense arithmetic to traverse all grand-canonical sectors
 #     (including even and odd total fermion parity).
 #   - Library-first Born collapse via `ITensorMPS.sample!(rng, ψ)` (O(L χ^2 d))
 #     with real orthogonal gates (Hadamard or Mezzadri QR O(d)) preventing
@@ -32,23 +32,10 @@ using Printf: @printf
 using Random
 using Serialization
 
-if !isdefined(@__MODULE__, :Grids)
-    include(joinpath(@__DIR__, "grids.jl"))
-end
-if !isdefined(@__MODULE__, :Trapezoid)
-    include(joinpath(@__DIR__, "trapezoid.jl"))
-end
-if !isdefined(@__MODULE__, :Spectral)
-    include(joinpath(@__DIR__, "spectral.jl"))
-end
-if !isdefined(@__MODULE__, :MCMCStats)
-    include(joinpath(@__DIR__, "mcmc_stats.jl"))
-end
-
-using .Grids
-using .Trapezoid
-using .Spectral
-using .MCMCStats
+using ..Grids
+using ..Trapezoid
+using ..Spectral
+using ..MCMCStats
 
 export TrapezoidPropagator,
        SpectralPropagator,

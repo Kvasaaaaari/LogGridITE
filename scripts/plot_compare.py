@@ -6,7 +6,7 @@ Reproduces the layout and curves of Fig. 1 and Fig. 2 in:
   Stepping on Logarithmic Grids", arXiv:2606.02930.
 
 Usage:
-    python test/fig/plot_compare.py [data_dir] [N] [tau_max]
+    python scripts/plot_compare.py [data_dir] [N] [tau_max]
 """
 import csv
 import os
@@ -18,8 +18,9 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 data_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    os.path.dirname(__file__), "data"
+    REPO_ROOT, "test", "fig", "data"
 )
 N = sys.argv[2] if len(sys.argv) > 2 else "16"
 tau_max = sys.argv[3] if len(sys.argv) > 3 else "20"
@@ -407,7 +408,7 @@ def _make_side_by_side(left_path, right_path, out_stem, title_left, title_right)
     print("wrote", sbs_png)
 
 
-assets_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "assets"))
+assets_dir = os.path.join(REPO_ROOT, "test", "fig", "assets")
 
 if str(N) == "100" and loaded_fig1:
     crop1 = os.path.join(assets_dir, "zima2026_fig1_crop.png")
@@ -1044,7 +1045,7 @@ if os.path.isfile(os.path.join(data_dir, "compare_spectral_radau-p6-sw3_diag_p6.
         r"P8: $\chi_{\mathrm{state}}=33\text{–}35$ vs $42$",
         xy=(4.0, 35.0), xytext=(0.22, 68.0),
         fontsize=7.6, color="0.20",
-        arrowprops=dict(arrowstyle="->", color="0.35", lw=0.9),
+        arrowprops={"arrowstyle": "->", "color": "0.35", "lw": 0.9},
     )
 
     fig_rd.suptitle(

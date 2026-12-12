@@ -130,3 +130,28 @@ def test_cluster_results_accepts_metts_campaign_spec(tmp_path: Path) -> None:
     assert not any("anderson-metts-u8-b32" in e for e in errors)
     assert any("anderson-metts-incomplete missing metts_summary.csv" in e for e in errors)
     assert any("anderson-metts-incomplete missing manifest*.txt" in e for e in errors)
+
+
+def test_package_entrypoint_reexports_and_scripts_naming(tmp_path: Path) -> None:
+    (tmp_path / "Project.toml").write_text(
+        'name = "DemoPkg"\nuuid = "11111111-1111-1111-1111-111111111111"\n[deps]\nITensors = "9136182c"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "DemoPkg.jl").write_text(
+        'module DemoPkg\ninclude("sub.jl")\nusing .Sub\nexport Sub, f\nend\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "sub.jl").write_text(
+        'module Sub\nusing ITensors\nexport f\n"""doc"""\nfunction f() end\nend\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "run_demo.jl").write_text("using DemoPkg\n", encoding="utf-8")
+    (tmp_path / "scripts" / "BadScript.jl").write_text("", encoding="utf-8")
+
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    check_julia_source_rules(tmp_path, errors)
+    assert not any("DemoPkg.jl" in e for e in errors)
+    assert any("BadScript.jl" in e for e in errors)

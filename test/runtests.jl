@@ -8,23 +8,11 @@
 # Run: julia --project=. test/runtests.jl
 
 using Test
+using ImaginaryTimeEvo
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Random
 using Statistics
-
-include(joinpath(@__DIR__, "..", "src", "grids.jl"))
-include(joinpath(@__DIR__, "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "src", "heun.jl"))
-include(joinpath(@__DIR__, "..", "src", "spectral.jl"))
-include(joinpath(@__DIR__, "..", "src", "mcmc_stats.jl"))
-include(joinpath(@__DIR__, "..", "src", "metts.jl"))
-using .Grids
-using .Trapezoid
-using .Heun
-using .Spectral
-using .MCMCStats
-using .METTS
 
 include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
 include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))

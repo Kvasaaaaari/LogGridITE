@@ -19,6 +19,7 @@
 # Run:
 #   julia --project=. test/mps_bench/metts_ed_anderson.jl
 
+using ImaginaryTimeEvo
 using ITensors
 using ITensorMPS
 using LinearAlgebra
@@ -30,18 +31,7 @@ BLAS.set_num_threads(1)
 ITensors.NDTensors.Strided.disable_threads()
 ITensors.disable_threaded_blocksparse()
 
-include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "mcmc_stats.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "metts.jl"))
 include(joinpath(@__DIR__, "anderson_common.jl"))
-
-using .Grids
-using .Trapezoid
-using .Spectral
-using .MCMCStats
-using .METTS
 
 function run_anderson_ed_validation(; U::Float64 = 8.0, betas = [2.0, 8.0, 16.0], n_chains::Int = 4, n_steps::Int = 116, burn_in::Int = 16)
     println("=== Anderson Impurity Model METTS ED Validation (U = $U) ===")

@@ -145,8 +145,8 @@ Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before
 
 ## 4. Run Scripts and Cluster Reproducibility
 
-- Execution Driver: [`test/fig/compare_heisenberg.jl`](../test/fig/compare_heisenberg.jl)
-- Plotting Script: [`test/fig/plot_compare.py`](../test/fig/plot_compare.py)
+- Execution Driver: [`scripts/compare_heisenberg.jl`](../scripts/compare_heisenberg.jl)
+- Plotting Script: [`scripts/plot_compare.py`](../scripts/plot_compare.py)
 - HPC Submission Scripts: [`hpc/paper.sbatch`](../hpc/paper.sbatch) (`TAU_MAX=1024`, `P=16`, `ITE_CONSERVE_QNS=1`, `ITE_THREADED_BLOCKSPARSE=0`, `ITE_BLAS_THREADS=1`, `ITE_TDVP_LOG_STOP_ERR=0.2`) and [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch) (same-node `ref` / `fig1` / `radau` / `bench` pipeline)
 - Historical Archives: [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md) (dense `v0`) and [`reports/paper-L100-ablations-2026-12-04.md`](../reports/paper-L100-ablations-2026-12-04.md) (`v1`/`v2`/diagnostics)
 - Canonical submission and local plotting commands:
@@ -170,8 +170,8 @@ Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before
   ITE_STAGE=radau OUT="$OUT" sbatch --time=03:00:00 --job-name=zima-radau hpc/paper_samenode.sbatch
 
   # 4. Local plotting (canonical Fig. 1, Fig. 2, `diag-r2` diagnostic, and Radau IIA comparison)
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig1-final 100 1024
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig12-samenode 100 1024
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-spectral-diag-p2 100 1024
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-radau 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-fig1-final 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-fig12-samenode 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-spectral-diag-p2 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-radau 100 1024
   ```

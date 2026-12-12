@@ -29,25 +29,21 @@
 #      eliminating the obsolete `ITensorTDVP.jl` subprocess.
 #
 # Usage:
-#   julia --project=. test/fig/compare_heisenberg.jl [N] [tau_max] [P] [outdir] [ref_mode]
+#   julia --project=. scripts/compare_heisenberg.jl [N] [tau_max] [P] [outdir] [ref_mode]
 #
 # Paper parameters (Fig. 1 & Fig. 2):
-#   julia --project=. test/fig/compare_heisenberg.jl 100 1024 16 test/fig/data_L100
+#   julia --project=. scripts/compare_heisenberg.jl 100 1024 16 test/fig/data_L100
 #
 # Workstation validation parameters (default):
-#   julia --project=. test/fig/compare_heisenberg.jl 16 20 8 test/fig/data
+#   julia --project=. scripts/compare_heisenberg.jl 16 20 8 test/fig/data
 
+using ImaginaryTimeEvo
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf
 using Serialization
 
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "heun.jl"))
-include(joinpath(@__DIR__, "..", "mps_bench", "heisenberg_common.jl"))
-
-using .Trapezoid, .Spectral, .Heun
+include(joinpath(@__DIR__, "..", "test", "mps_bench", "heisenberg_common.jl"))
 
 const TAU_KEY_DIGITS = 10
 tau_key(τ::Real) = round(Float64(τ); digits = TAU_KEY_DIGITS)
@@ -812,12 +808,12 @@ function main()
     println("-"^84)
     println("Generating plots")
     println("-"^84)
-    py = joinpath(@__DIR__, "..", "..", ".venv", "bin", "python")
+    py = joinpath(@__DIR__, "..", ".venv", "bin", "python")
     plot_script = joinpath(@__DIR__, "plot_compare.py")
     if isfile(py)
         run(`$py $plot_script $outdir $N $τmax`)
     else
-        @warn "Python venv not found at $py; run test/fig/plot_compare.py manually."
+        @warn "Python venv not found at $py; run scripts/plot_compare.py manually."
     end
 
     println("\ndone. Data and figures written to $outdir")

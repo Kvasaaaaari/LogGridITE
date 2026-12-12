@@ -22,13 +22,12 @@
 # Usage:
 #   julia --project=. ref/test_custom_linsolver.jl
 
+using ImaginaryTimeEvo: Trapezoid, Spectral
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf
 
 include(joinpath(@__DIR__, "custom_linsolver.jl"))
-include(joinpath(@__DIR__, "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "src", "spectral.jl"))
 include(joinpath(@__DIR__, "..", "test", "mps_bench", "heisenberg_common.jl"))
 
 using .CustomLinsolver

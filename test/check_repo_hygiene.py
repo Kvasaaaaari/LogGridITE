@@ -70,9 +70,22 @@ FORBIDDEN_SRC_SOLVER_PATTERNS = (
 )
 
 
+def _julia_package_name(root: Path) -> str | None:
+    """Return the Julia package `name` from `Project.toml`, if declared."""
+    project_toml = root / "Project.toml"
+    if not project_toml.is_file():
+        return None
+    try:
+        data = tomllib.loads(project_toml.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError:
+        return None
+    name = data.get("name")
+    return name if isinstance(name, str) and name else None
+
+
 def check_empty_dirs(root: Path, errors: list[str]) -> None:
     """Reject empty directories and .gitkeep placeholders in project zones."""
-    for top in ("src", "test", "docs", "env", "hpc", "ref", "reports"):
+    for top in ("src", "scripts", "test", "docs", "env", "hpc", "ref", "reports"):
         base = root / top
         if not base.exists():
             continue
@@ -95,11 +108,14 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
         if not root_md_re.match(p.name):
             errors.append(f"Root Markdown filename must be UPPERCASE.md: {p.name}")
 
-    # src/*.jl: snake_case.jl, no experimental/duplicate names
+    # src/*.jl: snake_case.jl (plus package entrypoint <name>.jl), no experimental/duplicate names
     src_dir = root / "src"
+    pkg_name = _julia_package_name(root)
     if src_dir.exists():
         src_re = re.compile(r"^[a-z0-9_]+\.jl$")
         for p in src_dir.glob("*.jl"):
+            if pkg_name and p.name == f"{pkg_name}.jl":
+                continue
             if not src_re.match(p.name):
                 errors.append(f"src/ filename violates snake_case.jl: {p.name}")
             stem_parts = set(p.stem.split("_"))
@@ -108,6 +124,14 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                 errors.append(
                     f"src/{p.name} uses forbidden non-production token(s) {sorted(bad)} (put in ref/ or test/)"
                 )
+
+    # scripts/: snake_case.(jl|py) executable drivers
+    scripts_dir = root / "scripts"
+    if scripts_dir.exists():
+        scripts_re = re.compile(r"^[a-z0-9_]+\.(?:jl|py)$")
+        for p in scripts_dir.iterdir():
+            if p.is_file() and not scripts_re.match(p.name):
+                errors.append(f"scripts/ filename violates snake_case.(jl|py): {p.name}")
 
     # test/mps_bench/*.jl: <method>_<model>.jl or <model>_common.jl
     mps_bench_dir = root / "test" / "mps_bench"
@@ -252,12 +276,16 @@ def check_julia_source_rules(root: Path, errors: list[str]) -> None:
     if not src_dir.exists():
         return
 
+    pkg_name = _julia_package_name(root)
     allowed_pkgs = declared_deps | JULIA_STDLIBS
+    if pkg_name:
+        allowed_pkgs |= {pkg_name}
     for jl in sorted(src_dir.rglob("*.jl")):
         if any(part in SKIP_DIRS for part in jl.parts):
             continue
         rel = jl.relative_to(root)
         text = jl.read_text(encoding="utf-8")
+        is_pkg_entry = bool(pkg_name and jl.parent == src_dir and jl.name == f"{pkg_name}.jl")
 
         # Undeclared / transitive dependency imports
         if declared_deps:
@@ -272,13 +300,15 @@ def check_julia_source_rules(root: Path, errors: list[str]) -> None:
             if pattern.search(text):
                 errors.append(f"{rel} violates library-first rule: {desc}")
 
-        # Exported symbols must have a docstring immediately preceding their definition
-        for sym in _parse_julia_exports(text):
-            doc_def_re = re.compile(
-                rf'"""\s*\n\s*(?:function\s+{re.escape(sym)}\b|(?:mutable\s+)?struct\s+{re.escape(sym)}\b|{re.escape(sym)}\s*\()'
-            )
-            if not doc_def_re.search(text):
-                errors.append(f"{rel} exported symbol '{sym}' is missing a docstring")
+        # Exported symbols in submodule files must have a docstring immediately preceding
+        # their definition (the top-level package entrypoint only re-exports submodule symbols)
+        if not is_pkg_entry:
+            for sym in _parse_julia_exports(text):
+                doc_def_re = re.compile(
+                    rf'"""\s*\n\s*(?:function\s+{re.escape(sym)}\b|(?:mutable\s+)?struct\s+{re.escape(sym)}\b|{re.escape(sym)}\s*\()'
+                )
+                if not doc_def_re.search(text):
+                    errors.append(f"{rel} exported symbol '{sym}' is missing a docstring")
 
 
 def check_hpc_sbatch_rules(root: Path, errors: list[str]) -> None:

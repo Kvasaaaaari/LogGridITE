@@ -15,6 +15,7 @@
 # Run:
 #   julia --project=. test/mps_bench/metts_heisenberg.jl
 
+using ImaginaryTimeEvo
 using ITensors
 using ITensorMPS
 using LinearAlgebra
@@ -26,18 +27,7 @@ BLAS.set_num_threads(1)
 ITensors.NDTensors.Strided.disable_threads()
 ITensors.disable_threaded_blocksparse()
 
-include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "mcmc_stats.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "metts.jl"))
 include(joinpath(@__DIR__, "heisenberg_common.jl"))
-
-using .Grids
-using .Trapezoid
-using .Spectral
-using .MCMCStats
-using .METTS
 
 function heisenberg_exact_thermal_energy(L::Int, β::Real)
     Hd = dense_heisenberg(L)

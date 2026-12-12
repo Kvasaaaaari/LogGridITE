@@ -272,7 +272,7 @@ Panel-by-panel, spectral `p = 4`, `cutoff = 1e-10`:
    Formulating the stage system in the Legendre mode basis (`S_leg = V \ S`)
    and seeding `linsolve` with the first-order Legendre–Euler state allows
    `spectral_step` to converge in `nsweeps = 4`, `krylovdim = 20` across
-   `p = 2, 4, 6, 8` (including at `N = 16` in `test/fig/compare_heisenberg.jl`;
+   `p = 2, 4, 6, 8` (including at `N = 16` in `scripts/compare_heisenberg.jl`;
    see `src/spectral.jl`).
 5. **Timings** include the MPS sums and the stage solve; the spectral step is
    more expensive per panel than a trapezoid step.

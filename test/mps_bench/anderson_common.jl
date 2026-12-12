@@ -13,20 +13,11 @@
 #      using L = N_B + 1 Electron sites (d = 4, D_H = 6) with U(1)_N × U(1)_{Sz}.
 # ---------------------------------------------------------------------------
 
+using ImaginaryTimeEvo
 using ITensors
 using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
-
-if !isdefined(@__MODULE__, :Grids)
-    include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-end
-if !isdefined(@__MODULE__, :METTS)
-    include(joinpath(@__DIR__, "..", "..", "src", "metts.jl"))
-end
-
-using .Grids
-using .METTS
 
 default_adapol_bath_path() = joinpath(@__DIR__, "bath_semicircular_b1024_tol1e-6.csv")
 

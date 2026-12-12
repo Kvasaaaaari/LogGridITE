@@ -60,7 +60,7 @@ boundaries, `H = Σ_j S_j · S_{j+1}`, built with `OpSum`
 | Spectral Gauss–Legendre collocation | [`src/spectral.jl`](../src/spectral.jl) | `ITensorMPS.linsolve` on an `L+1`-site dense or $U(1)$ QN MPS/MPO (`Index([QN() => p], "Stage")`), `:coupled` and `:schur` solvers, `nsweeps_1site` polish, `tol_sweep1`, `init_guess = :auto`, endpoints `:quadrature`/`:modal`/`:hw`/`:auto`/`:hw_auto` (`p6-hw-auto` M3 Fig. 1 default), `apply`, `+`, `orthogonalize!`, `onehot`, element-wise `ITensor` assembly of `combined_mpo` |
 | Explicit Heun | [`src/heun.jl`](../src/heun.jl) | `apply`, `+`, `truncate`, `normalize!` |
 | Hand-written 2-site/1-site DMRG-GMRES solver (reference) | [`ref/custom_linsolver.jl`](../ref/custom_linsolver.jl) | only `*`, `dag`, `prime`, `mapprime`, `svd`, `factorize`, `orthogonalize!`, `inner`, `norm` (verified to machine precision against `ITensorMPS.linsolve` on dense, QN, stiff, complex, and spectral-stage Heisenberg problems) |
-| Benchmarks / ED checks | `test/mps_bench/`, `test/fig/` | `OpSum` (including distributed pre-shifted `H_s` via `heisenberg_mpo(sites; shift=E0)`), `dmrg`, `tdvp`, `MPS(sites, states)`, dense ED |
+| Benchmarks / ED checks | `test/mps_bench/`, `scripts/` | `OpSum` (including distributed pre-shifted `H_s` via `heisenberg_mpo(sites; shift=E0)`), `dmrg`, `tdvp`, `MPS(sites, states)`, dense ED |
 
 The equations, for reference:
 

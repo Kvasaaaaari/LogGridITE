@@ -658,7 +658,7 @@ chains via a zero-charge stage site ([`src/spectral.jl:182-302, 499-639`](../src
   - Measured directly on $N = 20$ (`BLAS = 1`, `Strided` disabled):
     - `spectral_step` at $\chi = 51$: sequential QN **`0.808 s`** vs. threaded QN **`9.848 s`** (**12.2× slower**; dense `BLAS=1`: `0.347 s`, `BLAS=4`: `3.7 s`).
     - `trapezoid_step` at $\chi = 150$: sequential QN **`0.423 s`** vs. threaded QN **`13.141 s`** (**31.1× slower**; dense `BLAS=1`: **`1.915 s`**, dense `BLAS=4`: `9.651 s`).
-  - Consequently, [`test/fig/compare_heisenberg.jl:171-180`](../test/fig/compare_heisenberg.jl#L171-L180)
+  - Consequently, [`scripts/compare_heisenberg.jl:171-180`](../scripts/compare_heisenberg.jl#L171-L180)
     keeps `threaded_blocksparse` **disabled by default** (`ITE_THREADED_BLOCKSPARSE=0`,
     `ITE_BLAS_THREADS=1`, `NDTensors.Strided.disable_threads()`), where QN
     block-sparsity alone is **4.5× faster than dense** at $\chi = 150$. If

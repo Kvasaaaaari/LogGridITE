@@ -90,11 +90,8 @@ end
 
 mps_energy(ψ::MPS, H::MPO) = real(inner(ψ', H, ψ)) / real(inner(ψ, ψ))
 
-# Reuse canonical log-grid definitions from src/grids.jl
-if !isdefined(@__MODULE__, :Grids)
-    include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-end
-using .Grids: panel_edges, panel_grid, panel_edges_by_tau1, panel_widths_by_tau1, panel_grid_by_tau1
+# Reuse canonical log-grid definitions from ImaginaryTimeEvo.Grids
+using ImaginaryTimeEvo: panel_edges, panel_grid, panel_edges_by_tau1, panel_widths_by_tau1, panel_grid_by_tau1
 
 # overlap error sqrt(1 - |<a|b>|^2) for normalized vectors (small-N dense checks)
 function overlap_error(a::AbstractVector, b::AbstractVector)

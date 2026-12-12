@@ -25,15 +25,12 @@
 #
 # Defaults: N = 10, tau_max = 10, P = 4.
 
+using ImaginaryTimeEvo
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf
 
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
 include(joinpath(@__DIR__, "heisenberg_common.jl"))
-
-using .Trapezoid, .Spectral
 
 # run one method over the panel widths; returns the final state and per-panel rows
 function run_evolution(method, H, ψ0, widths; p = 4, shift = 0.0, maxdim = 200,
