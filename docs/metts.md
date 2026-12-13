@@ -364,7 +364,7 @@ and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.
 | Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
 | Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact block-diagonal $(N, S_z)$ ED (`E0`, `D0`, `D_gc`, `D_parity_gs`, `D_canonical` at $N_B = 3, 4$, cross-checked to $< 10^{-9}$ against NumPy ED in [`reports/review-m3b-2026-12-12.md`](../reports/review-m3b-2026-12-12.md) §2) and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
 | Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, and `METTSProblem` site-basis order validation | `test/runtests.jl` | **VERIFIED** |
-| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1 below | **PARTIAL** ($\beta = 32$ archived; $\beta \in \{2, 8, 128, 256\}$ pending; [`STATUS.md`](../STATUS.md) M3b) |
+| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.2 below | **PARTIAL** ($\beta = 32$ archived in §7.1; $\beta = 128$ clean-provenance `prep` + `maxdim` probe archived in §7.2; production arrays for $\beta \in \{2, 8, 128, 256\}$ pending; [`STATUS.md`](../STATUS.md) M3b) |
 
 ### 7.1 Archived $N_B = 29, U = 8, \beta = 32$ `kng` campaign (`18658232–18658234`)
 
@@ -388,7 +388,7 @@ $\varepsilon_d = -4$, $\beta = 32$ ($\tau_{\max} = 16$), `TrapezoidPropagator`
 |---|---|---|
 | DMRG ground state (`14` sweeps, `210.7 s`, `th-cl-hua17`) | $E_0 = -9.607323714043$, $D(0) = 5.936254\times 10^{-2}$ | $\operatorname{var}(H) = 3.965\times 10^{-6}$, $\chi_{\mathrm{gs}} = 200$; `:electron` DMRG gives $D(0) = 5.936131\times 10^{-2}$ ($\Delta = 1.23\times 10^{-6}$); sweep-14 $E_0$ drop is $4.48\times 10^{-5}$ (geometric tail $\approx -2.2\times 10^{-4}$; default `ITE_DMRG_NSWEEPS` raised to 24 for future runs) |
 | Thermal double occupancy $D(\beta=32)$ | `5.873970e-2 ± 3.502e-5` (95% CI, `N = 2696`) | 1σ inter-chain SE `1.717e-5` vs. pooled SE `1.715e-5` vs. blocking ($b = 4, 8$) `1.72e-5` |
-| Pomeranchuk suppression $1 - D(T)/D(0)$ | **`1.0492% ± 0.0590%`** (`1.0492e-2 ± 5.899e-4`) | ~36σ above zero (MCMC statistical CI only; finite-sweep DMRG systematic on $D(0)$ is unquantified pending a re-run at `ITE_DMRG_NSWEEPS=24`, since the `1.23e-6` two-branch vs. electron agreement checks dual-geometry consistency rather than DMRG convergence) |
+| Pomeranchuk suppression $1 - D(T)/D(0)$ | **`1.0492% ± 0.0590%`** (`1.0492e-2 ± 5.899e-4`) | ~36σ above zero (MCMC statistical CI only; the `1.23e-6` two-branch vs. electron agreement checks dual-geometry consistency rather than DMRG convergence. Follow-up 24-sweep DMRG in §7.2, job `18662807`, shifts $D(0)$ by `-8.57e-7` to `5.9361685e-2`, moving $1 - D(\beta=32)/D(0)$ from `1.0492%` to `1.0478%`, i.e., `-0.00143%` = `0.049σ`, `41×` smaller than the 95% CI) |
 | Thermal excitation energy $\langle H\rangle_{\beta=32} - E_0$ | `0.15090 ± 0.00150` (95% CI) | Referenced to 14-sweep $E_0$ (biased low by $\approx 2.2\times 10^{-4}$, well inside CI); free $U = 0$ thermal energy $2\sum_{k=1}^{30} |\omega_k|/(e^{\beta|\omega_k|}+1)$ is `0.15182`, where $\omega_k$ are the eigenvalues of the $30\times 30$ single-particle impurity+bath Hamiltonian ($\varepsilon_d = 0$ plus $\varepsilon_j, V_j$ from `bath_semicircular_b1024_tol1e-6.csv`) |
 | Mixing and stationarity | `split-R̂(D) = 1.00415`, `split-R̂(E_rel) = 1.00405`, $\tau_{\mathrm{int}} = 0.615$ (max `1.349`), $N_{\mathrm{eff}} = 2332.6$ (`86.5%`) | From committed `chains/*.csv`: ACF $\rho(1) = +0.129$, $\rho(2) = +0.024$, $\rho(3) = -0.002$; blocking SE ($b=4, 8$) `1.72e-5`; odd (`cold_dmrg`) vs. even (`hot_random`) chains agree within `0.06σ` for all `burn_in >= 2` |
 | Alternating $Z \leftrightarrow X$ systematic check (`32` paired chains) | `D_Z = 5.87194e-2 ± 2.97e-5` (`0.00%` sat, max $\chi = 140$) vs. `D_X = 5.87592e-2 ± 1.28e-5` (`75.15%` sat at $\chi = 200$) | Paired $\Delta D(Z - X) = -3.98\times 10^{-5} \pm 2.99\times 10^{-5}$ (`-1.33σ`), $\Delta E(Z - X) = +2.47\times 10^{-3} \pm 1.51\times 10^{-3}$ (`+1.64σ`): no `maxdim = 200` bias detected at $\beta = 32$ (95% bound $\lesssim 1.0\times 10^{-4}$); check `maxdim ∈ {200, 300, 400}` before $\beta \in \{128, 256\}$ |
@@ -412,3 +412,78 @@ faster than `electron + trapezoid_n4_sw1` on `dense_x_hot` (`245.64 s` vs.
 `2025.48 s`), cuts `qn_z_cold` bond dimension by **`2.33×`** (`78` vs. `182`),
 and beats `two_branch_fermion + radau_p3_sw2` by `1.25×` while agreeing on $D$
 to `5.8e-6` (`9.9e-5` relative).
+
+---
+
+### 7.2 Archived $N_B = 29, U = 8, \beta = 128$ `kng` prep & `maxdim` probe (`18662807`)
+
+Clean-provenance pre-production diagnostic archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/)
+(`manifest-prep-18662807_0.txt`, `manifest.txt`, `probe_maxdim_U8_b128.csv`).
+Submitted on `th-cl-rome01n2` (`AMD EPYC 7352`) from a clean checkout at
+`commit = 7c12881` with **`dirty = 0`** and `precompile_auto = 0` (closing
+R-18; total `sacct` wall time `01:21:49`, `COMPLETED`).
+
+**Setup:** `:two_branch_fermion` ($L = 60$, $D_H = 4$), frozen 29-pole `adapol`
+bath, $U = 8$, $\varepsilon_d = -4$, $\beta = 128$ ($\tau_{\max} = 64$,
+`14` panels, `56` trapezoid steps, $\Delta\tau_{\max} = 5.76$ vs. `12` panels /
+`48` steps / $\Delta\tau_{\max} = 1.44$ at $\beta = 32$), `TrapezoidPropagator`
+($\tau_1 = 0.01$, $n = 4$, `nsweeps = 1`, `cutoff = 1e-11`, `gmres_tol = 1e-6`),
+`ITE_DMRG_NSWEEPS = 24` (`dmrg_cutoff = 1e-12`), `ITE_PREP_PROBE_STEPS = 6`,
+`ITE_PREP_MAXDIM_PROBE = "200,300,400"`.
+
+**24-sweep DMRG convergence vs. 14-sweep baseline (`18658232`, from local SLURM logs and committed CSVs):**
+
+| Quantity | 14 sweeps (`18658232`, `hua17`) | 24 sweeps (`18662807`, `rome01n2`) | Difference / diagnostic |
+|---|---|---|---|
+| $E_0$ | `-9.607323714043` | `-9.607556027532` (local SLURM log) | $\Delta E_0 = -2.323\times 10^{-4}$ (within `8e-6` of the `-2.24e-4` 14-sweep geometric-tail estimate); sweep-24 drop `-1.50e-5`, sweep 22→23 blip `-1.91e-5` (`maxerr = 2.97e-10`), remaining tail $\approx -1.4\times 10^{-4}$ |
+| $\operatorname{var}(H)$ | `3.965e-6` | `1.240e-6` (local SLURM log) | `3.20×` tighter at $\chi_{\mathrm{gs}} = 200$ (`166.88 s`; $\chi_{\mathrm{gs}}$ saturates `200` from sweep 4 onward) |
+| $D(0)$ | `5.93625423e-2` (`metts_summary.csv`) | `5.93616855e-2` (`probe_maxdim_U8_b128.csv`) | $\Delta D(0) = -8.57\times 10^{-7}$ (`-1.44e-5` rel.); shifts $\beta = 32$ suppression from `1.0492%` to `1.0478%` (`-0.00143%`, `0.049σ`). Extrapolating with $\Delta D(0)/\Delta E_0 \approx 3.7\times 10^{-3}$ puts the remaining finite-sweep $D(0)$ systematic at $\lesssim 6\times 10^{-7}$ (`~0.001%` rel.) |
+
+**Single-trajectory `maxdim` & `windowed_xz` sensitivity (`18662807`, `th-cl-rome01n2`, TTFX-stripped, $\beta = 128$, `probe_maxdim_U8_b128.csv`):**
+
+| `maxdim` | Init / basis | Wall time | $\chi_{\mathrm{state}} / \chi_{\mathrm{stage}}$ | $E_{\mathrm{rel}}$ | $D$ | Delta vs. `maxdim = 400` |
+|---|---|---|---|---|---|---|
+| `200` | `dense_x_hot` | **`473.80 s`** | `200 / 200` | `3.326629e-2` | `5.92339033e-2` | $\Delta D = -3.07\times 10^{-9}$ (`-5.2e-8` rel.), $\Delta E_{\mathrm{rel}} = +4.57\times 10^{-6}$ (`+1.37e-4` rel.) |
+| `300` | `dense_x_hot` | `842.60 s` | `300 / 300` | `3.326228e-2` | `5.92339039e-2` | $\Delta D = -2.45\times 10^{-9}$ (`-4.1e-8` rel.), $\Delta E_{\mathrm{rel}} = +5.69\times 10^{-7}$ (`+1.71e-5` rel.) |
+| `400` | `dense_x_hot` | `1078.57 s` | **`395 / 395`** | `3.326171e-2` | `5.92339064e-2` | Unsaturated `cutoff = 1e-11` reference (`peak_chi < 400`) |
+| `200` | `windowed_xz` | `414.89 s` | `200 / 200` | `3.159415e-2` | `5.92054015e-2` | Only `12.4%` (`58.9 s`) faster than `dense_x_hot` at `maxdim = 200`; still saturates `200` |
+
+- **Decision (`maxdim = 200`, `alternating_xz`):** `maxdim = 400` never saturates
+  (`peak_chi = 395 < 400`), providing an exact `cutoff = 1e-11` reference on the
+  hot-random $X$-basis trajectory. Capping at `maxdim = 200` cuts wall time by
+  **`2.28×`** (`1078.57 s → 473.80 s`) while shifting $D$ by only `3.07e-9`
+  (four orders of magnitude below the `~1e-5` MC precision target). `windowed_xz`
+  (`ITE_CORE_WINDOW = 0.1`, `ITE_OUTER_ROT_PROB = 0.25`) saves only `12.4%` on
+  the $X$ step without relieving `maxdim = 200` saturation, so standard
+  `alternating_xz` (`hybrid_qn = 1`) is retained. Because this check is a single
+  trajectory, full $\beta = 128$ production will still audit truncation bias via
+  the paired `QN-Z` vs. `Dense-X` check across all chains.
+
+**6-step probe & same-host (`th-cl-rome01n2`) $\beta = 32 \to 128$ scaling (from local SLURM log & committed $\beta = 32$ `chains/chain_{7..10}.csv`, `step > 2`):**
+
+| Metric | $\beta = 32$ (`rome01n2`, `chains 7–10`) | $\beta = 128$ (`18662807`, `rome01n2`) | Ratio / diagnostic |
+|---|---|---|---|
+| `QN-Z` steady step (`evolve_s + collapse_s`) | `29.04 s` ($\chi$ med `84`, max `133`) | `51.27 s` ($\chi \in [137, 186]$) | `1.77×`; `qn_bis = 0`, `max_srat = 0.093` (pole-safe), but $\chi$ approaches `200` |
+| `Dense-X` steady step (`evolve_s + collapse_s`) | `178.82 s` (`73.0%` sat at `200`) | `480.50 s` (`100%` sat at `200`) | **`2.69×`** (`90.4%` of evolution walltime; empirically $\propto \beta^{0.71}$) |
+| Balanced step mean (`0.5*(Z + X)`) | `103.93 s` | `265.89 s` | **`2.56×`** ($\propto \beta^{0.68}$) despite only `+16.7%` more grid steps (`48 → 56`) |
+| Free $U = 0$ thermal energy ($30\times 30$ $\omega_k$) | `0.151822` | `0.034668` | Consistent with 6-step probe mean `E_rel = 0.02770` and `dense_x_hot` `0.03326` |
+| Logged `PeakRSS` (`maxdim = 200` 6-step probe) | `1830.5–2227.6 MiB` (`18658233`) | `1868.2 MiB` (printed prior to `maxdim` sweep) | Confirms `--mem=4G` (`2.2×` headroom) for `maxdim = 200` production |
+
+- **Non-linear scaling mechanism & $\beta = 256$ gate:** Going from $\beta = 32$
+  to $\beta = 128$ adds only 2 panels (`+8` steps), but increases the largest
+  step size `4×` ($\Delta\tau_{\max} = 1.44 \to 5.76$). On those final panels,
+  the MPS is already saturated at $\chi = 200$ while the trapezoid linear-system
+  condition number grows roughly linearly with $\Delta\tau$, driving extra GMRES
+  iterations at full $\mathcal{O}(D_W \chi^3 d^2)$ cost. Do not extrapolate
+  $\beta = 256$ ($\Delta\tau_{\max} = 11.52$, `60` steps) via $\mathcal{O}(\log\beta)$;
+  run a dedicated $\beta = 256$ probe first to check both GMRES walltime and
+  whether `QN-Z` begins saturating $\chi = 200$.
+- **$\beta = 128$ production plan:** `18662807` saved the 24-sweep DMRG cache
+  (`dmrg_cache_two_branch_fermion_NB29_U8.jls`) atomically on `$SCRATCH`, so
+  `stage = metts` can launch directly without repeating `prep`. Running
+  `64 chains × 50 steps/chain` (`ITE_BURN_IN = 10`, `N = 2560` samples,
+  `--time=07:00:00 --mem=4G`) projects to `~3.71 h` on `rome*` and `~4.97 h` on
+  Broadwell `hua*` (`1.34×` net headroom after the `2 × max_step` wall-limit
+  guard for single-pass completion without resume), avoiding the `~9.9 h`
+  Broadwell walltime of `32 × 100`.

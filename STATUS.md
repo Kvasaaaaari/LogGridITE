@@ -1,6 +1,6 @@
 # STATUS — plan, state, document map, collaboration
 
-Last updated: 2026-12-12.  This file is the single home for the plan, the
+Last updated: 2026-12-13.  This file is the single home for the plan, the
 milestone state and the map of active documents.  It replaces the deleted
 `PROJECT.md`, `000_Index_MOC.md` and `reports/canonical-map.md` (all
 recoverable from git history, e.g. `git show 051c306:PROJECT.md`).  Keep it
@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8, \beta = 32$ archived ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`); $\beta \in \{2, 8, 128, 256\}$ pending; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8, \beta = 32$ archived ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`); $\beta = 128$ clean-provenance (`dirty=0`) `prep` + `maxdim` probe archived (§7.2, job `18662807`, `maxdim=200` validated to `3.1e-9` in $D$); production arrays for $\beta \in \{2, 8, 128, 256\}$ pending; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -140,10 +140,6 @@ R-12–R-16 confirmed closed); by antigravity: `28220d8`
 - **R-17** `COLLAB.md` §1.3 and §4 assign "L5" to Claude, but no L5 is
   defined anywhere in the repository; §4 item 4 points to a §3 that was not
   committed.  Define or drop L5 and the stale pointer.  Owner: antigravity.
-- **R-18** After `7039818` (`Manifest.toml` re-resolved, package added) the
-  `kng` depot needs `./env/instantiate.sh` on the login node and a
-  compute-node `Pkg.precompile()` before the next submission (§8).
-  Owner: user.
 - **R-19** Minor: `scripts/compare_heisenberg.jl` and `scripts/plot_compare.py`
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
@@ -166,7 +162,7 @@ submits, agents prepare commands and check manifests.
 | repository / runs | `REPO=$WORK/imaginary_time_evo`; `RUNS=$SCRATCH/imaginary_time_evo/runs/<tag>`; finished campaigns are copied to `cluster_results/<campaign>/` |
 | Julia | `source env/init_modules.sh` in a login shell (module `julia/1.13.1`; local `Manifest.toml` is 1.13.2; no MKL, no spack); override with `JULIA_MODULE` or `JULIA_BIN` |
 | depot | login node, only when `Manifest.toml` changed: `./env/instantiate.sh` |
-| precompile | on a compute node (cache is CPU-specific), never the login node: `intjob` or `salloc -n1 -c8 --mem=16G -t 01:00:00 -p inter`, then `source env/init_modules.sh && julia --project=. -e 'using Pkg; Pkg.precompile()'` |
+| precompile | on a compute node (cache is CPU-specific), never the login node: `intjob` or `salloc -n1 -c8 --mem=16G -t 01:00:00 -p inter`, then `srun bash -lc 'hostname && cd "$WORK/imaginary_time_evo" && source env/init_modules.sh && julia --project=. -e "using Pkg; Pkg.precompile()"'` (bare `salloc` stays on the login node without `srun`) |
 | nodes | heterogeneous (`th-cl-rome*` EPYC 7352, `hua*`, `naples*`, `262h*`, `1024us*`; up to ~2.2x walltime spread): compare timings only within one `hpc/paper_samenode.sbatch` job |
 | sync (current) | `rsync -avz --exclude .git --exclude .venv <repo>/ kng-sv-clhead04:$WORK/imaginary_time_evo/` onto a cluster git checkout; the overlay shows up as `dirty` in manifests (R-10) |
 | provenance | every `sbatch` writes `manifest*.txt` (host, cpu, job, commit, dirty, julia, threads, depot) |
