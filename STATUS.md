@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8, \beta = 32$ archived ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`); $\beta = 128$ clean-provenance (`dirty=0`) `prep` + `maxdim` probe archived (§7.2, job `18662807`, `maxdim=200` validated to `3.1e-9` in $D$); production arrays for $\beta \in \{2, 8, 128, 256\}$ pending; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`) and clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ `maxdim=200` caveat); $\beta \in \{2, 8, 256\}$ pending; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -148,6 +148,13 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 - **R-20** Minor (follow-up from `811f15b` re-review): add unit tests
   exercising the QN dynamic-shift bisection and depth-2 error paths in
   `src/metts.jl` (`_trapezoid_substep`, `_spectral_substep`).
+- **R-21** High-temperature `step = 1` QN pole straddling (`18670813`,
+  `docs/metts.md` §7.2): `31/32` `hot_random` (`even`) chains at $\beta = 128$
+  recorded `max_qn_shift_ratio ∈ [1.006, 1.825]` on `step = 1` with `qn_bis = 0`
+  (unclamped $\delta_s = E_{\mathrm{before}}$ straddled the trapezoid denominator
+  pole while still lowering $\langle H\rangle$, evading the monotonicity guard;
+  all `step >= 2` stayed $\le 0.347$). Guard or cap `QN-Z` shift / seed
+  `hot_random` in the $X$ basis before $\beta = 256$ (`Δτ_max = 11.52`).
 
 ## 8. HPC profile (LMU `kng`)
 
