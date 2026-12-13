@@ -138,11 +138,11 @@ def test_cluster_results_accepts_metts_campaign_spec(tmp_path: Path) -> None:
 
     errors: list[str] = []
     check_naming_and_artifacts(tmp_path, errors)
-    assert not any("anderson-metts-u8-b32" in e for e in errors)
-    assert not any("anderson-metts-u8-b128 " in e for e in errors)
-    assert any("anderson-metts-u8-b128-unagg missing metts_summary.csv" in e for e in errors)
-    assert any("anderson-metts-incomplete missing metts_summary.csv" in e for e in errors)
-    assert any("anderson-metts-incomplete missing manifest*.txt" in e for e in errors)
+    assert sorted(errors) == [
+        "cluster_results/anderson-metts-incomplete missing manifest*.txt",
+        "cluster_results/anderson-metts-incomplete missing metts_summary.csv",
+        "cluster_results/anderson-metts-u8-b128-unagg missing metts_summary.csv",
+    ]
 
 
 def test_package_entrypoint_reexports_and_scripts_naming(tmp_path: Path) -> None:
