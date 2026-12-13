@@ -151,10 +151,11 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 - **R-21** High-temperature `step = 1` QN pole straddling (`18670813`,
   `docs/metts.md` §7.2): `31/32` `hot_random` (`even`) chains at $\beta = 128$
   recorded `max_qn_shift_ratio ∈ [1.006, 1.825]` on `step = 1` with `qn_bis = 0`
-  (unclamped $\delta_s = E_{\mathrm{before}}$ straddled the trapezoid denominator
-  pole while still lowering $\langle H\rangle$, evading the monotonicity guard;
-  all `step >= 2` stayed $\le 0.347$). Guard or cap `QN-Z` shift / seed
-  `hot_random` in the $X$ basis before $\beta = 256$ (`Δτ_max = 11.52`).
+  (inferred: unclamped $\delta_s = E_{\mathrm{before}}$ straddled the trapezoid
+  denominator pole while still lowering $\langle H\rangle$, evading the
+  monotonicity guard; all `step >= 2` recorded lower-bound ratio $\le 0.347$).
+  Guard or cap `QN-Z` shift / seed `hot_random` in the $X$ basis before
+  $\beta = 256$ (`Δτ_max = 11.52`).
 
 ## 8. HPC profile (LMU `kng`)
 
