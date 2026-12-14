@@ -1,0 +1,38 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18690467_1    aim-postx-U8-b128   COMPLETED   01:15:29   01:14:47                    met-cl-lx022 
+  18690467_1.batch                batch   COMPLETED   01:15:29   01:14:47   2560152K         met-cl-lx022 
+ 18690467_1.extern               extern   COMPLETED   01:15:29  00:00.002          0         met-cl-lx022 
+        18690467_2    aim-postx-U8-b128   COMPLETED   01:11:15   01:10:38                    met-cl-lx024 
+  18690467_2.batch                batch   COMPLETED   01:11:15   01:10:38   2333.50M         met-cl-lx024 
+ 18690467_2.extern               extern   COMPLETED   01:11:15  00:00.002          0         met-cl-lx024 
+        18690467_3    aim-postx-U8-b128   COMPLETED   01:10:24   01:09:47                    met-cl-lx024 
+  18690467_3.batch                batch   COMPLETED   01:10:24   01:09:47   2433268K         met-cl-lx024 
+ 18690467_3.extern               extern   COMPLETED   01:10:24  00:00.002          0         met-cl-lx024 
+        18690467_4    aim-postx-U8-b128   COMPLETED   01:08:27   01:07:51                    met-cl-lx024 
+  18690467_4.batch                batch   COMPLETED   01:08:27   01:07:51   2408416K         met-cl-lx024 
+ 18690467_4.extern               extern   COMPLETED   01:08:27  00:00.002          0         met-cl-lx024 
+        18690467_5    aim-postx-U8-b128   COMPLETED   01:10:15   01:09:38                    met-cl-lx024 
+  18690467_5.batch                batch   COMPLETED   01:10:15   01:09:38   2409488K         met-cl-lx024 
+ 18690467_5.extern               extern   COMPLETED   01:10:16  00:00.002          0         met-cl-lx024 
+        18690467_6    aim-postx-U8-b128   COMPLETED   01:12:30   01:11:53                    met-cl-lx024 
+  18690467_6.batch                batch   COMPLETED   01:12:30   01:11:53   2420256K         met-cl-lx024 
+ 18690467_6.extern               extern   COMPLETED   01:12:30  00:00.002          0         met-cl-lx024 
+        18690467_7    aim-postx-U8-b128   COMPLETED   01:04:49   01:04:16                  th-cl-rome01n1 
+  18690467_7.batch                batch   COMPLETED   01:04:49   01:04:16   2484628K       th-cl-rome01n1 
+ 18690467_7.extern               extern   COMPLETED   01:04:49  00:00.002          0       th-cl-rome01n1 
+        18690467_8    aim-postx-U8-b128   COMPLETED   00:57:48  57:18.390                  th-cl-rome01n1 
+  18690467_8.batch                batch   COMPLETED   00:57:48  57:18.388   2311892K       th-cl-rome01n1 
+ 18690467_8.extern               extern   COMPLETED   00:57:48  00:00.002          0       th-cl-rome01n1 
+        18690467_9    aim-postx-U8-b128   COMPLETED   01:07:31   01:06:57                  th-cl-rome01n1 
+  18690467_9.batch                batch   COMPLETED   01:07:31   01:06:57   2381724K       th-cl-rome01n1 
+ 18690467_9.extern               extern   COMPLETED   01:07:31  00:00.002          0       th-cl-rome01n1 
+       18690467_10    aim-postx-U8-b128   COMPLETED   01:08:57   01:08:22                  th-cl-rome01n1 
+ 18690467_10.batch                batch   COMPLETED   01:08:57   01:08:22   2447388K       th-cl-rome01n1 
+18690467_10.extern               extern   COMPLETED   01:08:57  00:00.002          0       th-cl-rome01n1 
+       18690467_11    aim-postx-U8-b128   COMPLETED   01:11:24   01:10:47                  th-cl-rome01n1 
+ 18690467_11.batch                batch   COMPLETED   01:11:24   01:10:47   2479664K       th-cl-rome01n1 
+18690467_11.extern               extern   COMPLETED   01:11:24  00:00.002          0       th-cl-rome01n1 
+       18690467_12    aim-postx-U8-b128   COMPLETED   01:03:26   01:02:52                  th-cl-rome01n2 
+ 18690467_12.batch                batch   COMPLETED   01:03:26   01:02:52   2400916K       th-cl-rome01n2 
+18690467_12.extern               extern   COMPLETED   01:03:26  00:00.001          0       th-cl-rome01n2 

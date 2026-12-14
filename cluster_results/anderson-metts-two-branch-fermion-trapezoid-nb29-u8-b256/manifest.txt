@@ -1,0 +1,11 @@
+host=th-cl-rome01n2.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18690468 array_job=none task=none partition=cluster
+date=2026-12-14T09:15:37+01:00
+stage=prep
+commit=e661bf334b6d72ef5478609cd55242d96e50235e
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 mkl=1 precompile_auto=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18690468_0:/project/theorie/z/Zhiyue.Chen/.julia:
+params=geometry=two_branch_fermion stepper=trapezoid basis=alternating_xz seed=mixed NB=29 U=8 beta=256 tau1=0.01 n=4 p=3 nsweeps=default maxdim=200 cutoff=1e-11 dmrg_nsweeps=24 dmrg_cutoff=1e-12 tol=1e-6 hybrid_qn=1 dynamic_shift=default qn_dynamic_shift=1 qn_substeps=2 steps=100 burn_in=15 reuse_cache=1 hot_check=4 maxdim_probe=200,300 maxdim_mode=post_x maxdim_ntraj=1 maxdim_warmup=1 nsweeps_check=none
