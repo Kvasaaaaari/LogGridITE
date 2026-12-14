@@ -8,10 +8,11 @@
 #      vs `:electron` Wolf star vs exact full-spectrum ED) on N_B = 3, 4.
 #   2. Grand-canonical thermal unbiasedness at β ∈ {2, 8, 16} (overdispersed
 #      multi-chain METTS vs exact D_GC(β)), explicitly contrasting against the
-#      4–7% systematic error of parity-locked collapse. (At β = 32 on finite
-#      N_B = 3, the odd-parity Boltzmann weight drops to p_odd ≈ 9e-4 < 1/200,
-#      requiring thousands of Z-steps to avoid zero-jump variance collapse.)
-#   3. Excited Z-sector zero-leakage & pole-guard verification at β = 1024
+#      canonical-sector bias (+27.7% at β = 2) and parity-locked bias (+0.40% at
+#      β = 2, +6.82% at β = 8). (At β = 32 on finite N_B = 3, the odd-parity
+#      Boltzmann weight drops to p_odd ≈ 9e-4 < 1/200, requiring thousands of
+#      Z-steps to avoid zero-jump variance collapse.)
+#   3. Excited Z-sector conservation & pole-guard verification at β = 1024
 #      (τ_max = 512) for both Trapezoid and L-stable Radau IIA.
 #   4. Frozen 29-site `adapol` bath integrity and L = 30 / L = 60 MPO bond-dim
 #      verification (MPO construction only; respects local L <= 16 compute rule).
@@ -19,6 +20,7 @@
 # Run:
 #   julia --project=. test/mps_bench/metts_ed_anderson.jl
 
+using ImaginaryTimeEvo
 using ITensors
 using ITensorMPS
 using LinearAlgebra
@@ -30,18 +32,7 @@ BLAS.set_num_threads(1)
 ITensors.NDTensors.Strided.disable_threads()
 ITensors.disable_threaded_blocksparse()
 
-include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "spectral.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "mcmc_stats.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "metts.jl"))
 include(joinpath(@__DIR__, "anderson_common.jl"))
-
-using .Grids
-using .Trapezoid
-using .Spectral
-using .MCMCStats
-using .METTS
 
 function run_anderson_ed_validation(; U::Float64 = 8.0, betas = [2.0, 8.0, 16.0], n_chains::Int = 4, n_steps::Int = 116, burn_in::Int = 16)
     println("=== Anderson Impurity Model METTS ED Validation (U = $U) ===")
@@ -82,9 +73,15 @@ function run_anderson_ed_validation(; U::Float64 = 8.0, betas = [2.0, 8.0, 16.0]
         el3 = build_anderson_metts_problem(bath3.eps, bath3.V, U; geometry = :electron, hybrid_qn = true)
 
         println("\n[Test 2] Grand-canonical METTS vs Exact ED (N_B=3, U=$U, C=$n_chains overdispersed chains):")
-        # Demonstrate why parity-locked collapse fails at β=2,8 (rel err > 5%)
-        @test abs(ed3.by_beta[2.0].D_parity_gs - ed3.by_beta[2.0].D_gc) / ed3.by_beta[2.0].D_gc > 0.04
-        @test abs(ed3.by_beta[8.0].D_parity_gs - ed3.by_beta[8.0].D_gc) / ed3.by_beta[8.0].D_gc > 0.04
+        # Demonstrate sector-trapping biases against exact block-diagonal ED:
+        # at β = 2 canonical (N, Sz) locking errs by +27.7% and parity locking by +0.40%;
+        # at β = 8 parity locking errs by +6.82% and canonical locking by +11.1%.
+        rel_par_b2 = (ed3.by_beta[2.0].D_parity_gs - ed3.by_beta[2.0].D_gc) / ed3.by_beta[2.0].D_gc
+        rel_can_b2 = (ed3.by_beta[2.0].D_canonical - ed3.by_beta[2.0].D_gc) / ed3.by_beta[2.0].D_gc
+        rel_par_b8 = (ed3.by_beta[8.0].D_parity_gs - ed3.by_beta[8.0].D_gc) / ed3.by_beta[8.0].D_gc
+        @test 0.003 < rel_par_b2 < 0.005
+        @test rel_can_b2 > 0.25
+        @test rel_par_b8 > 0.06
 
         arms = [
             ("TwoBranch+Trap(n=4)", tb3, TrapezoidPropagator(tau1 = 0.02, n = 4, maxdim = 64, cutoff = 1e-10, nsweeps = 1, krylovdim = 10, gmres_tol = 1e-6)),
@@ -115,9 +112,9 @@ function run_anderson_ed_validation(; U::Float64 = 8.0, betas = [2.0, 8.0, 16.0]
         end
 
         # ------------------------------------------------------------------
-        # 3. Excited Z-sector zero-leakage & pole-guard check at β = 1024
+        # 3. Excited Z-sector conservation & pole-guard check at β = 1024
         # ------------------------------------------------------------------
-        println("\n[Test 3] Excited Z-sector (N_up=1, N_dn=1 vs GS N=4) zero-leakage at β = 1024 (τ_max = 512):")
+        println("\n[Test 3] Excited Z-sector (N_up=1, N_dn=1 vs GS N=4) conservation at β = 1024 (τ_max = 512):")
         # Build exact N_up=1, N_dn=1 sector ground state energy via DMRG in that sector
         # Site layout for TwoBranch N_B=3 (L=8): 1..3 = bath_up, 4 = d_up, 5 = d_dn, 6..8 = bath_dn
         samp_exc = [1, 1, 1, 2, 2, 1, 1, 1] # only impurity doubly occupied -> N_up=1, N_dn=1

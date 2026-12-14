@@ -17,14 +17,10 @@
 # Defaults: N = 10, tau_max = 10, P = 4, n = 4.  N <= 12 because the dense
 # reference uses the full 2^N x 2^N Hamiltonian.
 
+using ImaginaryTimeEvo
 using ITensors, ITensorMPS
 using LinearAlgebra
 using Printf
-
-include(joinpath(@__DIR__, "..", "..", "src", "heun.jl"))
-include(joinpath(@__DIR__, "..", "..", "src", "trapezoid.jl"))
-using .Heun
-using .Trapezoid
 
 include(joinpath(@__DIR__, "heisenberg_common.jl"))
 

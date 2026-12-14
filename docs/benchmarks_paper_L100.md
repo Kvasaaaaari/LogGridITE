@@ -8,7 +8,7 @@ Canonical record of the $U(1)$ quantum-number-conserving (`conserve_qns = true`)
 > [!NOTE]
 > **Archived Historical Runs & Intermediate Diagnostics (`reports/`)**  
 > - Initial dense-tensor campaign (`2026-11-12`, `conserve_qns = false`) and root-cause postmortem: [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md).  
-> - Intermediate QN ablations (`v1`/`v2`), superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and Phase 1/2 Spectral diagnostics (`18428895–18428901`, `18437737–18437742`): [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md).
+> - Intermediate QN ablations (`v1`/`v2`), superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and `diag-r1`/`diag-r2` Spectral diagnostics (`18428895–18428901`, `18437737–18437742`): [`reports/paper-L100-ablations-2026-12-04.md`](../reports/paper-L100-ablations-2026-12-04.md).
 
 ---
 
@@ -52,7 +52,7 @@ All 7 Fig. 1 arms ran sequentially inside one SLURM allocation on **`th-cl-rome0
 1. **Same-node walltime ordering & Pareto dominance of `Spectral (p=6, hw_auto)`**: running all curves on `th-cl-rome05n1` establishes monotonic cost ordering: `Trap n=4 sw=1` (`191.40 s`) `< Spec p=4 hw_auto` (`197.74 s`) `< Spec p=6 hw_auto` (`299.58 s`) `< Trap n=4 sw=2` (`306.48 s`) `< Spec p=6 modal` (`353.23 s`) `< Trap n=8` (`541.82 s`) `< Trap n=16` (`941.68 s`). `Spec p=6 hw_auto` runs faster than every `sw=2` Trapezoid arm (**`3.14×`** faster than `n=16`, **`1.81×`** faster than `n=8`, and **`1.18×`** faster than `p=6 modal`) while achieving the lowest peak error (**`6.93e-4`**, `3.4×` below `Trap n=16`'s `2.39e-3` and `6.7×` below `p=6 modal`'s `4.64e-3`) and finishing at **`1.10e-4`** ($\Delta E = 6.10\times 10^{-8}$).
 2. **Low-order speed profile (`Spectral p=4, hw_auto`)**: at `197.74 s`, `p=4 hw_auto` matches single-sweep `Trap n=4 sw=1` (`191.40 s`) in runtime (**`4.76×`** faster than `Trap n=16`), cuts peak error `6.7×` (`5.79e-3` vs `3.86e-2`), and reaches the same `1.10e-4` terminal floor (`ΔE = 6.12e-8`).
 3. **Shifted-MPO `Trapezoid` $\mathcal{O}(n^{-2})$ scaling, App. B `sw=1`, & non-L-stable late drift**: `Trap H_s` exhibits clean $\mathcal{O}(n^{-2})$ decay through $\tau = 64$ (`9.15e-4 -> 2.23e-4 -> 9.30e-5`), and `nsweeps = 1` cuts `n=4` runtime **`1.60×`** (`306.48 -> 191.40 s`) with identical accuracy at every checkpoint. Past $\tau = 64$, `n=16` still drifts upward (`9.30e-5 -> 1.77e-4`) with period-2 substep $\chi$ oscillations due to non-L-stability ($g(\infty) = -1$) under cumulative `cutoff = 1e-10` compression, whereas `Spectral` settles cleanly at `1.10e-4`.
-4. **Endpoint ablation provenance & comparison against Zima et al. Fig. 1**: across $\tau \in [0.125, 512]$, `p=6 hw_auto` achieves `2×–11×` lower overlap error than Zima et al.'s digitized red Spectral markers and matches their `1.06e-4` terminal plateau and `χ ≈ 184 -> 107` envelope (while remaining `~2.7×` above Zima et al.'s `111 s` absolute runtime due to ITensor stage-layout/BLAS overheads). Full Phase 1/2 endpoint (`:quadrature` vs `:hw` vs `:hw_auto`), 256-point `eval_stage_mps` interior curves, and `rel_residual ~ 2.4e-4 * h` diagnostics are archived in [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) §4–§5.
+4. **Endpoint ablation provenance & comparison against Zima et al. Fig. 1**: across $\tau \in [0.125, 512]$, `p=6 hw_auto` achieves `2×–11×` lower overlap error than Zima et al.'s digitized red Spectral markers and matches their `1.06e-4` terminal plateau and `χ ≈ 184 -> 107` envelope (while remaining `~2.7×` above Zima et al.'s `111 s` absolute runtime due to ITensor stage-layout/BLAS overheads). Full `diag-r1`/`diag-r2` endpoint (`:quadrature` vs `:hw` vs `:hw_auto`), 256-point `eval_stage_mps` interior curves, and `rel_residual ~ 2.4e-4 * h` diagnostics are archived in [`reports/paper-L100-ablations-2026-12-04.md`](../reports/paper-L100-ablations-2026-12-04.md) §4–§5.
 
 ### 2.3 Standalone, Side-by-Side & Direct-Overlay Comparison Figures (Fig. 1)
 
@@ -145,10 +145,10 @@ Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before
 
 ## 4. Run Scripts and Cluster Reproducibility
 
-- Execution Driver: [`test/fig/compare_heisenberg.jl`](../test/fig/compare_heisenberg.jl)
-- Plotting Script: [`test/fig/plot_compare.py`](../test/fig/plot_compare.py)
+- Execution Driver: [`scripts/compare_heisenberg.jl`](../scripts/compare_heisenberg.jl)
+- Plotting Script: [`scripts/plot_compare.py`](../scripts/plot_compare.py)
 - HPC Submission Scripts: [`hpc/paper.sbatch`](../hpc/paper.sbatch) (`TAU_MAX=1024`, `P=16`, `ITE_CONSERVE_QNS=1`, `ITE_THREADED_BLOCKSPARSE=0`, `ITE_BLAS_THREADS=1`, `ITE_TDVP_LOG_STOP_ERR=0.2`) and [`hpc/paper_samenode.sbatch`](../hpc/paper_samenode.sbatch) (same-node `ref` / `fig1` / `radau` / `bench` pipeline)
-- Historical Archives: [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md) (dense `v0`) and [`reports/paper-L100-phase1-ablations-2026-12-04.md`](../reports/paper-L100-phase1-ablations-2026-12-04.md) (`v1`/`v2`/diagnostics)
+- Historical Archives: [`reports/paper-L100-dense-postmortem-2026-11-16.md`](../reports/paper-L100-dense-postmortem-2026-11-16.md) (dense `v0`) and [`reports/paper-L100-ablations-2026-12-04.md`](../reports/paper-L100-ablations-2026-12-04.md) (`v1`/`v2`/diagnostics)
 - Canonical submission and local plotting commands:
   ```bash
   # 1. Build independent v3 reference cache + full Fig. 1 & Fig. 2 same-node run
@@ -169,9 +169,9 @@ Every arm accurately tracks the MPS trajectory (`err = 5.7–7.1e-5` just before
   ln -sf "$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig1-final/refs_cache_v3_n16.jls" "$OUT/"
   ITE_STAGE=radau OUT="$OUT" sbatch --time=03:00:00 --job-name=zima-radau hpc/paper_samenode.sbatch
 
-  # 4. Local plotting (canonical Fig. 1, Fig. 2, Phase 2 diagnostic, and Radau IIA comparison)
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig1-final 100 1024
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-fig12-samenode 100 1024
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-spectral-diag-p2 100 1024
-  uv run python test/fig/plot_compare.py cluster_results/paper-itensor-L100-P16-radau 100 1024
+  # 4. Local plotting (canonical Fig. 1, Fig. 2, `diag-r2` diagnostic, and Radau IIA comparison)
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-fig1-final 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-fig12-samenode 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-spectral-diag-p2 100 1024
+  uv run python scripts/plot_compare.py cluster_results/paper-itensor-L100-P16-radau 100 1024
   ```

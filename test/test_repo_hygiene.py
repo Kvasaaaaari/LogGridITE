@@ -122,11 +122,49 @@ def test_cluster_results_accepts_metts_campaign_spec(tmp_path: Path) -> None:
     (good / "metts_summary.csv").write_text("U,beta\n8,32\n", encoding="utf-8")
     (good / "manifest-agg.txt").write_text("commit=abc\n", encoding="utf-8")
 
+    prep_probe = tmp_path / "cluster_results" / "anderson-metts-u8-b128"
+    prep_probe.mkdir(parents=True)
+    (prep_probe / "probe_maxdim_U8_b128.csv").write_text("maxdim,D\n200,0.059\n", encoding="utf-8")
+    (prep_probe / "manifest-prep.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    unaggregated = tmp_path / "cluster_results" / "anderson-metts-u8-b128-unagg"
+    (unaggregated / "chains").mkdir(parents=True)
+    (unaggregated / "probe_maxdim_U8_b128.csv").write_text("maxdim,D\n200,0.059\n", encoding="utf-8")
+    (unaggregated / "chains" / "chain_1.csv").write_text("step,observable\n1,0.059\n", encoding="utf-8")
+    (unaggregated / "manifest-metts.txt").write_text("commit=abc\n", encoding="utf-8")
+
     bad = tmp_path / "cluster_results" / "anderson-metts-incomplete"
     bad.mkdir(parents=True)
 
     errors: list[str] = []
     check_naming_and_artifacts(tmp_path, errors)
-    assert not any("anderson-metts-u8-b32" in e for e in errors)
-    assert any("anderson-metts-incomplete missing metts_summary.csv" in e for e in errors)
-    assert any("anderson-metts-incomplete missing manifest*.txt" in e for e in errors)
+    assert sorted(errors) == [
+        "cluster_results/anderson-metts-incomplete missing manifest*.txt",
+        "cluster_results/anderson-metts-incomplete missing metts_summary.csv",
+        "cluster_results/anderson-metts-u8-b128-unagg missing metts_summary.csv",
+    ]
+
+
+def test_package_entrypoint_reexports_and_scripts_naming(tmp_path: Path) -> None:
+    (tmp_path / "Project.toml").write_text(
+        'name = "DemoPkg"\nuuid = "11111111-1111-1111-1111-111111111111"\n[deps]\nITensors = "9136182c"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "DemoPkg.jl").write_text(
+        'module DemoPkg\ninclude("sub.jl")\nusing .Sub\nexport Sub, f\nend\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "sub.jl").write_text(
+        'module Sub\nusing ITensors\nexport f\n"""doc"""\nfunction f() end\nend\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "run_demo.jl").write_text("using DemoPkg\n", encoding="utf-8")
+    (tmp_path / "scripts" / "BadScript.jl").write_text("", encoding="utf-8")
+
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    check_julia_source_rules(tmp_path, errors)
+    assert not any("DemoPkg.jl" in e for e in errors)
+    assert any("BadScript.jl" in e for e in errors)

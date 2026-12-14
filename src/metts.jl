@@ -8,9 +8,9 @@
 #     on QN-protected Z-steps) OR `Spectral.spectral_step` (`:radau_iia` /
 #     `:gauss_legendre` panel solvers).
 #   - Hybrid QN-Z / Real-Dense-X evolution: Z-basis product states lift into
-#     a QN-conserving MPO (`H_qn`) for zero cross-sector symmetry leakage and
-#     block-sparse acceleration; rotated-basis product states evolve in 100%
-#     real `Float64` dense arithmetic to traverse all grand-canonical sectors
+#     a QN-conserving MPO (`H_qn`) for exact Abelian QN sector conservation and
+#     block-sparse contractions; rotated-basis product states evolve in real
+#     `Float64` dense arithmetic to traverse all grand-canonical sectors
 #     (including even and odd total fermion parity).
 #   - Library-first Born collapse via `ITensorMPS.sample!(rng, ψ)` (O(L χ^2 d))
 #     with real orthogonal gates (Hadamard or Mezzadri QR O(d)) preventing
@@ -32,23 +32,10 @@ using Printf: @printf
 using Random
 using Serialization
 
-if !isdefined(@__MODULE__, :Grids)
-    include(joinpath(@__DIR__, "grids.jl"))
-end
-if !isdefined(@__MODULE__, :Trapezoid)
-    include(joinpath(@__DIR__, "trapezoid.jl"))
-end
-if !isdefined(@__MODULE__, :Spectral)
-    include(joinpath(@__DIR__, "spectral.jl"))
-end
-if !isdefined(@__MODULE__, :MCMCStats)
-    include(joinpath(@__DIR__, "mcmc_stats.jl"))
-end
-
-using .Grids
-using .Trapezoid
-using .Spectral
-using .MCMCStats
+using ..Grids
+using ..Trapezoid
+using ..Spectral
+using ..MCMCStats
 
 export TrapezoidPropagator,
        SpectralPropagator,
@@ -88,8 +75,13 @@ When `dynamic_shift = true`:
   and passed with `check_hpd_shift = true` so `(1 - c * δs)I + c H_E0` stays
   strictly HPD and pole-free.
 - On **QN-conserving** Z-basis trajectories (`hasqns(ψ) == true`), the state
-  cannot leak to lower `(N, Sz)` sectors, so `δs = ⟨ψ|H_E0|ψ⟩` tracks the
-  sector ground state without undershifting below `E_min(sector)`.
+  cannot leak to lower `(N, Sz)` sectors, so `δs = max(0.0, ⟨ψ|H_E0|ψ⟩)` tracks
+  the sector floor without letting high-energy modes overtake `E_min(sector)`
+  under trapezoid's non-L-stable `|R(∞)| = 1` tail. A post-step dual guard
+  bisects any substep exhibiting either energy non-monotonicity
+  (`E_after > E_before + 1e-3`) or pole-proximity exceedance
+  (`c * max(0, δs - E_after) > safe_shift_eta`), failing loudly at depth 2 if
+  an energy overshoot or proven pole crossing (`>= 1.0`) persists.
 """
 Base.@kwdef struct TrapezoidPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
@@ -129,9 +121,11 @@ Shift & stability behavior:
   rational stability function decays algebraically (`R(z) ~ p / z`, and for
   `p = 3` rebounds between `z ≈ 4.8` and `z ≈ 17.7`), leaving `shift = 0` on
   wide panels (`h * ΔE >> 1`) stalls intra-sector cooling. Therefore
-  `qn_dynamic_shift = true` (default) tracks the sector Rayleigh quotient while
-  `qn_substeps = 2` halves each panel width on QN steps to avoid coercivity
-  overshoots during rapid early cooling.
+  `qn_dynamic_shift = true` (default) tracks the sector Rayleigh quotient
+  `δs = max(0.0, E_before)` together with `qn_substeps = 2` and a post-step
+  dual guard (energy monotonicity + pole-proximity
+  `c_eff * max(0, δs - E_after) <= safe_shift_eta`) to prevent coercivity
+  overshoots and denominator-pole straddling during rapid cooling.
 """
 Base.@kwdef struct SpectralPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
@@ -200,14 +194,70 @@ end
 """
     RandomOrthogonalBasis(; alternate_z::Bool = true)
 
-Real Haar-random `O(d)` local collapse basis (Mezzadri QR construction,
-100% `Float64`). When `alternate_z = true`, odd steps collapse in independent
-random `O(d)` local bases and even steps collapse into the computational
-Z-basis (enabling QN-protected evolution on alternating steps of Z-seeded chains).
+Real Haar-random `O(d)` local collapse basis (Mezzadri QR construction, real
+`Float64` arithmetic). When `alternate_z = true`, odd steps collapse in
+independent random `O(d)` local bases and even steps collapse into the
+computational Z-basis (enabling QN-protected evolution on alternating steps of
+Z-seeded chains).
 """
 struct RandomOrthogonalBasis <: _AbstractCollapseBasis
     alternate_z::Bool
     RandomOrthogonalBasis(; alternate_z::Bool = true) = new(alternate_z)
+end
+
+function _diag_op_values(opname::AbstractString, s::Index)
+    O = op(opname, s)
+    return real.(diag(Array(O, inds(O)...)))
+end
+
+function _local_basis_signature(s::Index)
+    if hastags(s, "Electron")
+        return (:Electron, (_diag_op_values("Nup", s), _diag_op_values("Ndn", s)))
+    elseif hastags(s, "Fermion")
+        return (:Fermion, (_diag_op_values("N", s),))
+    elseif hastags(s, "S=1/2") || hastags(s, "SpinHalf") || hastags(s, "S=1")
+        return (:Spin, (_diag_op_values("Sz", s),))
+    elseif hastags(s, "Qubit")
+        return (:Qubit, (_diag_op_values("Proj1", s),))
+    elseif hastags(s, "Boson")
+        return (:Boson, (_diag_op_values("N", s),))
+    else
+        return (:Generic, ())
+    end
+end
+
+function _assert_matching_site_bases(
+        sites_dense::AbstractVector{<:Index},
+        sites_qn::AbstractVector{<:Index}
+    )
+    length(sites_qn) == length(sites_dense) ||
+        throw(ArgumentError("sites_qn and sites_dense length mismatch"))
+    for j in eachindex(sites_dense)
+        sd = sites_dense[j]
+        sq = sites_qn[j]
+        dim(sq) == dim(sd) ||
+            throw(ArgumentError("site $j dimension mismatch: dense=$(dim(sd)) vs qn=$(dim(sq))"))
+        kd, vd = _local_basis_signature(sd)
+        kq, vq = _local_basis_signature(sq)
+        kd === kq ||
+            throw(ArgumentError("site $j type mismatch: dense=$kd vs qn=$kq"))
+        for (ad, aq) in zip(vd, vq)
+            maximum(abs.(ad .- aq)) < 1e-12 ||
+                throw(ArgumentError("site $j local basis ordering mismatch between sites_dense and sites_qn ($kd): dense=$ad vs qn=$aq"))
+        end
+    end
+    return nothing
+end
+
+function _assert_valid_sample(samp::AbstractVector{<:Integer}, sites::AbstractVector{<:Index})
+    length(samp) == length(sites) ||
+        throw(DimensionMismatch("sample length $(length(samp)) != length(sites) $(length(sites))"))
+    for j in eachindex(samp)
+        d = dim(sites[j])
+        (1 <= samp[j] <= d) ||
+            throw(BoundsError("sample[$j] = $(samp[j]) out of local basis range 1:$d"))
+    end
+    return nothing
 end
 
 """
@@ -219,10 +269,11 @@ for [`run_metts_chain`](@ref).
 
 `H_dense` (and optional `H_qn`) must be **pre-shifted** by the global ground
 state energy `E0` (`H_E0 = H - E0 * I`). When `H_qn` and `sites_qn` are
-supplied, Z-basis collapsed product states automatically execute in
-QN-conserving mode (`conserve_qns = true`), eliminating symmetry leakage at
-large `β`, while rotated-basis states execute in `Float64` dense mode on
-`H_dense`.
+supplied, Z-basis collapsed product states execute in QN-conserving mode
+(`conserve_qns = true`), preserving the Abelian sector at large `β`, while
+rotated-basis states execute in `Float64` dense mode on `H_dense`. The
+constructor asserts identical site dimensions and local basis order between
+`sites_dense` and `sites_qn`.
 
 `measure_fn(ψ::MPS)` returns either a `Real` scalar or a `NamedTuple` of
 real-valued observables (the first field is used as the primary observable in
@@ -255,8 +306,7 @@ struct METTSProblem
             hasqns(H_qn) || throw(ArgumentError("H_qn must conserve QNs (hasqns == true)"))
             length(H_qn) == length(H_dense) ||
                 throw(ArgumentError("H_qn and H_dense length mismatch"))
-            length(sites_qn) == length(sites_dense) ||
-                throw(ArgumentError("sites_qn and sites_dense length mismatch"))
+            _assert_matching_site_bases(sites_dense, sites_qn)
         end
         isfinite(E0) || throw(ArgumentError("E0 must be finite"))
         (isfinite(spectral_width) && spectral_width > 0) ||
@@ -279,7 +329,9 @@ end
 Per-step diagnostic record produced by [`run_metts_chain`](@ref), storing the
 chain step index, scalar primary observable, optional extra observables,
 energy `E_rel = ⟨ψ|H_E0|ψ⟩`, peak state/stage bond dimension, evolution wall
-time, collapse wall time, and whether the trajectory ran in QN-conserving mode.
+time, collapse wall time, QN-mode flag, and QN dynamic-shift diagnostics
+(`qn_bisections`, `max_qn_shift_ratio = max c_eff*(s - E_fin)`, a lower bound
+on the pole proximity `c_eff*(s - E_min(sector))` since `E_fin >= E_min(sector)`).
 """
 struct METTSSampleRecord
     step::Int
@@ -291,7 +343,21 @@ struct METTSSampleRecord
     evolve_s::Float64
     collapse_s::Float64
     extra::NamedTuple
+    qn_bisections::Int
+    max_qn_shift_ratio::Float64
 end
+
+METTSSampleRecord(
+    step::Int,
+    observable::Float64,
+    energy_rel::Float64,
+    peak_chi_state::Int,
+    peak_chi_stage::Int,
+    used_qn::Bool,
+    evolve_s::Float64,
+    collapse_s::Float64,
+    extra::NamedTuple,
+) = METTSSampleRecord(step, observable, energy_rel, peak_chi_state, peak_chi_stage, used_qn, evolve_s, collapse_s, extra, 0, 0.0)
 
 # ===========================================================================
 # Real orthogonal local basis gates & state utilities
@@ -453,15 +519,13 @@ function collapse_metts!(
     plan = _rotation_plan(rng, basis, step, prob.sites_dense)
 
     if plan.is_z_basis
-        # Pure Z-basis collapse can sample directly on ψ (QN or dense) without stripping!
+        # Pure Z-basis collapse samples directly on ψ (QN or dense) without stripping.
         ψ_work = copy(ψ)
         normalize!(ψ_work)
         orthogonalize!(ψ_work, 1)
         samp = ITensorMPS.sample!(rng, ψ_work)
         sites_out = isnothing(prob.sites_qn) ? prob.sites_dense : prob.sites_qn
-        for j in eachindex(samp)
-            samp[j] = clamp(samp[j], 1, dim(sites_out[j]))
-        end
+        _assert_valid_sample(samp, sites_out)
         ϕ = product_mps_from_sample(sites_out, samp)
         return (; state = ϕ, is_z_basis = true, sample = samp)
     else
@@ -470,9 +534,7 @@ function collapse_metts!(
         normalize!(ψ_rot)
         orthogonalize!(ψ_rot, 1)
         samp = ITensorMPS.sample!(rng, ψ_rot)
-        for j in eachindex(samp)
-            samp[j] = clamp(samp[j], 1, dim(prob.sites_dense[j]))
-        end
+        _assert_valid_sample(samp, prob.sites_dense)
         ϕ_comp = product_mps_from_sample(prob.sites_dense, samp)
         ϕ = isempty(plan.inv_gates) ? ϕ_comp : apply(plan.inv_gates, ϕ_comp)
         normalize!(ϕ)
@@ -484,14 +546,19 @@ end
 # Solver-agnostic imaginary-time propagation
 # ===========================================================================
 
+const _MAX_QN_BISECT_DEPTH = 2
+const _MAX_QN_BISECTIONS_PER_STEP = 32
+const _QN_ENERGY_MONOTONICITY_TOL = 1e-3
+
 """
     evolve_metts(prob::METTSProblem, ϕ::MPS, β::Real, prop)
 
 Evolve a normalized product state `|ϕ⟩` by imaginary time `τ_max = β / 2` using
 propagator `prop` (`TrapezoidPropagator` or `SpectralPropagator`).
 
-Automatically dispatches to `prob.H_qn` when `hasqns(ϕ)` and `prob.H_dense`
-otherwise. Returns `(; state, energy_rel, peak_chi_state, peak_chi_stage, used_qn)`.
+Dispatches to `prob.H_qn` when `hasqns(ϕ)` and `prob.H_dense` otherwise.
+Returns `(; state, energy_rel, peak_chi_state, peak_chi_stage, used_qn,
+qn_bisections, max_qn_shift_ratio)`.
 """
 function _trapezoid_substep(
         H::MPO,
@@ -500,7 +567,9 @@ function _trapezoid_substep(
         prop::TrapezoidPropagator,
         prob::METTSProblem,
         use_qn::Bool,
-        depth::Int
+        depth::Int,
+        bisect_budget::Base.RefValue{Int},
+        shift_samples::Vector{Tuple{Float64, Float64}}
     )
     c = dt / 2.0
     δs = 0.0
@@ -510,7 +579,11 @@ function _trapezoid_substep(
         E_before = real(inner(ψ', H, ψ))
         if use_qn
             # Within a QN-protected sector (N, Sz), E_min(sector) >= E0 is the true
-            # floor of the active block, so E_rel tracks the sector ground state cleanly.
+            # floor of the active block. Setting δs = max(0, E_before) keeps
+            # |R(E_min)| >= 1 > |R(high λ)| (preventing trapezoid's non-L-stable
+            # |R(∞)| = 1 tail from amplifying excited modes), while the post-step
+            # dual guard below catches both energy overshoots and downward
+            # denominator-pole straddling (R-21).
             δs = max(0.0, E_before)
             check_hpd = false
         else
@@ -535,17 +608,38 @@ function _trapezoid_substep(
         normalize_state = true,
         check_hpd_shift = check_hpd,
     )
-    # Zero-overhead monotonicity guard on QN dynamic-shift steps: exact ITE cannot
-    # increase energy; an appreciable upward jump signals pole overshoot -> bisect step.
-    if use_qn && prop.dynamic_shift && depth < 2
+    # Post-step dual QN pole guard (adds one ⟨H⟩ evaluation per QN substep):
+    # 1. Energy monotonicity: exact ITE cannot raise energy (ΔE > 1e-3 signals overshoot).
+    # 2. Pole proximity: since E_after >= E_min(sector), c*(δs - E_after) > safe_shift_eta
+    #    proves the shift approached or straddled the trapezoid denominator pole even when
+    #    E_after decreased (R-21).
+    if use_qn && prop.dynamic_shift
         E_after = real(inner(res.state', H, res.state))
-        if E_after > E_before + 1e-3
-            s1 = _trapezoid_substep(H, ψ, dt / 2.0, prop, prob, use_qn, depth + 1)
-            s2 = _trapezoid_substep(H, s1.state, dt / 2.0, prop, prob, use_qn, depth + 1)
-            return (; state = s2.state, peak_chi = max(s1.peak_chi, s2.peak_chi))
+        shift_ratio = c * max(0.0, δs - E_after)
+        overshoot = E_after > E_before + _QN_ENERGY_MONOTONICITY_TOL
+        pole_prox = shift_ratio > prop.safe_shift_eta
+        pole_cross = shift_ratio >= 1.0
+        if overshoot || pole_prox
+            if depth < _MAX_QN_BISECT_DEPTH
+                bisect_budget[] > 0 || error(
+                    "QN trapezoid dynamic-shift bisection budget exceeded (>$_MAX_QN_BISECTIONS_PER_STEP per step): " *
+                    "dt=$dt, E_before=$E_before, E_after=$E_after, shift=$δs, shift_ratio=$shift_ratio"
+                )
+                bisect_budget[] -= 1
+                s1 = _trapezoid_substep(H, ψ, dt / 2.0, prop, prob, use_qn, depth + 1, bisect_budget, shift_samples)
+                s2 = _trapezoid_substep(H, s1.state, dt / 2.0, prop, prob, use_qn, depth + 1, bisect_budget, shift_samples)
+                return (; state = s2.state, peak_chi = max(s1.peak_chi, s2.peak_chi), n_bisections = 1 + s1.n_bisections + s2.n_bisections)
+            elseif overshoot || pole_cross
+                error(
+                    "QN trapezoid dynamic-shift pole guard failed at bisection depth $depth: " *
+                    "E_before=$E_before, E_after=$E_after (ΔE=$(E_after - E_before)), " *
+                    "shift=$δs, shift_ratio=$shift_ratio, dt=$dt"
+                )
+            end
         end
+        push!(shift_samples, (c, δs))
     end
-    return (; state = res.state, peak_chi = res.info.state_maxlinkdim)
+    return (; state = res.state, peak_chi = res.info.state_maxlinkdim, n_bisections = 0)
 end
 
 function evolve_metts(
@@ -555,6 +649,8 @@ function evolve_metts(
         prop::TrapezoidPropagator
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
+    (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
+        throw(ArgumentError("safe_shift_eta must lie in (0, 1) (got $(prop.safe_shift_eta))"))
     use_qn = hasqns(ϕ)
     H = use_qn ? prob.H_qn : prob.H_dense
     !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
@@ -563,19 +659,27 @@ function evolve_metts(
     ψ = copy(ϕ)
     normalize!(ψ)
     peak_chi = maxlinkdim(ψ)
+    bisect_budget = Ref(_MAX_QN_BISECTIONS_PER_STEP)
+    shift_samples = Tuple{Float64, Float64}[]
+    qn_bisections = 0
 
     for dt in grid.dts
-        sub = _trapezoid_substep(H, ψ, dt, prop, prob, use_qn, 0)
+        sub = _trapezoid_substep(H, ψ, dt, prop, prob, use_qn, 0, bisect_budget, shift_samples)
         ψ = sub.state
         peak_chi = max(peak_chi, sub.peak_chi)
+        qn_bisections += sub.n_bisections
     end
     E_fin = real(inner(ψ', H, ψ))
+    max_qn_shift_ratio = isempty(shift_samples) ? 0.0 :
+        maximum(ce * max(0.0, s - E_fin) for (ce, s) in shift_samples)
     return (;
         state = ψ,
         energy_rel = E_fin,
         peak_chi_state = peak_chi,
         peak_chi_stage = peak_chi,
         used_qn = use_qn,
+        qn_bisections,
+        max_qn_shift_ratio,
     )
 end
 
@@ -588,9 +692,12 @@ function _spectral_substep(
         use_qn::Bool,
         use_dyn::Bool,
         max_re_mu::Float64,
-        depth::Int
+        depth::Int,
+        bisect_budget::Base.RefValue{Int},
+        shift_samples::Vector{Tuple{Float64, Float64}}
     )
     c = h / 2.0
+    c_eff = c * max_re_mu
     δs = 0.0
     check_hpd = false
     E_before = NaN
@@ -600,7 +707,7 @@ function _spectral_substep(
             δs = max(0.0, E_before)
             check_hpd = false
         else
-            δs = clamp(E_before, 0.0, prop.safe_shift_eta / (c * max_re_mu))
+            δs = clamp(E_before, 0.0, prop.safe_shift_eta / c_eff)
             check_hpd = true
         end
     end
@@ -624,22 +731,42 @@ function _spectral_substep(
         normalize_state = true,
         check_hpd_shift = check_hpd,
     )
-    if use_qn && use_dyn && depth < 2
+    if use_qn && use_dyn
         E_after = real(inner(res.state', H, res.state))
-        if E_after > E_before + 1e-3
-            s1 = _spectral_substep(H, ψ, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1)
-            s2 = _spectral_substep(H, s1.state, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1)
-            return (;
-                state = s2.state,
-                peak_chi_state = max(s1.peak_chi_state, s2.peak_chi_state),
-                peak_chi_stage = max(s1.peak_chi_stage, s2.peak_chi_stage),
-            )
+        shift_ratio = c_eff * max(0.0, δs - E_after)
+        overshoot = E_after > E_before + _QN_ENERGY_MONOTONICITY_TOL
+        pole_prox = shift_ratio > prop.safe_shift_eta
+        pole_cross = shift_ratio >= 1.0
+        if overshoot || pole_prox
+            if depth < _MAX_QN_BISECT_DEPTH
+                bisect_budget[] > 0 || error(
+                    "QN spectral dynamic-shift bisection budget exceeded (>$_MAX_QN_BISECTIONS_PER_STEP per step): " *
+                    "h=$h, E_before=$E_before, E_after=$E_after, shift=$δs, shift_ratio=$shift_ratio"
+                )
+                bisect_budget[] -= 1
+                s1 = _spectral_substep(H, ψ, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1, bisect_budget, shift_samples)
+                s2 = _spectral_substep(H, s1.state, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1, bisect_budget, shift_samples)
+                return (;
+                    state = s2.state,
+                    peak_chi_state = max(s1.peak_chi_state, s2.peak_chi_state),
+                    peak_chi_stage = max(s1.peak_chi_stage, s2.peak_chi_stage),
+                    n_bisections = 1 + s1.n_bisections + s2.n_bisections,
+                )
+            elseif overshoot || pole_cross
+                error(
+                    "QN spectral dynamic-shift pole guard failed at bisection depth $depth: " *
+                    "E_before=$E_before, E_after=$E_after (ΔE=$(E_after - E_before)), " *
+                    "shift=$δs, shift_ratio=$shift_ratio, h=$h"
+                )
+            end
         end
+        push!(shift_samples, (c_eff, δs))
     end
     return (;
         state = res.state,
         peak_chi_state = res.info.state_maxlinkdim,
         peak_chi_stage = res.info.maxlinkdim,
+        n_bisections = 0,
     )
 end
 
@@ -651,6 +778,8 @@ function evolve_metts(
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
     prop.qn_substeps >= 1 || throw(ArgumentError("qn_substeps must be >= 1"))
+    (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
+        throw(ArgumentError("safe_shift_eta must lie in (0, 1) (got $(prop.safe_shift_eta))"))
     use_qn = hasqns(ϕ)
     H = use_qn ? prob.H_qn : prob.H_dense
     !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
@@ -665,23 +794,31 @@ function evolve_metts(
     normalize!(ψ)
     peak_chi_state = maxlinkdim(ψ)
     peak_chi_stage = peak_chi_state
+    bisect_budget = Ref(_MAX_QN_BISECTIONS_PER_STEP)
+    shift_samples = Tuple{Float64, Float64}[]
+    qn_bisections = 0
 
     for h_panel in widths
         h_sub = h_panel / n_sub
         for _ in 1:n_sub
-            sub = _spectral_substep(H, ψ, h_sub, prop, prob, use_qn, use_dyn, max_re_mu, 0)
+            sub = _spectral_substep(H, ψ, h_sub, prop, prob, use_qn, use_dyn, max_re_mu, 0, bisect_budget, shift_samples)
             ψ = sub.state
             peak_chi_state = max(peak_chi_state, sub.peak_chi_state)
             peak_chi_stage = max(peak_chi_stage, sub.peak_chi_stage)
+            qn_bisections += sub.n_bisections
         end
     end
     E_fin = real(inner(ψ', H, ψ))
+    max_qn_shift_ratio = isempty(shift_samples) ? 0.0 :
+        maximum(ce * max(0.0, s - E_fin) for (ce, s) in shift_samples)
     return (;
         state = ψ,
         energy_rel = E_fin,
         peak_chi_state,
         peak_chi_stage,
         used_qn = use_qn,
+        qn_bisections,
+        max_qn_shift_ratio,
     )
 end
 
@@ -717,9 +854,7 @@ function seed_initial_state(
         normalize!(ψ_work)
         orthogonalize!(ψ_work, 1)
         samp = ITensorMPS.sample!(rng, ψ_work)
-        for j in 1:L
-            samp[j] = clamp(samp[j], 1, dim(sites_z[j]))
-        end
+        _assert_valid_sample(samp, sites_z)
         return (; state = product_mps_from_sample(sites_z, samp), is_z_basis = true)
     elseif mode === :hot_random
         samp = [rand(rng, 1:dim(sites_z[j])) for j in 1:L]
@@ -758,10 +893,12 @@ function _atomic_save_checkpoint(path::AbstractString, payload)
     return nothing
 end
 
+const _METTS_CSV_HEADER = "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio"
+
 function _append_csv_row(io::IO, rec::METTSSampleRecord)
     @printf(
         io,
-        "%d,%.15e,%.15e,%d,%d,%d,%.6f,%.6f\n",
+        "%d,%.15e,%.15e,%d,%d,%d,%.6f,%.6f,%d,%.6e\n",
         rec.step,
         rec.observable,
         rec.energy_rel,
@@ -770,6 +907,8 @@ function _append_csv_row(io::IO, rec::METTSSampleRecord)
         rec.used_qn ? 1 : 0,
         rec.evolve_s,
         rec.collapse_s,
+        rec.qn_bisections,
+        rec.max_qn_shift_ratio,
     )
     return nothing
 end
@@ -798,6 +937,18 @@ function _read_csv_records(path::AbstractString)
             had_bad_lines = true
             continue
         end
+        bis_v = 0
+        srat_v = 0.0
+        if length(parts) >= 10
+            pb = tryparse(Int, parts[9])
+            pr = tryparse(Float64, parts[10])
+            if isnothing(pb) || isnothing(pr)
+                had_bad_lines = true
+                continue
+            end
+            bis_v = pb
+            srat_v = pr
+        end
         push!(
             records,
             METTSSampleRecord(
@@ -810,6 +961,8 @@ function _read_csv_records(path::AbstractString)
                 ev_s,
                 col_s,
                 (;),
+                bis_v,
+                srat_v,
             ),
         )
     end
@@ -828,17 +981,23 @@ end
                     checkpoint_every::Int = 25,
                     flush_every::Int = 1,
                     walltime_limit_s::Union{Nothing, Real} = nothing,
+                    walltime_margin_s::Real = 0.0,
+                    walltime_step_multiplier::Real = 2.0,
                     verbose::Bool = false)
 
-Execute (or seamlessly resume) a single METTS Markov chain of `n_steps` total
-steps (burn-in + production) at inverse temperature `β`.
+Execute (or resume from a saved checkpoint) a single METTS Markov chain of
+`n_steps` total steps (burn-in + production) at inverse temperature `β`.
 
 If `checkpoint_path` already exists on disk, the chain restores `(step, ϕ, rng)`
 and existing CSV rows (if `csv_path` exists) and resumes from `step + 1` up to
 `n_steps`. When `walltime_limit_s` is set, the loop exits cleanly after saving
-a checkpoint once elapsed wall time approaches the limit.
+a checkpoint once elapsed wall time reaches
+`walltime_limit_s - eff_margin`, where `eff_margin = 0` if
+`walltime_margin_s == 0` and otherwise
+`max(walltime_margin_s, walltime_step_multiplier * max_step_s)`.
 
-Returns `(; records, observables, completed, steps_done, next_state)`.
+Returns `(; records, observables, completed, steps_done, next_state,
+max_step_s, eff_walltime_margin_s)`.
 """
 function run_metts_chain(
         prob::METTSProblem,
@@ -855,11 +1014,17 @@ function run_metts_chain(
         checkpoint_every::Int = 25,
         flush_every::Int = 1,
         walltime_limit_s::Union{Nothing, Real} = nothing,
+        walltime_margin_s::Real = 0.0,
+        walltime_step_multiplier::Real = 2.0,
         verbose::Bool = false
     )
     n_steps >= 1 || throw(ArgumentError("n_steps must be >= 1"))
     checkpoint_every >= 1 || throw(ArgumentError("checkpoint_every must be >= 1"))
     flush_every >= 1 || throw(ArgumentError("flush_every must be >= 1"))
+    (isfinite(walltime_margin_s) && walltime_margin_s >= 0) ||
+        throw(ArgumentError("walltime_margin_s must be finite and >= 0"))
+    (isfinite(walltime_step_multiplier) && walltime_step_multiplier >= 0) ||
+        throw(ArgumentError("walltime_step_multiplier must be finite and >= 0"))
 
     t_wall_start = time()
     records = METTSSampleRecord[]
@@ -891,7 +1056,7 @@ function run_metts_chain(
             if parsed.had_bad_lines || length(records) != length(all_recs)
                 tmp_csv = csv_path * ".tmp.$(getpid())"
                 open(tmp_csv, "w") do io
-                    println(io, "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s")
+                    println(io, _METTS_CSV_HEADER)
                     for r in records
                         _append_csv_row(io, r)
                     end
@@ -908,7 +1073,7 @@ function run_metts_chain(
         if !isnothing(csv_path)
             mkpath(dirname(abspath(csv_path)))
             open(csv_path, "w") do io
-                println(io, "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s")
+                println(io, _METTS_CSV_HEADER)
             end
         end
     end
@@ -918,6 +1083,8 @@ function run_metts_chain(
     completed = (start_step > n_steps)
     last_is_z = hasqns(ϕ)
     last_sample = nothing
+    max_step_s = isempty(records) ? 0.0 : maximum(r.evolve_s + r.collapse_s for r in records)
+    eff_margin = walltime_margin_s > 0 ? max(Float64(walltime_margin_s), Float64(walltime_step_multiplier) * max_step_s) : 0.0
 
     try
         for step in start_step:n_steps
@@ -934,6 +1101,8 @@ function run_metts_chain(
             ϕ = col.state
             last_is_z = col.is_z_basis
             last_sample = col.sample
+            max_step_s = max(max_step_s, t_ev + t_col)
+            eff_margin = walltime_margin_s > 0 ? max(Float64(walltime_margin_s), Float64(walltime_step_multiplier) * max_step_s) : 0.0
 
             rec = METTSSampleRecord(
                 step,
@@ -945,6 +1114,8 @@ function run_metts_chain(
                 t_ev,
                 t_col,
                 extra,
+                ev.qn_bisections,
+                ev.max_qn_shift_ratio,
             )
             push!(records, rec)
             steps_done = step
@@ -958,14 +1129,15 @@ function run_metts_chain(
 
             if verbose
                 @printf(
-                    "METTS step %d/%d: obs=%.8e, E_rel=%.6e, chi=%d/%d, qn=%s, t=%.2fs\n",
+                    "METTS step %d/%d: obs=%.8e, E_rel=%.6e, chi=%d/%d, qn=%s, qn_bis=%d, qn_srat=%.3f, t=%.2fs\n",
                     step, n_steps, obs_val, ev.energy_rel,
-                    ev.peak_chi_state, ev.peak_chi_stage, string(ev.used_qn), t_ev + t_col
+                    ev.peak_chi_state, ev.peak_chi_stage, string(ev.used_qn),
+                    ev.qn_bisections, ev.max_qn_shift_ratio, t_ev + t_col
                 )
             end
 
             need_ckpt = !isnothing(checkpoint_path) && (step % checkpoint_every == 0 || step == n_steps)
-            near_limit = !isnothing(walltime_limit_s) && (time() - t_wall_start >= Float64(walltime_limit_s))
+            near_limit = !isnothing(walltime_limit_s) && (time() - t_wall_start >= Float64(walltime_limit_s) - eff_margin)
 
             if need_ckpt || (near_limit && !isnothing(checkpoint_path))
                 !isnothing(csv_io) && flush(csv_io)
@@ -992,7 +1164,15 @@ function run_metts_chain(
     end
 
     observables = [r.observable for r in records]
-    return (; records, observables, completed, steps_done, next_state = ϕ)
+    return (;
+        records,
+        observables,
+        completed,
+        steps_done,
+        next_state = ϕ,
+        max_step_s,
+        eff_walltime_margin_s = eff_margin,
+    )
 end
 
 end # module METTS

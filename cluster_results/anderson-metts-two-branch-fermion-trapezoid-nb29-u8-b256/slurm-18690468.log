@@ -1,0 +1,40 @@
+julia: /software/opt/el_9/x86_64/julia/1.13.1/bin/julia [julia/1.13.1]
+depot: /project/theorie/z/Zhiyue.Chen/.julia:
+host=th-cl-rome01n2.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18690468 array_job=none task=none partition=cluster
+date=2026-12-14T09:15:37+01:00
+stage=prep
+commit=e661bf334b6d72ef5478609cd55242d96e50235e
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 mkl=1 precompile_auto=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18690468_0:/project/theorie/z/Zhiyue.Chen/.julia:
+params=geometry=two_branch_fermion stepper=trapezoid basis=alternating_xz seed=mixed NB=29 U=8 beta=256 tau1=0.01 n=4 p=3 nsweeps=default maxdim=200 cutoff=1e-11 dmrg_nsweeps=24 dmrg_cutoff=1e-12 tol=1e-6 hybrid_qn=1 dynamic_shift=default qn_dynamic_shift=1 qn_substeps=2 steps=100 burn_in=15 reuse_cache=1 hot_check=4 maxdim_probe=200,300 maxdim_mode=post_x maxdim_ntraj=1 maxdim_warmup=1 nsweeps_check=none
+================================================================================
+STAGE prep | geometry=two_branch_fermion | N_B=29 | U=8 | β=256 | stepper=trapezoid | maxdim=200 | cutoff=1.0e-11
+================================================================================
+Reused DMRG cache (/scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256/dmrg_cache_two_branch_fermion_NB29_U8.jls) in 54.95s: E0 = -9.607556027532, D(0) = 5.9361685483e-02, chi_gs = 200, Lambda_bound = 16.3087
+
+--- Running 6-step timing & RSS probe (β = 256.0) ---
+METTS step 1/6: obs=5.94981364e-02, E_rel=4.359988e-03, chi=184/184, qn=true, qn_bis=0, qn_srat=0.095, t=121.73s
+METTS step 2/6: obs=5.93597074e-02, E_rel=1.654283e-02, chi=200/200, qn=false, qn_bis=0, qn_srat=0.000, t=664.89s
+METTS step 3/6: obs=5.93256372e-02, E_rel=1.729808e-02, chi=200/200, qn=true, qn_bis=0, qn_srat=0.116, t=74.57s
+METTS step 4/6: obs=5.94512357e-02, E_rel=1.570813e-02, chi=200/200, qn=false, qn_bis=0, qn_srat=0.000, t=602.53s
+METTS step 5/6: obs=5.94917680e-02, E_rel=1.112377e-02, chi=200/200, qn=true, qn_bis=0, qn_srat=0.079, t=75.52s
+METTS step 6/6: obs=5.95190379e-02, E_rel=1.967928e-02, chi=200/200, qn=false, qn_bis=0, qn_srat=0.000, t=596.57s
+Probe summary: t_warmup(2 steps incl TTFX)=786.62s | steady min/med/max = 74.57 / 336.05 / 602.53 s | balanced_step_mean=337.30s (Z=75.05s, X=599.55s) | peak_chi=200/200 | qn_bis=0 max_srat=0.116 | PeakRSS=2171.5 MiB
+Recommended --time for 100 steps/chain (1.4x margin, same CPU arch): 805.4 min (13.42 h)
+
+--- Running 4-trajectory hot_random QN-Z step-1 pole-guard check (β = 256.0) ---
+  hot_qn # 1 (cid= 2) | E_init= 10.220 | E_fin=5.1841e-02 | D=5.91999278e-02 | chi=200 | bis= 0 | srat=1.2567 | t=122.99s
+  hot_qn # 2 (cid= 4) | E_init=  4.888 | E_fin=5.5594e-02 | D=5.89457540e-02 | chi=200 | bis= 0 | srat=1.1961 | t=124.10s
+  hot_qn # 3 (cid= 6) | E_init=  5.273 | E_fin=5.7030e-02 | D=5.90862475e-02 | chi=200 | bis= 0 | srat=1.0007 | t=106.42s
+  hot_qn # 4 (cid= 8) | E_init=  6.051 | E_fin=5.5096e-02 | D=5.90690554e-02 | chi=200 | bis= 1 | srat=1.3137 | t=131.39s
+Saved hot QN check CSV: /scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256/probe_hot_qn_U8_b256.csv
+
+--- Running post-collapse X-state maxdim/nsweeps probe (β = 256.0, trajs = [1], warmup = 1, arms = [(200, 1), (300, 1)]) ---
+  traj=  1 | qn_z_parent      | md= 300 sw=1 | t=  87.29s | chi=222/222 | E_rel=9.8723e-03 | D=5.92048790e-02 | bis=0 srat=0.236
+  traj=  1 | post_x_md200_sw1 | md= 200 sw=1 | t= 659.40s | chi=200/200 | E_rel=1.4170e-02 | D=5.93368330e-02
+  traj=  1 | post_x_md300_sw1 | md= 300 sw=1 | t=1272.99s | chi=300/300 | E_rel=1.4160e-02 | D=5.93367650e-02
+Saved post_x maxdim probe CSV: /scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256/probe_maxdim_U8_b256_postx.csv (PeakRSS=2597.0 MiB)

@@ -13,20 +13,11 @@
 #      using L = N_B + 1 Electron sites (d = 4, D_H = 6) with U(1)_N × U(1)_{Sz}.
 # ---------------------------------------------------------------------------
 
+using ImaginaryTimeEvo
 using ITensors
 using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
-
-if !isdefined(@__MODULE__, :Grids)
-    include(joinpath(@__DIR__, "..", "..", "src", "grids.jl"))
-end
-if !isdefined(@__MODULE__, :METTS)
-    include(joinpath(@__DIR__, "..", "..", "src", "metts.jl"))
-end
-
-using .Grids
-using .METTS
 
 default_adapol_bath_path() = joinpath(@__DIR__, "bath_semicircular_b1024_tol1e-6.csv")
 
@@ -450,11 +441,6 @@ function anderson_exact_thermal(
     herm_err = maximum(abs.(Hmat .- Hmat'))
     herm_err < 1e-12 || error("Anderson ED matrix is not Hermitian: max|H - H'| = $herm_err")
     Hmat = 0.5 * (Hmat + Hmat')
-    F = eigen(Symmetric(Hmat))
-    E = F.values
-    Vecs = F.vectors
-    E0 = E[1]
-    Emax = E[end]
 
     Ntot_os = OpSum()
     Sz_os = OpSum()
@@ -469,19 +455,72 @@ function anderson_exact_thermal(
 
     Ddiag = diag_op(D_os)
     Ndiag = round.(Int, diag_op(Ntot_os))
-    Szdiag = diag_op(Sz_os)
+    TwoSzdiag = round.(Int, 2.0 .* diag_op(Sz_os))
 
-    D_eig = [dot(abs2.(Vecs[:, i]), Ddiag) for i in eachindex(E)]
-    N_eig = [round(Int, dot(abs2.(Vecs[:, i]), Ndiag)) for i in eachindex(E)]
-    Sz_eig = [round(dot(abs2.(Vecs[:, i]), Szdiag) * 2.0) / 2.0 for i in eachindex(E)]
-    P_eig = iseven.(N_eig)
+    # Group computational basis states by exact (N, 2*Sz) quantum numbers and
+    # diagonalize each symmetry block separately so degenerate eigenspaces never
+    # mix across (N, Sz) or fermion-parity sectors.
+    n_states = length(Ndiag)
+    max_offblock = 0.0
+    for j in 1:n_states, i in 1:n_states
+        if Ndiag[i] != Ndiag[j] || TwoSzdiag[i] != TwoSzdiag[j]
+            v = abs(Hmat[i, j])
+            v > max_offblock && (max_offblock = v)
+        end
+    end
+    max_offblock < 1e-12 ||
+        error("Anderson ED matrix couples distinct (N, Sz) sectors: max|H_offblock| = $max_offblock")
 
-    # Average D0 over any exact ground-state degeneracy (e.g., spin doublet when L is odd)
-    gs_mask = (E .- E0) .<= 1e-11
-    D0 = sum(D_eig[gs_mask]) / count(gs_mask)
-    gs_N = N_eig[1]
-    gs_Sz = Sz_eig[1]
-    gs_parity_even = P_eig[1]
+    sector_map = Dict{Tuple{Int, Int}, Vector{Int}}()
+    for idx in 1:n_states
+        key = (Ndiag[idx], TwoSzdiag[idx])
+        push!(get!(sector_map, key, Int[]), idx)
+    end
+    sector_keys = sort!(collect(keys(sector_map)))
+
+    E = Vector{Float64}(undef, n_states)
+    D_eig = Vector{Float64}(undef, n_states)
+    N_eig = Vector{Int}(undef, n_states)
+    Sz_eig = Vector{Float64}(undef, n_states)
+    P_eig = BitVector(undef, n_states)
+
+    cursor = 1
+    for key in sector_keys
+        N_sec, TwoSz_sec = key
+        idx = sector_map[key]
+        F_blk = eigen(Symmetric(Matrix(@view(Hmat[idx, idx]))))
+        D_blk = @view(Ddiag[idx])
+        Sz_sec = TwoSz_sec / 2.0
+        par_sec = iseven(N_sec)
+        for k in eachindex(F_blk.values)
+            E[cursor] = F_blk.values[k]
+            D_eig[cursor] = dot(abs2.(@view(F_blk.vectors[:, k])), D_blk)
+            N_eig[cursor] = N_sec
+            Sz_eig[cursor] = Sz_sec
+            P_eig[cursor] = par_sec
+            cursor += 1
+        end
+    end
+    cursor == n_states + 1 || error("internal sector count mismatch in anderson_exact_thermal")
+
+    perm = sortperm(E)
+    E = E[perm]
+    D_eig = D_eig[perm]
+    N_eig = N_eig[perm]
+    Sz_eig = Sz_eig[perm]
+    P_eig = P_eig[perm]
+
+    E0 = E[1]
+    Emax = E[end]
+
+    # Average D0 over any exact ground-state degeneracy (e.g., spin doublet when L is odd).
+    # Pick a deterministic representative (N, Sz) sector under degeneracy.
+    gs_indices = findall(e -> (e - E0) <= 1e-11, E)
+    D0 = sum(D_eig[gs_indices]) / length(gs_indices)
+    gs_pick = gs_indices[argmin([(N_eig[i], Sz_eig[i]) for i in gs_indices])]
+    gs_N = N_eig[gs_pick]
+    gs_Sz = Sz_eig[gs_pick]
+    gs_parity_even = P_eig[gs_pick]
 
     by_beta = Dict{Float64, NamedTuple}()
     for β_raw in betas

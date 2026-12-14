@@ -1,0 +1,5 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+          18690468    aim-probe-U8-b256   COMPLETED   01:19:05   01:18:26                  th-cl-rome01n2 
+    18690468.batch                batch   COMPLETED   01:19:05   01:18:26   2383728K       th-cl-rome01n2 
+   18690468.extern               extern   COMPLETED   01:19:05  00:00.001          0       th-cl-rome01n2 

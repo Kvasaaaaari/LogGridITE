@@ -12,12 +12,10 @@
 using ITensors
 using ITensorMPS
 using LinearAlgebra
+using ImaginaryTimeEvo: Spectral, spectral_rule, spectral_step, stage_rel_residual, stage_mode_norms
 using Printf
 
-include(joinpath(@__DIR__, "..", "src", "spectral.jl"))
 include(joinpath(@__DIR__, "..", "test", "mps_bench", "heisenberg_common.jl"))
-
-using .Spectral
 
 # ===========================================================================
 # Radau IIA nodes, Legendre modal integration matrix, and MPS step

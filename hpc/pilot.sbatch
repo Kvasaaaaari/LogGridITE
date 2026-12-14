@@ -1,8 +1,8 @@
 #!/bin/bash -l
-# [DEPRECATED — Obsolete Phase 1 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
+# [DEPRECATED — Obsolete M2 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
 # Single-node pilot: one (N, tau_max, P) point of the Fig. 1 driver.
 #
-#   cd $WORK/zima/imaginary_time_evo
+#   cd $WORK/imaginary_time_evo
 #   sbatch hpc/pilot.sbatch                    # N=16, tau_max=20, P=8
 #   N=20 sbatch hpc/pilot.sbatch
 #
@@ -45,7 +45,7 @@ export OMP_NUM_THREADS=1
 
 mkdir -p logs "$OUT"
 
-# Run manifest (PROJECT.md section 7): commit, Julia version, threading, depot.
+# Run manifest: commit, Julia version, threading, depot.
 {
     echo "host=$(hostname)"
     echo "job=${SLURM_JOB_ID:-none} partition=${SLURM_JOB_PARTITION:-none}"
@@ -58,4 +58,4 @@ mkdir -p logs "$OUT"
     echo "params=N=$N tau_max=$TAU_MAX P=$P"
 } | tee "$OUT/manifest.txt"
 
-julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"

@@ -112,7 +112,7 @@ run_ref() {
     ITE_SPECTRAL_PS="0" \
     ITE_HEUN_NS="0" \
     ITE_TDVP_LOG_NS="0" \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
 run_fig1() {
@@ -139,7 +139,7 @@ run_fig1() {
     ITE_SPECTRAL_PS="0" \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=0 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE fig1 (2/5): Fig. 1 Trapezoid App. B control (H_s, n=4, sw=1, tol=1e-6)"
@@ -158,7 +158,7 @@ run_fig1() {
     ITE_SPECTRAL_PS="0" \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=0 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE fig1 (3/5): Fig. 1 Spectral p6-hw-auto (H_s, p=6, sw=3+0s1, tol=1e-6)"
@@ -181,7 +181,7 @@ run_fig1() {
     ITE_SPECTRAL_TAG=p6-hw-auto \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=0 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE fig1 (4/5): Fig. 1 Spectral p4-hw-auto (H_s, p=4, sw=2+0s1, tol=1e-6)"
@@ -204,7 +204,7 @@ run_fig1() {
     ITE_SPECTRAL_TAG=p4-hw-auto \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=0 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE fig1 (5/5): Fig. 1 Spectral modal-tol6-v2 (H_s, p=6, sw=3+0s1, tol=1e-6)"
@@ -227,7 +227,7 @@ run_fig1() {
     ITE_SPECTRAL_TAG=modal-tol6-v2 \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=0 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
 run_bench() {
@@ -246,7 +246,7 @@ run_bench() {
     ITE_TRAPEZOID_SHIFTED_MPO=1 \
     ITE_TRAPEZOID_TAG=sh \
     ITE_SPECTRAL_PS="0" \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE bench (2/6): Fig. 1 Trapezoid App. B control (H_s, n=4, sw=1, tol=1e-6)"
@@ -263,7 +263,7 @@ run_bench() {
     ITE_TRAPEZOID_SHIFTED_MPO=1 \
     ITE_TRAPEZOID_TAG=sh-sw1 \
     ITE_SPECTRAL_PS="0" \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE bench (3/6): Fig. 1 Spectral modal-tol6-v2 (H_s, p=6, sw=3+0s1, tol=1e-6)"
@@ -284,7 +284,7 @@ run_bench() {
     ITE_SPECTRAL_SOLVER=coupled \
     ITE_SPECTRAL_SHIFTED_MPO=1 \
     ITE_SPECTRAL_TAG=modal-tol6-v2 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE bench (4/6): Fig. 1 Spectral modal-hyb-v2 (H_s, p=6, sw=2+1s1, tol=1e-4->1e-6)"
@@ -305,7 +305,7 @@ run_bench() {
     ITE_SPECTRAL_SOLVER=coupled \
     ITE_SPECTRAL_SHIFTED_MPO=1 \
     ITE_SPECTRAL_TAG=modal-hyb-v2 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE bench (5/6): Fig. 1 Spectral fast-v2 (H_s, p=4, sw=2+0s1, tol=1e-6, endpoint=auto)"
@@ -326,7 +326,7 @@ run_bench() {
     ITE_SPECTRAL_SOLVER=coupled \
     ITE_SPECTRAL_SHIFTED_MPO=1 \
     ITE_SPECTRAL_TAG=fast-v2 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE bench (6/6): Fig. 2 Explicit Heun & Log-Grid 2-site TDVP (H_s, n=2,4,8,16)"
@@ -338,7 +338,7 @@ run_bench() {
     ITE_FIG2_SHIFTED_MPO=1 \
     ITE_HEUN_NS="2,4,8,16" \
     ITE_TDVP_LOG_NS="2,4,8,16" \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
 run_radau() {
@@ -364,7 +364,7 @@ run_radau() {
     ITE_SPECTRAL_TAG=gl-p6-hw-auto \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=1 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE radau (2/5): Radau IIA p=4 sw=2 kr=10 (H_s, tol=1e-6)"
@@ -388,7 +388,7 @@ run_radau() {
     ITE_SPECTRAL_TAG=radau-p4-sw2 \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=1 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE radau (3/5): Radau IIA p=4 sw=3 kr=15 (H_s, tol=1e-6)"
@@ -412,7 +412,7 @@ run_radau() {
     ITE_SPECTRAL_TAG=radau-p4-sw3 \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=1 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE radau (4/5): Radau IIA p=5 sw=3 kr=15 (H_s, tol=1e-6)"
@@ -436,7 +436,7 @@ run_radau() {
     ITE_SPECTRAL_TAG=radau-p5-sw3 \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=1 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 
     echo "================================================================================"
     echo "[$(date -Is)] STAGE radau (5/5): Radau IIA p=6 sw=3 kr=15 (H_s, tol=1e-6)"
@@ -460,7 +460,7 @@ run_radau() {
     ITE_SPECTRAL_TAG=radau-p6-sw3 \
     ITE_SPECTRAL_INTERIOR=0 \
     ITE_SPECTRAL_DIAG=1 \
-    julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
 if [ "$ITE_STAGE" = "ref" ] || [ "$ITE_STAGE" = "all" ]; then

@@ -2,14 +2,14 @@
 # Reference (educational) linear solver for (a0 I + a1 H)|x> = |b>, written
 # as an explicit two-site / one-site DMRG-style sweep, and used as an
 # alternative to ITensorMPS's exported `linsolve` (and as the algorithmic
-# blueprint for the Phase 2 Telum.jl linear solver).
+# blueprint for the M4–M6 Telum.jl linear solver).
 #
 # ---------------------------------------------------------------------------
 # READ THIS FIRST
 # ---------------------------------------------------------------------------
 # This file is a REFERENCE IMPLEMENTATION, kept for documentation, numerical
 # experiments, teaching, and Telum.jl porting validation.  It is NOT the
-# Phase 1 production code path.
+# M1–M3 production code path.
 #
 # ITensorMPS already ships this solver as the exported function
 # `ITensorMPS.linsolve` (see ITensorMPS `src/solvers/linsolve.jl`), which uses

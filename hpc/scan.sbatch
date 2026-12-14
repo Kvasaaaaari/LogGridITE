@@ -1,7 +1,7 @@
 #!/bin/bash -l
 # Scaling scan: one array task per system size, same parameters otherwise.
 #
-#   cd $WORK/zima/imaginary_time_evo
+#   cd $WORK/imaginary_time_evo
 #   sbatch hpc/scan.sbatch                     # array 16,20,24
 #   sbatch --array=16,18 hpc/scan.sbatch       # override from the command line
 #
@@ -55,4 +55,4 @@ mkdir -p logs "$OUT"
     echo "params=N=$N tau_max=$TAU_MAX P=$P"
 } | tee "$OUT/manifest.txt"
 
-julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"

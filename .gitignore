@@ -24,3 +24,6 @@ cluster_results/logs/
 # Editor state (Obsidian vault config)
 .obsidian/
 *.jls
+
+# Local scratch driver outputs
+outputs/

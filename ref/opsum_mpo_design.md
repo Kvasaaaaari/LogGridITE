@@ -6,23 +6,23 @@ ITensorMPS's `svdMPO` / `qn_svdMPO` algorithm, the non-Abelian obstructions
 under $SU(2)/SU(N)$, and a tiered engineering recommendation for this project.
 
 **Related notes:**
-[`docs/telum_migration.md`](../docs/telum_migration.md) (Phase 2 porting plan),
+[`docs/telum_migration.md`](../docs/telum_migration.md) (M4–M6 porting plan),
 [`ref/telum_symmetry_comparison.md`](telum_symmetry_comparison.md) (ITensors vs.
 Telum symmetry internals),
-Phases 2–5 scope.
+and the M4–M9 roadmap in [`STATUS.md`](../STATUS.md).
 
 ---
 
 ## 1. Tiered Feasibility Verdict
 
 Do **not** port a general-purpose ITensor-style `OpSum` compiler into Telum for
-Phase 2.  The decision splits cleanly into three tiers by Hamiltonian structure:
+M4–M6.  The decision splits cleanly into three tiers by Hamiltonian structure:
 
 | Tier | Target Hamiltonians | Design | Verdict | Quantified boundary |
 |---|---|---|---|---|
-| **A (Phase 2 immediate)** | 1D nearest-neighbor / short-range models (`heisenberg`, `tfim`, `hubbard`) and single-impurity Wilson-chain or star-geometry `anderson` | Site-heterogeneous transfer-matrix factory on top of `Telum.oplus` (~30–60 LOC/model) | **Viable (Recommended)** | Exact minimal bond dimension ($D = 3$ for $SU(2)$ Heisenberg, $D = 4$ for Hubbard and single-orbital star AIM); zero compiler overhead |
-| **B (Conditional, Phase 4+)** | 2D cylinders/ladders or long-range **two-body** couplings $\sum_{i<j} C_{ij}\,\mathbf{A}_i \cdot \mathbf{B}_j$ (power-law Heisenberg, general quadratic baths) | Scalar-matrix SVD `PairOpSum` builder (~200–400 LOC) | **Conditionally Viable** | Trigger only when a model has $>1$ spatial dimension or long-range $C_{ij}$ with $K \gtrsim 50$ distinct bonds; avoids all non-Abelian fusion trees because every crossing bond carries a single IROP irrep $q_\alpha$ |
-| **C (General $k$-body non-Abelian `OpSum`)** | Arbitrary $k \ge 3$-body non-local non-Abelian products (e.g., 4-fermion $V_{ijkl} c_i^\dagger c_j^\dagger c_k c_l$, chiral 3-spin $(\mathbf{S}_i \times \mathbf{S}_j) \cdot \mathbf{S}_k$) | Full non-Abelian FSM + CGT recoupling compiler | **Practically Infeasible (for this project)** | Requires symbolic coupling-tree disambiguation, 6j/9j/X-symbol recoupling on MPO bonds, outer-multiplicity compression, and automatic `q.Z` string insertion — an independent package-scale effort outside `PROJECT.md` scope |
+| **A (M4–M6 immediate)** | 1D nearest-neighbor / short-range models (`heisenberg`, `tfim`, `hubbard`) and single-impurity Wilson-chain or star-geometry `anderson` | Site-heterogeneous transfer-matrix factory on top of `Telum.oplus` (~30–60 LOC/model) | **Viable (Recommended)** | Exact minimal bond dimension ($D = 3$ for $SU(2)$ Heisenberg, $D = 4$ for Hubbard and single-orbital star AIM); zero compiler overhead |
+| **B (Conditional, M8+)** | 2D cylinders/ladders or long-range **two-body** couplings $\sum_{i<j} C_{ij}\,\mathbf{A}_i \cdot \mathbf{B}_j$ (power-law Heisenberg, general quadratic baths) | Scalar-matrix SVD `PairOpSum` builder (~200–400 LOC) | **Conditionally Viable** | Trigger only when a model has $>1$ spatial dimension or long-range $C_{ij}$ with $K \gtrsim 50$ distinct bonds; avoids all non-Abelian fusion trees because every crossing bond carries a single IROP irrep $q_\alpha$ |
+| **C (General $k$-body non-Abelian `OpSum`)** | Arbitrary $k \ge 3$-body non-local non-Abelian products (e.g., 4-fermion $V_{ijkl} c_i^\dagger c_j^\dagger c_k c_l$, chiral 3-spin $(\mathbf{S}_i \times \mathbf{S}_j) \cdot \mathbf{S}_k$) | Full non-Abelian FSM + CGT recoupling compiler | **Practically Infeasible (for this project)** | Requires symbolic coupling-tree disambiguation, 6j/9j/X-symbol recoupling on MPO bonds, outer-multiplicity compression, and automatic `q.Z` string insertion — an independent package-scale effort outside the roadmap in `STATUS.md` |
 
 ---
 
@@ -140,13 +140,13 @@ rooted in non-Abelian representation theory:
 
 ## 4. Recommended Architecture for This Repository
 
-### 4.1 Tier A (Phase 2): Site-Heterogeneous `build_mpo` Factory
+### 4.1 Tier A (M4–M6): Site-Heterogeneous `build_mpo` Factory
 
 Telum's test helper `build_MPO(qss, N)` (`test/support/dmrg.jl:21-39`) takes a
 single homogeneous matrix `qss` and replicates it across sites `1..N`.  A
 20-line generalization taking a vector of per-site transfer matrices
 `qss_sites::Vector{Matrix{Any}}` immediately covers **every** model in
-`AGENTS.md` and `PROJECT.md` Phases 2–5:
+the M4–M9 roadmap ([`STATUS.md`](../STATUS.md)):
 
 - **1D Heisenberg / XXZ / Majumdar–Ghosh** (homogeneous or site-dependent
   $J_i, h_i$): $D = 3$ ($SU(2)$) or $D = 5$ ($U(1)$).
@@ -168,7 +168,7 @@ single homogeneous matrix `qss` and replicates it across sites `1..N`.  A
 
 ### 4.2 Tier B (Future Trigger Only): Two-Body Non-Abelian `PairOpSum`
 
-If Phase 4/5 later introduces **2D cylinders** or **long-range two-body
+If M8/M9 later introduces **2D cylinders** or **long-range two-body
 interactions** of the form
 $$H = \sum_{i=1}^L h_i + \sum_{\alpha} \sum_{1 \le i < j \le L}
       C^{(\alpha)}_{ij}\, \mathbf{A}^{(\alpha)}_i \cdot \mathbf{B}^{(\alpha)}_j,$$

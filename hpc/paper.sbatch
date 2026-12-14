@@ -207,4 +207,4 @@ if [ -z "$ITE_SPECTRAL_TAG" ] && [ -z "$ITE_TRAPEZOID_TAG" ]; then
     cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 fi
 
-julia --project=. test/fig/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"

@@ -1,0 +1,2 @@
+geometry,stepper,N_B,U,beta,maxdim,cutoff,n_chains,n_incomplete,burn_in,n_samples,E0,D0,D_mean,D_se,D_ci95,D_se_interchain,D_se_pooled,one_minus_D_over_D0,one_minus_D_ci95,tau_int_mean,tau_int_max,n_eff_total,split_rhat,time_med_s,time_mean_s,maxdim_sat_rate
+two_branch_fermion,trapezoid,29,8,2,200,1.000e-11,32,0,15,5920,-9.607556027532,5.936168548294e-02,3.507462185151e-02,1.532484e-04,3.125522e-04,1.532484e-04,1.220592e-04,4.091370289411e-01,5.265217e-03,0.5320,0.7665,5632.59,1.00045,7.9418,7.3030,0.000000

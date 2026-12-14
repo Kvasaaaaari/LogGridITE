@@ -1,0 +1,11 @@
+host=th-cl-dell04.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) Gold 6130 CPU @ 2.10GHz
+job=18670817 array_job=18670813 task=1 partition=cluster
+date=2026-12-13T12:50:58+01:00
+stage=metts
+commit=86ef638177a8beeeebfd3fd8f4074a2ffc382899
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 mkl=1 precompile_auto=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18670813_1:/project/theorie/z/Zhiyue.Chen/.julia:
+params=geometry=two_branch_fermion stepper=trapezoid basis=alternating_xz seed=mixed NB=29 U=8 beta=128 tau1=0.01 n=4 p=3 nsweeps=default maxdim=200 cutoff=1e-11 dmrg_nsweeps=24 dmrg_cutoff=1e-12 tol=1e-6 hybrid_qn=1 dynamic_shift=default qn_dynamic_shift=1 qn_substeps=2 steps=50 burn_in=10

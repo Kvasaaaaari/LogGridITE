@@ -17,6 +17,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import itertools
 from pathlib import Path
 
 import adapol
@@ -45,7 +46,7 @@ def build_reference_sop() -> tuple[np.ndarray, np.ndarray]:
     xg, wg = leggauss(12)
     w_list: list[np.ndarray] = []
     r_list: list[np.ndarray] = []
-    for a, b in zip(edges[:-1], edges[1:]):
+    for a, b in itertools.pairwise(edges):
         x = 0.5 * (b - a) * xg + 0.5 * (b + a)
         wt = 0.5 * (b - a) * wg
         rho = (2.0 / np.pi) * np.sqrt(np.maximum(0.0, 1.0 - x**2))
