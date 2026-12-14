@@ -159,8 +159,11 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 
 ## 8. HPC profile (LMU `kng`)
 
-Agents cannot reach the cluster (no SSH from agent shells); the user syncs and
-submits, agents prepare commands and check manifests.
+The user works mainly on the Mac and submits jobs on the cluster.  Agent
+shells on the Mac cannot reach the cluster; an agent session on the workstation
+`th-ws-970r21` (mounts `/project` and `/scratch`, has `sbatch`/`sacct`, no
+`julia`/`uv` on PATH) can, but is used only occasionally.  Agents prepare
+`sbatch` commands and check manifests; the user submits.
 
 | Item | Value |
 |---|---|
@@ -173,6 +176,9 @@ submits, agents prepare commands and check manifests.
 | depot | login node, only when `Manifest.toml` changed: `./env/instantiate.sh` |
 | precompile | on a compute node (cache is CPU-specific), never the login node: `intjob` or `salloc -n1 -c8 --mem=16G -t 01:00:00 -p inter`, then `srun bash -lc 'hostname && cd "$WORK/imaginary_time_evo" && source env/init_modules.sh && julia --project=. -e "using Pkg; Pkg.precompile()"'` (bare `salloc` stays on the login node without `srun`) |
 | nodes | heterogeneous (`th-cl-rome*` EPYC 7352, `hua*`, `naples*`, `262h*`, `1024us*`; up to ~2.2x walltime spread): compare timings only within one `hpc/paper_samenode.sbatch` job |
-| sync (current) | `rsync -avz --exclude .git --exclude .venv <repo>/ kng-sv-clhead04:$WORK/imaginary_time_evo/` onto a cluster git checkout; the overlay shows up as `dirty` in manifests (R-10) |
+| sync: code | Mac commit + `git push`; on the cluster `cd $WORK/imaginary_time_evo && git pull --ff-only` before every `sbatch`.  No rsync onto the cluster checkout (retired 2026-12-14: the overlay made manifests `dirty`, R-10, and can overwrite newer `cluster_results/`) |
+| sync: results | one way, `$SCRATCH` → Mac → git.  On the Mac: `git pull --ff-only`; `rsync -av --exclude '*.jls' --exclude 'checkpoints/' kng-sv-clhead04:$SCRATCH/imaginary_time_evo/runs/<tag>/ cluster_results/<tag>/` (expand `$SCRATCH` to `/scratch/z/Zhiyue.Chen`); `ssh kng-sv-clhead04 "sacct -j <ids> --format=JobID%18,JobName%20,State%11,Elapsed,TotalCPU,MaxRSS,NodeList%20" > cluster_results/<tag>/sacct.txt`; verify, commit, push.  The same steps may run on `th-ws-970r21`; the Mac then pulls before touching `cluster_results/` |
+| archive rules | each campaign archived by one side only and pushed at once (no long-lived untracked copies); `sacct.txt` next to the data, not in gitignored `cluster_results/logs/`; a slurm log only when it holds data found nowhere else, as `slurm-<job>.log`; `*.jls` never in git (back up to `$WORK` outside the repo) |
+| Python on `th-ws-970r21` | system `python3` is 3.9; use `/software/opt/el_9/x86_64/python/3.13-2026.04/bin/python3` for `test/check_repo_hygiene.py` |
 | provenance | every `sbatch` writes `manifest*.txt` (host, cpu, job, commit, dirty, julia, threads, depot) |
 | `--output` | relative path, submit from the repository root; `$SCRATCH` is not expanded in `#SBATCH` lines |
