@@ -454,6 +454,47 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
         @test abs(ev5_t.energy_rel - E5_sec) < 1e-5
         @test abs(measure_double_occupancy(ev5_t.state, tb5.meta) - D5_sec) < 1e-5
 
+        # R-20 & R-21: QN dynamic-shift dual pole guard (bisection, depth-2 error,
+        # bisection-budget exhaustion, and safe_shift_eta validation) for both
+        # TrapezoidPropagator and SpectralPropagator.
+        @test_throws ArgumentError evolve_metts(tb3.prob, ϕ_exc, 1.0, TrapezoidPropagator(safe_shift_eta = 0.0))
+        @test_throws ArgumentError evolve_metts(tb3.prob, ϕ_exc, 1.0, TrapezoidPropagator(safe_shift_eta = 1.0))
+        @test_throws ArgumentError evolve_metts(tb3.prob, ϕ_exc, 1.0, SpectralPropagator(safe_shift_eta = 1.0))
+
+        samp_hi = fill(1, tb3.meta.L)
+        for (b, s) in tb3.meta.bath_up_map
+            bath3.eps[b] > 0.0 && (samp_hi[s] = 2)
+        end
+        for (b, s) in tb3.meta.bath_dn_map
+            bath3.eps[b] > 0.0 && (samp_hi[s] = 2)
+        end
+        samp_hi[tb3.meta.j_up] = 2
+        samp_hi[tb3.meta.j_dn] = 2
+        ϕ_hi = product_mps_from_sample(tb3.sites_qn, samp_hi)
+
+        # Trapezoid: bisection triggers & recovers cleanly; extreme dt fails loudly at depth 2
+        prop_t_bis = TrapezoidPropagator(tau1 = 0.5, n = 1, maxdim = 64, cutoff = 1e-10, nsweeps = 1)
+        ev_t_bis = evolve_metts(tb3.prob, ϕ_hi, 1.0, prop_t_bis)
+        @test ev_t_bis.qn_bisections >= 1
+        @test 0.0 <= ev_t_bis.max_qn_shift_ratio < 1.0
+        prop_t_fail = TrapezoidPropagator(tau1 = 2.0, n = 1, maxdim = 64, cutoff = 1e-10, nsweeps = 1)
+        @test_throws ErrorException evolve_metts(tb3.prob, ϕ_hi, 4.0, prop_t_fail)
+        @test_throws ErrorException ImaginaryTimeEvo.METTS._trapezoid_substep(
+            tb3.prob.H_qn, ϕ_hi, 0.5, prop_t_bis, tb3.prob, true, 0, Ref(0), Tuple{Float64, Float64}[]
+        )
+
+        # Spectral (Radau IIA): bisection triggers & recovers cleanly; extreme h fails loudly at depth 2
+        prop_s_bis = SpectralPropagator(tau1 = 0.5, p = 3, collocation = :radau_iia, maxdim = 64, cutoff = 1e-10, nsweeps = 2, qn_substeps = 1)
+        ev_s_bis = evolve_metts(tb3.prob, ϕ_hi, 1.0, prop_s_bis)
+        @test ev_s_bis.qn_bisections >= 1
+        @test 0.0 <= ev_s_bis.max_qn_shift_ratio < 1.0
+        prop_s_fail = SpectralPropagator(tau1 = 4.0, p = 3, collocation = :radau_iia, maxdim = 64, cutoff = 1e-10, nsweeps = 2, qn_substeps = 1)
+        @test_throws ErrorException evolve_metts(tb3.prob, ϕ_hi, 8.0, prop_s_fail)
+        max_re_mu3 = maximum(real.(eigvals(spectral_rule(3; collocation = :radau_iia).S_leg)))
+        @test_throws ErrorException ImaginaryTimeEvo.METTS._spectral_substep(
+            tb3.prob.H_qn, ϕ_hi, 0.5, prop_s_bis, tb3.prob, true, true, max_re_mu3, 0, Ref(0), Tuple{Float64, Float64}[]
+        )
+
         # Hybrid QN-Z / Dense-X METTS chain + WindowedXZBasis + atomic checkpoint/resume parity (incl. corrupt tail)
         prop = SpectralPropagator(tau1 = 0.05, p = 3, collocation = :radau_iia, maxdim = 32, cutoff = 1e-10, nsweeps = 2)
         core = anderson_core_sites(bath3.eps, tb3.meta; energy_window = 0.1)

@@ -217,22 +217,26 @@ engine handles the two regimes separately (`_trapezoid_substep`,
    `spectral_step`.
 2. **QN-protected $Z$-basis trajectories:** because all eigenstates below
    $E_{\min}(\mathrm{sector})$ are absent from the block, set
-   $\delta s = \max(0, E_{\mathrm{before}})$ and apply a post-step
-   energy-monotonicity guard: exact imaginary-time evolution cannot raise
-   energy, so if $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$
-   (signalling a pole overshoot when $E_{\mathrm{before}} - E_{\min}(\mathrm{sector}) > 1/c$),
-   the substep is bisected recursively up to depth 2 (`dt / 2` or `h / 2`,
-   capped at 16 bisections per METTS step).  If the energy increase persists
-   at depth 2, the step fails loudly with an error instead of accepting a
-   pole-corrupted state; because checkpoint resume replays the saved RNG
-   stream, recovering a chain that trips this guard requires re-running with
-   smaller `tau1`, finer `n` / `qn_substeps`, or `ITE_QN_DYNAMIC_SHIFT=0`.
-   Each `evolve_metts` call records `qn_bisections` and
-   `max_qn_shift_ratio` ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{fin}})$),
+   $\delta s = \max(0, E_{\mathrm{before}})$ (keeping $|R(E_{\min})| \ge 1$ so
+   trapezoid's non-L-stable $|R(\infty)| = 1$ tail cannot amplify excited modes
+   relative to $E_{\min}(\mathrm{sector})$) and apply a post-step **dual pole
+   guard**: a substep is bisected recursively up to depth 2 (`dt / 2` or
+   `h / 2`, capped at 32 bisections per METTS step) whenever **either**
+   (i) energy non-monotonicity $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$
+   occurs, **or** (ii) the post-step pole-proximity ratio
+   $c_{\mathrm{eff}}\max(0, \delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$
+   (catching downward denominator-pole straddling even when $\langle H\rangle$
+   decreases, **R-21**).  If an energy overshoot ($> 10^{-3}$) or proven pole
+   crossing ($c_{\mathrm{eff}}(\delta s - E_{\mathrm{after}}) \ge 1$) persists
+   at depth 2, or the bisection budget is exhausted, the step fails loudly with
+   an error instead of accepting a pole-corrupted state; because checkpoint
+   resume replays the saved RNG stream, recovering a chain that trips this guard
+   requires re-running with smaller `tau1`, finer `n` / `qn_substeps`, or
+   `ITE_QN_DYNAMIC_SHIFT=0`.  Each `evolve_metts` call records `qn_bisections`
+   and `max_qn_shift_ratio` ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{fin}})$),
    which is a lower bound on the pole proximity
    $c_{\mathrm{eff}}(\delta s - E_{\min}(\mathrm{sector}))$ since
-   $E_{\mathrm{fin}} \ge E_{\min}(\mathrm{sector})$ (actual pole safety is
-   enforced by the energy-monotonicity guard).
+   $E_{\mathrm{fin}} \ge E_{\min}(\mathrm{sector})$.
 
 ---
 
@@ -364,7 +368,7 @@ and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.
 | Madras–Sokal $\tau_{\mathrm{int}}$ on i.i.d. ($\approx 0.5$) and AR(1) ($\phi=0.6$, exact $2.0$); split-$\hat R$ separates mixed vs. trapped chains; Student-$t$ quantiles | `test/runtests.jl` ("MCMC statistical diagnostics") | **VERIFIED** |
 | Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
 | Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact block-diagonal $(N, S_z)$ ED (`E0`, `D0`, `D_gc`, `D_parity_gs`, `D_canonical` at $N_B = 3, 4$, cross-checked to $< 10^{-9}$ against NumPy ED in [`reports/review-m3b-2026-12-12.md`](../reports/review-m3b-2026-12-12.md) §2) and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
-| Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, and `METTSProblem` site-basis order validation | `test/runtests.jl` | **VERIFIED** |
+| Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, `METTSProblem` site-basis order validation, and QN dynamic-shift dual pole guard (bisection, depth-2 error, and budget exhaustion in both `_trapezoid_substep` and `_spectral_substep`) | `test/runtests.jl` | **VERIFIED** |
 | Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.3 below | **PARTIAL** ($\beta = 32$ archived in §7.1; clean-provenance $\beta = 128$ in §7.2 and $\beta \in \{2, 8\}$ in §7.3; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png); $\beta = 256$ pending; [`STATUS.md`](../STATUS.md) M3b) |
 
 ### 7.1 Archived $N_B = 29, U = 8, \beta = 32$ `kng` campaign (`18658232–18658234`)

@@ -91,6 +91,8 @@ function _parse_config(args)
     flush_every = _env_int("ITE_FLUSH_EVERY", 1)
 
     probe_steps = _env_int("ITE_PREP_PROBE_STEPS", 6)
+    reuse_dmrg_cache = _env_bool("ITE_REUSE_DMRG_CACHE", false)
+    prep_hot_check = _env_int("ITE_PREP_HOT_CHECK", 0)
     prep_compare = _env_bool("ITE_PREP_COMPARE", false)
     compare_beta = _env_float("ITE_COMPARE_BETA", β)
     dmrg_nsweeps = _env_int("ITE_DMRG_NSWEEPS", 24)
@@ -103,6 +105,16 @@ function _parse_config(args)
     else
         [parse(Int, strip(x)) for x in split(maxdim_probe_raw, ',') if !isempty(strip(x))]
     end
+    maxdim_mode = Symbol(lowercase(strip(get(ENV, "ITE_PREP_MAXDIM_MODE", "hot_x"))))
+    maxdim_ntraj = _env_int("ITE_PREP_MAXDIM_NTRAJ", 1)
+    maxdim_warmup = _env_int("ITE_PREP_MAXDIM_WARMUP", 3)
+    nsweeps_check_raw = strip(get(ENV, "ITE_PREP_MAXDIM_NSWEEPS_CHECK", ""))
+    maxdim_nsweeps_check = if isempty(nsweeps_check_raw) || lowercase(nsweeps_check_raw) in ("0", "false", "no", "off")
+        Int[]
+    else
+        [parse(Int, strip(x)) for x in split(nsweeps_check_raw, ',') if !isempty(strip(x))]
+    end
+    is_array_task = haskey(ENV, "SLURM_ARRAY_TASK_ID") || haskey(ENV, "ITE_CHAIN_ID")
 
     # Optional walltime ceiling (seconds); when driven by SLURM_JOB_END_TIME,
     # store the absolute epoch end time and compute remaining budget inside
@@ -131,8 +143,9 @@ function _parse_config(args)
         gmres_tol, hybrid_qn, dynamic_shift, qn_dynamic_shift, qn_substeps,
         safe_eta, window_e, outer_rot_p,
         bath_path, bath_nb, n_steps, burn_in, base_seed, chain_id,
-        ckpt_every, flush_every, probe_steps, prep_compare, compare_beta,
-        dmrg_nsweeps, dmrg_cutoff, maxdim_probe,
+        ckpt_every, flush_every, probe_steps, reuse_dmrg_cache, prep_hot_check,
+        prep_compare, compare_beta, dmrg_nsweeps, dmrg_cutoff, maxdim_probe,
+        maxdim_mode, maxdim_ntraj, maxdim_warmup, maxdim_nsweeps_check, is_array_task,
         walltime_limit_s, walltime_margin_s, slurm_end_epoch, walltime_missing_slurm_end,
     )
 end
@@ -236,38 +249,57 @@ function run_stage_prep(cfg)
     )
     println("================================================================================")
 
-    t_dmrg = @elapsed bundle = build_anderson_metts_problem(
-        bath.eps, bath.V, cfg.U;
-        geometry = cfg.geometry,
-        hybrid_qn = cfg.hybrid_qn,
-        dmrg_nsweeps = cfg.dmrg_nsweeps,
-        dmrg_maxdim = [20, 60, 120, 200, max(200, cfg.maxdim)],
-        dmrg_cutoff = cfg.dmrg_cutoff,
-        compute_variance = true,
-        outputlevel = 1,
-    )
-    @printf(
-        "DMRG complete in %.2fs: E0 = %.12f, D(0) = %.10e, var(H) = %.3e, chi_gs = %d, Lambda_bound = %.4f\n",
-        t_dmrg, bundle.E0, bundle.D0, bundle.variance, maxlinkdim(bundle.ψ_gs), bundle.Lambda
-    )
-    _atomic_serialize(
-        cache_path,
-        (;
-            E0 = bundle.E0,
-            D0 = bundle.D0,
-            variance = bundle.variance,
-            Lambda = bundle.Lambda,
-            chi_gs = maxlinkdim(bundle.ψ_gs),
+    if cfg.reuse_dmrg_cache
+        isfile(cache_path) || error("ITE_REUSE_DMRG_CACHE=1 requested, but DMRG cache not found: $cache_path")
+        cache = open(deserialize, cache_path)
+        cache.geometry === cfg.geometry || error("DMRG cache geometry mismatch: $(cache.geometry) vs $(cfg.geometry)")
+        cache.N_B == bath.N_B || error("DMRG cache N_B mismatch: $(cache.N_B) vs $(bath.N_B)")
+        isapprox(cache.U, cfg.U; atol = 1e-12) || error("DMRG cache U mismatch: $(cache.U) vs $(cfg.U)")
+        t_dmrg = @elapsed bundle = build_anderson_metts_problem(
+            bath.eps, bath.V, cfg.U;
             geometry = cfg.geometry,
-            U = cfg.U,
-            N_B = bath.N_B,
-            eps = bath.eps,
-            V = bath.V,
-            ψ_gs = bundle.ψ_gs,
-            t_dmrg,
-        ),
-    )
-    println("Saved atomic DMRG cache: $cache_path")
+            hybrid_qn = cfg.hybrid_qn,
+            E0 = cache.E0,
+            ψ_gs = cache.ψ_gs,
+        )
+        @printf(
+            "Reused DMRG cache (%s) in %.2fs: E0 = %.12f, D(0) = %.10e, chi_gs = %d, Lambda_bound = %.4f\n",
+            cache_path, t_dmrg, bundle.E0, bundle.D0, maxlinkdim(bundle.ψ_gs), bundle.Lambda
+        )
+    else
+        t_dmrg = @elapsed bundle = build_anderson_metts_problem(
+            bath.eps, bath.V, cfg.U;
+            geometry = cfg.geometry,
+            hybrid_qn = cfg.hybrid_qn,
+            dmrg_nsweeps = cfg.dmrg_nsweeps,
+            dmrg_maxdim = [20, 60, 120, 200, max(200, cfg.maxdim)],
+            dmrg_cutoff = cfg.dmrg_cutoff,
+            compute_variance = true,
+            outputlevel = 1,
+        )
+        @printf(
+            "DMRG complete in %.2fs: E0 = %.12f, D(0) = %.10e, var(H) = %.3e, chi_gs = %d, Lambda_bound = %.4f\n",
+            t_dmrg, bundle.E0, bundle.D0, bundle.variance, maxlinkdim(bundle.ψ_gs), bundle.Lambda
+        )
+        _atomic_serialize(
+            cache_path,
+            (;
+                E0 = bundle.E0,
+                D0 = bundle.D0,
+                variance = bundle.variance,
+                Lambda = bundle.Lambda,
+                chi_gs = maxlinkdim(bundle.ψ_gs),
+                geometry = cfg.geometry,
+                U = cfg.U,
+                N_B = bath.N_B,
+                eps = bath.eps,
+                V = bath.V,
+                ψ_gs = bundle.ψ_gs,
+                t_dmrg,
+            ),
+        )
+        println("Saved atomic DMRG cache: $cache_path")
+    end
 
     if cfg.probe_steps > 0
         prop = _make_propagator(cfg)
@@ -317,47 +349,174 @@ function run_stage_prep(cfg)
         )
     end
 
-    if !isempty(cfg.maxdim_probe)
-        println("\n--- Running single-trajectory maxdim & basis sensitivity probe (β = $(cfg.compare_beta)) ---")
-        probe_csv = joinpath(cfg.outdir, @sprintf("probe_maxdim_U%.4g_b%.4g.csv", cfg.U, cfg.compare_beta))
-        ϕ_x = seed_initial_state(Xoshiro(cfg.base_seed + 2), bundle.prob; mode = :hot_x_random).state
-        # Also build one windowed_xz collapsed state from ψ_gs to test outer-bath entanglement reduction
-        core = anderson_core_sites(bath.eps, bundle.meta; energy_window = cfg.window_e)
-        basis_win = WindowedXZBasis(core; outer_rot_prob = cfg.outer_rot_p)
-        ϕ_win = collapse_metts!(Xoshiro(cfg.base_seed + 3), bundle.ψ_gs, bundle.prob, basis_win, 1).state
-        β_warm = min(cfg.compare_beta, 0.5)
-        probe_rows = NamedTuple[]
-        for md in cfg.maxdim_probe
-            cfg_md = merge(cfg, (; maxdim = md))
-            prop_md = _make_propagator(cfg_md)
-            ev_w = evolve_metts(bundle.prob, ϕ_x, β_warm, prop_md)
-            measure_double_occupancy(ev_w.state, bundle.meta)
-            t_ev = @elapsed ev = evolve_metts(bundle.prob, ϕ_x, cfg.compare_beta, prop_md)
-            D_val = measure_double_occupancy(ev.state, bundle.meta)
+    if cfg.prep_hot_check > 0
+        println("\n--- Running $(cfg.prep_hot_check)-trajectory hot_random QN-Z step-1 pole-guard check (β = $(cfg.β)) ---")
+        prop_hot = _make_propagator(cfg)
+        hot_csv = joinpath(cfg.outdir, @sprintf("probe_hot_qn_U%.4g_b%.4g.csv", cfg.U, cfg.β))
+        hot_rows = NamedTuple[]
+        for k in 1:cfg.prep_hot_check
+            # Match even-chain seed schedule from run_stage_metts (cid = 2k)
+            rng_h = Xoshiro(cfg.base_seed + 10007 * (2 * k))
+            ϕ_h = seed_initial_state(rng_h, bundle.prob; mode = :hot_random).state
+            E_init = real(inner(ϕ_h', bundle.prob.H_qn, ϕ_h))
+            t_h = @elapsed ev_h = evolve_metts(bundle.prob, ϕ_h, cfg.β, prop_hot)
+            D_h = measure_double_occupancy(ev_h.state, bundle.meta)
             @printf(
-                "  maxdim=%4d | dense_x_hot  | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
-                md, t_ev, ev.peak_chi_state, ev.peak_chi_stage, ev.energy_rel, D_val
+                "  hot_qn #%2d (cid=%2d) | E_init=%7.3f | E_fin=%.4e | D=%.8e | chi=%3d | bis=%2d | srat=%.4f | t=%6.2fs\n",
+                k, 2 * k, E_init, ev_h.energy_rel, D_h, ev_h.peak_chi_state,
+                ev_h.qn_bisections, ev_h.max_qn_shift_ratio, t_h
             )
-            push!(probe_rows, (; maxdim = md, init = "dense_x_hot", time_s = t_ev, chi_state = ev.peak_chi_state, chi_stage = ev.peak_chi_stage, E_rel = ev.energy_rel, D = D_val, D0 = bundle.D0))
+            push!(hot_rows, (;
+                traj_id = k, chain_id = 2 * k, E_init, E_fin = ev_h.energy_rel, D = D_h,
+                chi_state = ev_h.peak_chi_state, chi_stage = ev_h.peak_chi_stage,
+                qn_bis = ev_h.qn_bisections, max_srat = ev_h.max_qn_shift_ratio, time_s = t_h,
+            ))
         end
-        # WindowedXZBasis check at base cfg.maxdim
-        prop_base = _make_propagator(cfg)
-        ev_w2 = evolve_metts(bundle.prob, ϕ_win, β_warm, prop_base)
-        measure_double_occupancy(ev_w2.state, bundle.meta)
-        t_win = @elapsed ev_win = evolve_metts(bundle.prob, ϕ_win, cfg.compare_beta, prop_base)
-        D_win = measure_double_occupancy(ev_win.state, bundle.meta)
-        @printf(
-            "  maxdim=%4d | windowed_xz  | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
-            cfg.maxdim, t_win, ev_win.peak_chi_state, ev_win.peak_chi_stage, ev_win.energy_rel, D_win
-        )
-        push!(probe_rows, (; maxdim = cfg.maxdim, init = "windowed_xz", time_s = t_win, chi_state = ev_win.peak_chi_state, chi_stage = ev_win.peak_chi_stage, E_rel = ev_win.energy_rel, D = D_win, D0 = bundle.D0))
-        open(probe_csv, "w") do io
-            println(io, "maxdim,init_type,time_s,peak_chi_state,peak_chi_stage,energy_rel,D,D0")
-            for r in probe_rows
-                @printf(io, "%d,%s,%.6f,%d,%d,%.12e,%.12e,%.12e\n", r.maxdim, r.init, r.time_s, r.chi_state, r.chi_stage, r.E_rel, r.D, r.D0)
+        open(hot_csv, "w") do io
+            println(io, "traj_id,chain_id,E_init,energy_rel,D,peak_chi_state,peak_chi_stage,qn_bisections,max_qn_shift_ratio,time_s")
+            for r in hot_rows
+                @printf(io, "%d,%d,%.12e,%.12e,%.12e,%d,%d,%d,%.6e,%.6f\n",
+                    r.traj_id, r.chain_id, r.E_init, r.E_fin, r.D, r.chi_state, r.chi_stage, r.qn_bis, r.max_srat, r.time_s)
             end
         end
-        println("Saved maxdim probe CSV: $probe_csv")
+        println("Saved hot QN check CSV: $hot_csv")
+    end
+
+    if !isempty(cfg.maxdim_probe)
+        if cfg.maxdim_mode === :hot_x
+            println("\n--- Running single-trajectory maxdim & basis sensitivity probe (β = $(cfg.compare_beta)) ---")
+            probe_csv = joinpath(cfg.outdir, @sprintf("probe_maxdim_U%.4g_b%.4g.csv", cfg.U, cfg.compare_beta))
+            ϕ_x = seed_initial_state(Xoshiro(cfg.base_seed + 2), bundle.prob; mode = :hot_x_random).state
+            # Also build one windowed_xz collapsed state from ψ_gs to test outer-bath entanglement reduction
+            core = anderson_core_sites(bath.eps, bundle.meta; energy_window = cfg.window_e)
+            basis_win = WindowedXZBasis(core; outer_rot_prob = cfg.outer_rot_p)
+            ϕ_win = collapse_metts!(Xoshiro(cfg.base_seed + 3), bundle.ψ_gs, bundle.prob, basis_win, 1).state
+            β_warm = min(cfg.compare_beta, 0.5)
+            probe_rows = NamedTuple[]
+            for md in cfg.maxdim_probe
+                cfg_md = merge(cfg, (; maxdim = md))
+                prop_md = _make_propagator(cfg_md)
+                ev_w = evolve_metts(bundle.prob, ϕ_x, β_warm, prop_md)
+                measure_double_occupancy(ev_w.state, bundle.meta)
+                t_ev = @elapsed ev = evolve_metts(bundle.prob, ϕ_x, cfg.compare_beta, prop_md)
+                D_val = measure_double_occupancy(ev.state, bundle.meta)
+                @printf(
+                    "  maxdim=%4d | dense_x_hot  | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
+                    md, t_ev, ev.peak_chi_state, ev.peak_chi_stage, ev.energy_rel, D_val
+                )
+                push!(probe_rows, (; maxdim = md, init = "dense_x_hot", time_s = t_ev, chi_state = ev.peak_chi_state, chi_stage = ev.peak_chi_stage, E_rel = ev.energy_rel, D = D_val, D0 = bundle.D0))
+            end
+            # WindowedXZBasis check at base cfg.maxdim
+            prop_base = _make_propagator(cfg)
+            ev_w2 = evolve_metts(bundle.prob, ϕ_win, β_warm, prop_base)
+            measure_double_occupancy(ev_w2.state, bundle.meta)
+            t_win = @elapsed ev_win = evolve_metts(bundle.prob, ϕ_win, cfg.compare_beta, prop_base)
+            D_win = measure_double_occupancy(ev_win.state, bundle.meta)
+            @printf(
+                "  maxdim=%4d | windowed_xz  | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
+                cfg.maxdim, t_win, ev_win.peak_chi_state, ev_win.peak_chi_stage, ev_win.energy_rel, D_win
+            )
+            push!(probe_rows, (; maxdim = cfg.maxdim, init = "windowed_xz", time_s = t_win, chi_state = ev_win.peak_chi_state, chi_stage = ev_win.peak_chi_stage, E_rel = ev_win.energy_rel, D = D_win, D0 = bundle.D0))
+            open(probe_csv, "w") do io
+                println(io, "maxdim,init_type,time_s,peak_chi_state,peak_chi_stage,energy_rel,D,D0")
+                for r in probe_rows
+                    @printf(io, "%d,%s,%.6f,%d,%d,%.12e,%.12e,%.12e\n", r.maxdim, r.init, r.time_s, r.chi_state, r.chi_stage, r.E_rel, r.D, r.D0)
+                end
+            end
+            println("Saved maxdim probe CSV: $probe_csv")
+        elseif cfg.maxdim_mode === :post_x
+            (cfg.maxdim_warmup >= 1 && isodd(cfg.maxdim_warmup)) ||
+                throw(ArgumentError("ITE_PREP_MAXDIM_WARMUP must be a positive odd integer (got $(cfg.maxdim_warmup))"))
+            cfg.maxdim_ntraj >= 1 ||
+                throw(ArgumentError("ITE_PREP_MAXDIM_NTRAJ must be >= 1 (got $(cfg.maxdim_ntraj))"))
+
+            traj_ids = collect(cfg.chain_id:(cfg.chain_id + cfg.maxdim_ntraj - 1))
+            probe_csv = if cfg.is_array_task && cfg.maxdim_ntraj == 1
+                joinpath(cfg.outdir, @sprintf("probe_maxdim_U%.4g_b%.4g_traj%04d.csv", cfg.U, cfg.compare_beta, cfg.chain_id))
+            else
+                joinpath(cfg.outdir, @sprintf("probe_maxdim_U%.4g_b%.4g_postx.csv", cfg.U, cfg.compare_beta))
+            end
+
+            # Build (maxdim, nsweeps) arm schedule: all maxdim values at cfg.nsweeps,
+            # plus optional extra nsweeps values at base cfg.maxdim.
+            arms = Tuple{Int, Int}[]
+            for md in cfg.maxdim_probe
+                push!(arms, (md, cfg.nsweeps))
+            end
+            for sw in cfg.maxdim_nsweeps_check
+                (cfg.maxdim, sw) in arms || push!(arms, (cfg.maxdim, sw))
+            end
+            parent_md = max(cfg.maxdim, maximum(cfg.maxdim_probe))
+            prop_warm = _make_propagator(cfg)
+            prop_parent = _make_propagator(merge(cfg, (; maxdim = parent_md)))
+            basis_alt = AlternatingXZBasis()
+            β_warm = min(cfg.compare_beta, 0.5)
+
+            println("\n--- Running post-collapse X-state maxdim/nsweeps probe (β = $(cfg.compare_beta), trajs = $(traj_ids), warmup = $(cfg.maxdim_warmup), arms = $(arms)) ---")
+            probe_rows = NamedTuple[]
+            warmed_arms = Set{Tuple{Int, Int}}()
+
+            for k in traj_ids
+                rng_k = Xoshiro(cfg.base_seed + 7919 * k)
+                ϕ = seed_initial_state(rng_k, bundle.prob; mode = :cold_dmrg, ψ_gs = bundle.ψ_gs).state
+                # Thermalize for warmup-1 alternating steps, then evolve final QN-Z parent at parent_md
+                for st in 1:(cfg.maxdim_warmup - 1)
+                    ev_w = evolve_metts(bundle.prob, ϕ, cfg.compare_beta, prop_warm)
+                    ϕ = collapse_metts!(rng_k, ev_w.state, bundle.prob, basis_alt, st).state
+                end
+                t_z = @elapsed ev_z = evolve_metts(bundle.prob, ϕ, cfg.compare_beta, prop_parent)
+                D_z = measure_double_occupancy(ev_z.state, bundle.meta)
+                col_x = collapse_metts!(rng_k, ev_z.state, bundle.prob, basis_alt, cfg.maxdim_warmup)
+                !col_x.is_z_basis || error("post_x probe expected X-basis collapse at odd step $(cfg.maxdim_warmup)")
+                ϕ_x = col_x.state
+
+                @printf(
+                    "  traj=%3d | qn_z_parent      | md=%4d sw=%d | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e | bis=%d srat=%.3f\n",
+                    k, parent_md, cfg.nsweeps, t_z, ev_z.peak_chi_state, ev_z.peak_chi_stage,
+                    ev_z.energy_rel, D_z, ev_z.qn_bisections, ev_z.max_qn_shift_ratio
+                )
+                push!(probe_rows, (;
+                    traj_id = k, arm = "qn_z_parent", maxdim = parent_md, nsweeps = cfg.nsweeps,
+                    init = "qn_z_parent", time_s = t_z, chi_state = ev_z.peak_chi_state,
+                    chi_stage = ev_z.peak_chi_stage, E_rel = ev_z.energy_rel, D = D_z,
+                    D0 = bundle.D0, qn_bis = ev_z.qn_bisections, max_srat = ev_z.max_qn_shift_ratio,
+                ))
+
+                for (md, sw) in arms
+                    prop_a = _make_propagator(merge(cfg, (; maxdim = md, nsweeps = sw)))
+                    if !((md, sw) in warmed_arms)
+                        ev_jit = evolve_metts(bundle.prob, ϕ_x, β_warm, prop_a)
+                        measure_double_occupancy(ev_jit.state, bundle.meta)
+                        push!(warmed_arms, (md, sw))
+                    end
+                    t_ev = @elapsed ev = evolve_metts(bundle.prob, ϕ_x, cfg.compare_beta, prop_a)
+                    D_val = measure_double_occupancy(ev.state, bundle.meta)
+                    arm_name = @sprintf("post_x_md%d_sw%d", md, sw)
+                    @printf(
+                        "  traj=%3d | %-16s | md=%4d sw=%d | t=%7.2fs | chi=%3d/%3d | E_rel=%.4e | D=%.8e\n",
+                        k, arm_name, md, sw, t_ev, ev.peak_chi_state, ev.peak_chi_stage, ev.energy_rel, D_val
+                    )
+                    push!(probe_rows, (;
+                        traj_id = k, arm = arm_name, maxdim = md, nsweeps = sw,
+                        init = "post_x", time_s = t_ev, chi_state = ev.peak_chi_state,
+                        chi_stage = ev.peak_chi_stage, E_rel = ev.energy_rel, D = D_val,
+                        D0 = bundle.D0, qn_bis = ev.qn_bisections, max_srat = ev.max_qn_shift_ratio,
+                    ))
+                end
+            end
+
+            open(probe_csv, "w") do io
+                println(io, "traj_id,arm,maxdim,nsweeps,init_type,time_s,peak_chi_state,peak_chi_stage,energy_rel,D,D0,qn_bisections,max_qn_shift_ratio")
+                for r in probe_rows
+                    @printf(io, "%d,%s,%d,%d,%s,%.6f,%d,%d,%.12e,%.12e,%.12e,%d,%.6e\n",
+                        r.traj_id, r.arm, r.maxdim, r.nsweeps, r.init, r.time_s, r.chi_state, r.chi_stage,
+                        r.E_rel, r.D, r.D0, r.qn_bis, r.max_srat)
+                end
+            end
+            @printf("Saved post_x maxdim probe CSV: %s (PeakRSS=%.1f MiB)\n", probe_csv, _peak_rss_mib())
+        else
+            throw(ArgumentError("unknown ITE_PREP_MAXDIM_MODE = $(cfg.maxdim_mode) (use hot_x or post_x)"))
+        end
     end
 
     if cfg.prep_compare

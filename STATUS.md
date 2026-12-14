@@ -145,17 +145,17 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
-- **R-20** Minor (follow-up from `811f15b` re-review): add unit tests
-  exercising the QN dynamic-shift bisection and depth-2 error paths in
-  `src/metts.jl` (`_trapezoid_substep`, `_spectral_substep`).
 - **R-21** High-temperature `step = 1` QN pole straddling (`18670813`,
   `docs/metts.md` §7.2): `31/32` `hot_random` (`even`) chains at $\beta = 128$
   recorded `max_qn_shift_ratio ∈ [1.006, 1.825]` on `step = 1` with `qn_bis = 0`
   (inferred: unclamped $\delta_s = E_{\mathrm{before}}$ straddled the trapezoid
   denominator pole while still lowering $\langle H\rangle$, evading the
   monotonicity guard; all `step >= 2` recorded lower-bound ratio $\le 0.347$).
-  Guard or cap `QN-Z` shift / seed `hot_random` in the $X$ basis before
-  $\beta = 256$ (`Δτ_max = 11.52`).
+  **Fix landed in `src/metts.jl` + `test/runtests.jl`** (dual post-step pole
+  guard bisecting on $c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$
+  and failing loudly on depth-2 pole crossings $\ge 1$, verified locally up to
+  $L = 16, \beta = 256$); pending `kng` verification on $N_B = 29, \beta = 256$
+  via `ITE_PREP_HOT_CHECK`.
 
 ## 8. HPC profile (LMU `kng`)
 

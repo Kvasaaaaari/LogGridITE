@@ -75,8 +75,13 @@ When `dynamic_shift = true`:
   and passed with `check_hpd_shift = true` so `(1 - c * δs)I + c H_E0` stays
   strictly HPD and pole-free.
 - On **QN-conserving** Z-basis trajectories (`hasqns(ψ) == true`), the state
-  cannot leak to lower `(N, Sz)` sectors, so `δs = ⟨ψ|H_E0|ψ⟩` tracks the
-  sector ground state without undershifting below `E_min(sector)`.
+  cannot leak to lower `(N, Sz)` sectors, so `δs = max(0.0, ⟨ψ|H_E0|ψ⟩)` tracks
+  the sector floor without letting high-energy modes overtake `E_min(sector)`
+  under trapezoid's non-L-stable `|R(∞)| = 1` tail. A post-step dual guard
+  bisects any substep exhibiting either energy non-monotonicity
+  (`E_after > E_before + 1e-3`) or pole-proximity exceedance
+  (`c * max(0, δs - E_after) > safe_shift_eta`), failing loudly at depth 2 if
+  an energy overshoot or proven pole crossing (`>= 1.0`) persists.
 """
 Base.@kwdef struct TrapezoidPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
@@ -116,9 +121,11 @@ Shift & stability behavior:
   rational stability function decays algebraically (`R(z) ~ p / z`, and for
   `p = 3` rebounds between `z ≈ 4.8` and `z ≈ 17.7`), leaving `shift = 0` on
   wide panels (`h * ΔE >> 1`) stalls intra-sector cooling. Therefore
-  `qn_dynamic_shift = true` (default) tracks the sector Rayleigh quotient while
-  `qn_substeps = 2` halves each panel width on QN steps to avoid coercivity
-  overshoots during rapid early cooling.
+  `qn_dynamic_shift = true` (default) tracks the sector Rayleigh quotient
+  `δs = max(0.0, E_before)` together with `qn_substeps = 2` and a post-step
+  dual guard (energy monotonicity + pole-proximity
+  `c_eff * max(0, δs - E_after) <= safe_shift_eta`) to prevent coercivity
+  overshoots and denominator-pole straddling during rapid cooling.
 """
 Base.@kwdef struct SpectralPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
@@ -540,7 +547,7 @@ end
 # ===========================================================================
 
 const _MAX_QN_BISECT_DEPTH = 2
-const _MAX_QN_BISECTIONS_PER_STEP = 16
+const _MAX_QN_BISECTIONS_PER_STEP = 32
 const _QN_ENERGY_MONOTONICITY_TOL = 1e-3
 
 """
@@ -572,7 +579,11 @@ function _trapezoid_substep(
         E_before = real(inner(ψ', H, ψ))
         if use_qn
             # Within a QN-protected sector (N, Sz), E_min(sector) >= E0 is the true
-            # floor of the active block, so E_rel tracks the sector ground state.
+            # floor of the active block. Setting δs = max(0, E_before) keeps
+            # |R(E_min)| >= 1 > |R(high λ)| (preventing trapezoid's non-L-stable
+            # |R(∞)| = 1 tail from amplifying excited modes), while the post-step
+            # dual guard below catches both energy overshoots and downward
+            # denominator-pole straddling (R-21).
             δs = max(0.0, E_before)
             check_hpd = false
         else
@@ -597,25 +608,32 @@ function _trapezoid_substep(
         normalize_state = true,
         check_hpd_shift = check_hpd,
     )
-    # Post-step energy-monotonicity guard (adds one ⟨H⟩ evaluation per QN substep):
-    # exact ITE cannot raise energy; an upward jump > 1e-3 signals a pole overshoot.
+    # Post-step dual QN pole guard (adds one ⟨H⟩ evaluation per QN substep):
+    # 1. Energy monotonicity: exact ITE cannot raise energy (ΔE > 1e-3 signals overshoot).
+    # 2. Pole proximity: since E_after >= E_min(sector), c*(δs - E_after) > safe_shift_eta
+    #    proves the shift approached or straddled the trapezoid denominator pole even when
+    #    E_after decreased (R-21).
     if use_qn && prop.dynamic_shift
         E_after = real(inner(res.state', H, res.state))
-        if E_after > E_before + _QN_ENERGY_MONOTONICITY_TOL
+        shift_ratio = c * max(0.0, δs - E_after)
+        overshoot = E_after > E_before + _QN_ENERGY_MONOTONICITY_TOL
+        pole_prox = shift_ratio > prop.safe_shift_eta
+        pole_cross = shift_ratio >= 1.0
+        if overshoot || pole_prox
             if depth < _MAX_QN_BISECT_DEPTH
                 bisect_budget[] > 0 || error(
                     "QN trapezoid dynamic-shift bisection budget exceeded (>$_MAX_QN_BISECTIONS_PER_STEP per step): " *
-                    "dt=$dt, E_before=$E_before, E_after=$E_after, shift=$δs"
+                    "dt=$dt, E_before=$E_before, E_after=$E_after, shift=$δs, shift_ratio=$shift_ratio"
                 )
                 bisect_budget[] -= 1
                 s1 = _trapezoid_substep(H, ψ, dt / 2.0, prop, prob, use_qn, depth + 1, bisect_budget, shift_samples)
                 s2 = _trapezoid_substep(H, s1.state, dt / 2.0, prop, prob, use_qn, depth + 1, bisect_budget, shift_samples)
                 return (; state = s2.state, peak_chi = max(s1.peak_chi, s2.peak_chi), n_bisections = 1 + s1.n_bisections + s2.n_bisections)
-            else
+            elseif overshoot || pole_cross
                 error(
-                    "QN trapezoid dynamic-shift energy overshoot persisted at bisection depth $depth: " *
-                    "E_before=$E_before, E_after=$E_after (ΔE=$(E_after - E_before) > $_QN_ENERGY_MONOTONICITY_TOL), " *
-                    "dt=$dt, shift=$δs"
+                    "QN trapezoid dynamic-shift pole guard failed at bisection depth $depth: " *
+                    "E_before=$E_before, E_after=$E_after (ΔE=$(E_after - E_before)), " *
+                    "shift=$δs, shift_ratio=$shift_ratio, dt=$dt"
                 )
             end
         end
@@ -631,6 +649,8 @@ function evolve_metts(
         prop::TrapezoidPropagator
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
+    (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
+        throw(ArgumentError("safe_shift_eta must lie in (0, 1) (got $(prop.safe_shift_eta))"))
     use_qn = hasqns(ϕ)
     H = use_qn ? prob.H_qn : prob.H_dense
     !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
@@ -713,11 +733,15 @@ function _spectral_substep(
     )
     if use_qn && use_dyn
         E_after = real(inner(res.state', H, res.state))
-        if E_after > E_before + _QN_ENERGY_MONOTONICITY_TOL
+        shift_ratio = c_eff * max(0.0, δs - E_after)
+        overshoot = E_after > E_before + _QN_ENERGY_MONOTONICITY_TOL
+        pole_prox = shift_ratio > prop.safe_shift_eta
+        pole_cross = shift_ratio >= 1.0
+        if overshoot || pole_prox
             if depth < _MAX_QN_BISECT_DEPTH
                 bisect_budget[] > 0 || error(
                     "QN spectral dynamic-shift bisection budget exceeded (>$_MAX_QN_BISECTIONS_PER_STEP per step): " *
-                    "h=$h, E_before=$E_before, E_after=$E_after, shift=$δs"
+                    "h=$h, E_before=$E_before, E_after=$E_after, shift=$δs, shift_ratio=$shift_ratio"
                 )
                 bisect_budget[] -= 1
                 s1 = _spectral_substep(H, ψ, h / 2.0, prop, prob, use_qn, use_dyn, max_re_mu, depth + 1, bisect_budget, shift_samples)
@@ -728,11 +752,11 @@ function _spectral_substep(
                     peak_chi_stage = max(s1.peak_chi_stage, s2.peak_chi_stage),
                     n_bisections = 1 + s1.n_bisections + s2.n_bisections,
                 )
-            else
+            elseif overshoot || pole_cross
                 error(
-                    "QN spectral dynamic-shift energy overshoot persisted at bisection depth $depth: " *
-                    "E_before=$E_before, E_after=$E_after (ΔE=$(E_after - E_before) > $_QN_ENERGY_MONOTONICITY_TOL), " *
-                    "h=$h, shift=$δs"
+                    "QN spectral dynamic-shift pole guard failed at bisection depth $depth: " *
+                    "E_before=$E_before, E_after=$E_after (ΔE=$(E_after - E_before)), " *
+                    "shift=$δs, shift_ratio=$shift_ratio, h=$h"
                 )
             end
         end
@@ -754,6 +778,8 @@ function evolve_metts(
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
     prop.qn_substeps >= 1 || throw(ArgumentError("qn_substeps must be >= 1"))
+    (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
+        throw(ArgumentError("safe_shift_eta must lie in (0, 1) (got $(prop.safe_shift_eta))"))
     use_qn = hasqns(ϕ)
     H = use_qn ? prob.H_qn : prob.H_dense
     !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
