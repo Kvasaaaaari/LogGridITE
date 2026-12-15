@@ -106,7 +106,7 @@ shared memory; neither agent keeps state elsewhere.
 
 | Agent | Scope | Files | State |
 |---|---|---|---|
-| — | — | — | — |
+| claude | Probe A/B pre-submit review (`2339551..2b5c46a`), Stage 2 pending `kng` archives | `STATUS.md` §7 (R-22–R-24) | Stage 1 filed; §6 last-reviewed updated after Stage 2 |
 
 Last reviewed commit — by claude: `3e366ba` (`7c12881..3e366ba`, i.e. `a054567` and
 `3e366ba`, 2026-12-13 via `agent-bridge` thread `t-7eabc03f` msgs 20–22: PASS; §7.1–§7.2
@@ -154,6 +154,53 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   and failing loudly on depth-2 pole crossings $\ge 1$, verified locally up to
   $L = 16, \beta = 256$); pending `kng` verification on $N_B = 29, \beta = 256$
   via `ITE_PREP_HOT_CHECK`.
+- **R-22** (Claude pre-submit review of `2339551..2b5c46a`, 2026-12-15) R-21 guard and
+  diagnostic disagree (`COLLAB.md` §5.3 item 2).  The guard in `_trapezoid_substep`
+  tests $c(\delta s - E_{\mathrm{after}}) > \eta$ per substep; `max_qn_shift_ratio`
+  uses $E_{\mathrm{fin}}$.  Both lower-bound $c(\delta s - E_{\min}(\text{sector}))$
+  (the QN sector is conserved, so $E_{\mathrm{fin}} \ge E_{\min}$), so a logged ratio
+  $> 1$ proves the pole was inside the sector spectrum.  `18690468` ran commit
+  `e661bf3` with the guard in place (`_trapezoid_substep` unchanged through `2b5c46a`)
+  and logged ratios `1.0007–1.314` on `4/4` hot step-1 trajectories (`qn_bis = 0` on
+  `3/4`): the R-21 fix is not verified.  Probe B's hot check reuses the same seeds
+  (`base_seed + 10007·2k`) and code, so `ITE_PREP_HOT_CHECK=1` reproduces traj 1
+  (ratio `1.257`) and cannot close R-21.  **Decided (user, 2026-12-15): accept** straddling
+  as a hot-seed step-1 transient (inside `burn_in`; a first transition sets only the
+  chain start, not the stationary kernel) and close R-21 by an `aggregate` gate:
+  flag (non-zero exit or explicit `FAIL` line plus a count in `metts_summary.csv`)
+  any post-burn-in step with `max_qn_shift_ratio > safe_shift_eta` ($\beta = 128$:
+  max `0.347` over `1535` steps), with a regression test.  The per-substep
+  $E_{\mathrm{after}}$ guard stays as a cheap early bisection trigger; its docstring
+  and `docs/metts.md` §3.3 must call it a lower bound, not a proof of pole safety.
+  Not chosen: enforcing the retrospective criterion in code.  Probe B may run with
+  a new `ITE_BASE_SEED` and `ITE_PREP_HOT_CHECK=8` (step-1 ratios are expected to
+  exceed `1`; they document the transient, not a failure).  R-21 closes once the gate
+  lands and passes on the $\beta = 128$ archive.  Owner: antigravity.
+- **R-23** Probe A (`probe_x_maxdim`) design, before submission.  (1) The warmup
+  fallback (`ITE_PROBE_WARMUP=3`, seed `base_seed + 7919·task`, warmup at `maxdim`,
+  parent at `400`) repeats `18690467` (`post_x`, K = 12, archived in `544be17`)
+  bit-for-bit on tasks 1–8; only the infidelity and panel CSVs are new.  Require the
+  step-50 production checkpoints (fail when `chain_%04d.jls` is missing) or use
+  `ITE_PROBE_WARMUP >= 11` with a new `ITE_BASE_SEED`.  (2) The positional fallback
+  `jls_files[task_id]` gives two tasks the same checkpoint (same state and RNG) when
+  one file is missing; remove it.  (3) The QN-Z parent runs at the reference `maxdim`
+  (400), not production `200`; use `cfg.maxdim` so X states come from the production
+  kernel.  (4) On the checkpoint path the `seed` column is not the RNG used (the
+  chain's own).  (5) Add a time-step arm (`ITE_N=8`, `maxdim = 200`, same $\phi_x$):
+  `18690467` already puts single-step `dD_200_400` at `+1.39e-8 ± 0.55e-8` (1σ, K = 12),
+  about `1/1200` of $|\Delta D(Z-X)| = 1.65\times 10^{-5}$, while the trapezoid
+  log-weight error $-\tfrac{2}{3}c^3(\lambda - \delta s)^3$ depends on the shift, which
+  differs between QN-Z ($\delta s = E_{\mathrm{before}}$) and Dense-X
+  ($\delta s \le \eta/c$).  (6) `docs/metts.md` §7.2 says `maxdim = 400` never
+  saturates (`peak_chi = 395`); `18690467` has `peak_chi = 400` on `3/12`
+  trajectories, and `18690467`/`18690468` are not yet in `docs/metts.md`.
+  Owner: antigravity.
+- **R-24** `test/runtests.jl` covers `probe_x_maxdim` only with unsaturated arms
+  (infidelity trivially `0`) and the `direct_x` checkpoint branch; production
+  checkpoints at step 50 hold Z states (`qn_z_to_x` branch).  Claude checked both
+  locally (scratch script, $N_B = 3$, `maxdims = 4,8,16`, step-12 Z checkpoints):
+  `infidelity_4_16 = 1.0667e-3`, equal to an independent dense-vector overlap to
+  7 digits; provenance `qn_z_to_x`.  Add this as a regression test.  Owner: antigravity.
 
 ## 8. HPC profile (LMU `kng`)
 
