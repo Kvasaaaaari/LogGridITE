@@ -549,16 +549,26 @@ end
 const _MAX_QN_BISECT_DEPTH = 2
 const _MAX_QN_BISECTIONS_PER_STEP = 32
 const _QN_ENERGY_MONOTONICITY_TOL = 1e-3
+const _PanelRecord = NamedTuple{
+    (:panel_idx, :tau_end, :dt, :wall_s, :chi_end),
+    Tuple{Int, Float64, Float64, Float64, Int},
+}
+const _ChainPanelRecord = NamedTuple{
+    (:step, :used_qn, :panel_idx, :tau_end, :dt, :wall_s, :chi_end),
+    Tuple{Int, Bool, Int, Float64, Float64, Float64, Int},
+}
 
 """
-    evolve_metts(prob::METTSProblem, ϕ::MPS, β::Real, prop)
+    evolve_metts(prob::METTSProblem, ϕ::MPS, β::Real, prop; record_panels::Bool = false)
 
 Evolve a normalized product state `|ϕ⟩` by imaginary time `τ_max = β / 2` using
 propagator `prop` (`TrapezoidPropagator` or `SpectralPropagator`).
 
 Dispatches to `prob.H_qn` when `hasqns(ϕ)` and `prob.H_dense` otherwise.
+When `record_panels = true`, records per-panel `(panel_idx, tau_end, dt, wall_s, chi_end)`
+entries in `panel_records` (empty when `false`).
 Returns `(; state, energy_rel, peak_chi_state, peak_chi_stage, used_qn,
-qn_bisections, max_qn_shift_ratio)`.
+qn_bisections, max_qn_shift_ratio, panel_records)`.
 """
 function _trapezoid_substep(
         H::MPO,
@@ -646,7 +656,8 @@ function evolve_metts(
         prob::METTSProblem,
         ϕ::MPS,
         β::Real,
-        prop::TrapezoidPropagator
+        prop::TrapezoidPropagator;
+        record_panels::Bool = false
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
     (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
@@ -661,13 +672,30 @@ function evolve_metts(
     peak_chi = maxlinkdim(ψ)
     bisect_budget = Ref(_MAX_QN_BISECTIONS_PER_STEP)
     shift_samples = Tuple{Float64, Float64}[]
+    panel_records = _PanelRecord[]
     qn_bisections = 0
 
-    for dt in grid.dts
-        sub = _trapezoid_substep(H, ψ, dt, prop, prob, use_qn, 0, bisect_budget, shift_samples)
-        ψ = sub.state
-        peak_chi = max(peak_chi, sub.peak_chi)
-        qn_bisections += sub.n_bisections
+    for (panel_idx, rng_p) in enumerate(grid.panel_ranges)
+        t_p0 = record_panels ? time() : 0.0
+        dt_p = grid.dts[first(rng_p)]
+        for k in rng_p
+            sub = _trapezoid_substep(H, ψ, grid.dts[k], prop, prob, use_qn, 0, bisect_budget, shift_samples)
+            ψ = sub.state
+            peak_chi = max(peak_chi, sub.peak_chi)
+            qn_bisections += sub.n_bisections
+        end
+        if record_panels
+            push!(
+                panel_records,
+                (;
+                    panel_idx,
+                    tau_end = grid.edges[panel_idx + 1],
+                    dt = dt_p,
+                    wall_s = time() - t_p0,
+                    chi_end = maxlinkdim(ψ),
+                ),
+            )
+        end
     end
     E_fin = real(inner(ψ', H, ψ))
     max_qn_shift_ratio = isempty(shift_samples) ? 0.0 :
@@ -680,6 +708,7 @@ function evolve_metts(
         used_qn = use_qn,
         qn_bisections,
         max_qn_shift_ratio,
+        panel_records,
     )
 end
 
@@ -774,7 +803,8 @@ function evolve_metts(
         prob::METTSProblem,
         ϕ::MPS,
         β::Real,
-        prop::SpectralPropagator
+        prop::SpectralPropagator;
+        record_panels::Bool = false
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
     prop.qn_substeps >= 1 || throw(ArgumentError("qn_substeps must be >= 1"))
@@ -784,7 +814,8 @@ function evolve_metts(
     H = use_qn ? prob.H_qn : prob.H_dense
     !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
 
-    widths = panel_widths_by_tau1(β / 2.0; tau1 = prop.tau1, min_last_ratio = prop.min_last_ratio)
+    edges = panel_edges_by_tau1(β / 2.0; tau1 = prop.tau1, min_last_ratio = prop.min_last_ratio)
+    widths = diff(edges)
     rule = spectral_rule(prop.p; collocation = prop.collocation)
     max_re_mu = maximum(real.(eigvals(rule.S_leg)))
     use_dyn = use_qn ? (prop.dynamic_shift || prop.qn_dynamic_shift) : prop.dynamic_shift
@@ -796,9 +827,11 @@ function evolve_metts(
     peak_chi_stage = peak_chi_state
     bisect_budget = Ref(_MAX_QN_BISECTIONS_PER_STEP)
     shift_samples = Tuple{Float64, Float64}[]
+    panel_records = _PanelRecord[]
     qn_bisections = 0
 
-    for h_panel in widths
+    for (panel_idx, h_panel) in enumerate(widths)
+        t_p0 = record_panels ? time() : 0.0
         h_sub = h_panel / n_sub
         for _ in 1:n_sub
             sub = _spectral_substep(H, ψ, h_sub, prop, prob, use_qn, use_dyn, max_re_mu, 0, bisect_budget, shift_samples)
@@ -806,6 +839,18 @@ function evolve_metts(
             peak_chi_state = max(peak_chi_state, sub.peak_chi_state)
             peak_chi_stage = max(peak_chi_stage, sub.peak_chi_stage)
             qn_bisections += sub.n_bisections
+        end
+        if record_panels
+            push!(
+                panel_records,
+                (;
+                    panel_idx,
+                    tau_end = edges[panel_idx + 1],
+                    dt = h_sub,
+                    wall_s = time() - t_p0,
+                    chi_end = maxlinkdim(ψ),
+                ),
+            )
         end
     end
     E_fin = real(inner(ψ', H, ψ))
@@ -819,6 +864,7 @@ function evolve_metts(
         used_qn = use_qn,
         qn_bisections,
         max_qn_shift_ratio,
+        panel_records,
     )
 end
 
@@ -983,6 +1029,7 @@ end
                     walltime_limit_s::Union{Nothing, Real} = nothing,
                     walltime_margin_s::Real = 0.0,
                     walltime_step_multiplier::Real = 2.0,
+                    record_panels::Bool = false,
                     verbose::Bool = false)
 
 Execute (or resume from a saved checkpoint) a single METTS Markov chain of
@@ -997,7 +1044,7 @@ a checkpoint once elapsed wall time reaches
 `max(walltime_margin_s, walltime_step_multiplier * max_step_s)`.
 
 Returns `(; records, observables, completed, steps_done, next_state,
-max_step_s, eff_walltime_margin_s)`.
+max_step_s, eff_walltime_margin_s, panel_records)`.
 """
 function run_metts_chain(
         prob::METTSProblem,
@@ -1016,6 +1063,7 @@ function run_metts_chain(
         walltime_limit_s::Union{Nothing, Real} = nothing,
         walltime_margin_s::Real = 0.0,
         walltime_step_multiplier::Real = 2.0,
+        record_panels::Bool = false,
         verbose::Bool = false
     )
     n_steps >= 1 || throw(ArgumentError("n_steps must be >= 1"))
@@ -1028,6 +1076,7 @@ function run_metts_chain(
 
     t_wall_start = time()
     records = METTSSampleRecord[]
+    panel_records = _ChainPanelRecord[]
     start_step = 1
     local ϕ::MPS
 
@@ -1089,8 +1138,24 @@ function run_metts_chain(
     try
         for step in start_step:n_steps
             t0 = time()
-            ev = evolve_metts(prob, ϕ, β, prop)
+            ev = evolve_metts(prob, ϕ, β, prop; record_panels)
             t_ev = time() - t0
+            if record_panels
+                for pr in ev.panel_records
+                    push!(
+                        panel_records,
+                        (;
+                            step,
+                            used_qn = ev.used_qn,
+                            pr.panel_idx,
+                            pr.tau_end,
+                            pr.dt,
+                            pr.wall_s,
+                            pr.chi_end,
+                        ),
+                    )
+                end
+            end
 
             obs_val, extra = _normalize_measurement(prob.measure_fn(ev.state))
 
@@ -1172,6 +1237,7 @@ function run_metts_chain(
         next_state = ϕ,
         max_step_s,
         eff_walltime_margin_s = eff_margin,
+        panel_records,
     )
 end
 
