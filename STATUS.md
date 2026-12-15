@@ -106,9 +106,17 @@ shared memory; neither agent keeps state elsewhere.
 
 | Agent | Scope | Files | State |
 |---|---|---|---|
-| claude | Probe A/B pre-submit review (`2339551..2b5c46a`), Stage 2 pending `kng` archives | `STATUS.md` §7 (R-22–R-24) | Stage 1 filed; §6 last-reviewed updated after Stage 2 |
+| — | — | — | — |
 
-Last reviewed commit — by claude: `3e366ba` (`7c12881..3e366ba`, i.e. `a054567` and
+Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
+`agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
+filed R-22–R-24; Stage 2 of `0506490` PASS WITH NITS (R-25): every number in
+`docs/metts.md` §7.4 and the `STATUS.md` M3b/R-21 lines recomputed from the committed
+CSVs, manifests, `sacct.txt` and `slurm-18690468.log` of `18715630_[1-8]`, `18715632`,
+`18690467_[1-12]`, `18690468` and the `18670813` chains (paired $\Delta D(Z-X) =
+-1.6458\times 10^{-5}$, `t = -2.83`); at `0506490`: `check_repo_hygiene.py` 0 issues,
+`pytest` 11/11, `ruff` clean, `julia --project=. test/runtests.jl` 245/245).
+Earlier by claude: `3e366ba` (`7c12881..3e366ba`, i.e. `a054567` and
 `3e366ba`, 2026-12-13 via `agent-bridge` thread `t-7eabc03f` msgs 20–22: PASS; §7.1–§7.2
 numbers independently reproduced from committed CSVs and the local `18662807` log;
 14-sweep tail-estimate error and four minor items fixed in `3e366ba`; at `3e366ba`:
@@ -200,13 +208,38 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   ($\delta s \le \eta/c$).  (6) `docs/metts.md` §7.2 says `maxdim = 400` never
   saturates (`peak_chi = 395`); `18690467` has `peak_chi = 400` on `3/12`
   trajectories, and `18690467`/`18690468` are not yet in `docs/metts.md`.
-  Owner: antigravity.
+  Item (6) is fixed in `0506490` (§7.2 qualified, `18690467`/`18690468` in §7.4;
+  verified by Claude Stage 2, delete it with the next R-23 change).  The `18715630`
+  run used step-50 checkpoints on `8/8` tasks, so (1)–(2) did not affect its data;
+  the code fallbacks remain.  Owner: antigravity.
 - **R-24** `test/runtests.jl` covers `probe_x_maxdim` only with unsaturated arms
   (infidelity trivially `0`) and the `direct_x` checkpoint branch; production
   checkpoints at step 50 hold Z states (`qn_z_to_x` branch).  Claude checked both
   locally (scratch script, $N_B = 3$, `maxdims = 4,8,16`, step-12 Z checkpoints):
   `infidelity_4_16 = 1.0667e-3`, equal to an independent dense-vector overlap to
   7 digits; provenance `qn_z_to_x`.  Add this as a regression test.  Owner: antigravity.
+- **R-25** (Claude Stage 2 review of `0506490`, 2026-12-15; non-blocking, numbers
+  reproduce).  (1) Scope of "ruling out" (§2 M3b, `docs/metts.md` §7.3 and §7.4
+  "Diagnostic" bullet): Probe A measures the shift of $D$ on one `Dense-X` step from
+  a fixed $X$ product state.  It does not measure the kernel effect: truncation also
+  changes the next $Z$-collapse distribution, by at most the trace distance
+  $\sqrt{1-F} = 4.8\times 10^{-4}$ (mean; max $6.1\times 10^{-4}$).  Times the
+  single-sample $D_Z$ range `1.58e-3` (`18670813` chains, `step > 10`), that is
+  $\lesssim 10^{-6}$ per transition, about `15×` (not `1671×`) below `1.65e-5`.  It
+  also leaves out `QN-Z` truncation (`3.91%` saturated at $\beta = 128$).  The
+  conclusion stands; reword as "single-step `Dense-X` observable shift" and add
+  `QN-Z` truncation to the remaining candidates.  (2) §7.4 Probe A table:
+  `400`/`200` wall ratio is `2.219×` (`1450.85/653.92`), not `2.218×`.  The "Sat
+  (`peak_chi = final_chi`)" header should read `peak_chi = maxdim`, because
+  `peak_chi = final_chi` also holds on the `5` unsaturated `400` rows.  (3) §7.4
+  Probe B table: `18715632` step times are panel sums (evolution only) and
+  `18690468`/`18662807` are step totals.  The gap is `< 0.3%` (Probe A
+  `wall_s − Σpanels = 0.4–1.7 s`), so the ratios hold; label the column.
+  (4) `manifest*.txt` `params=` does not record `ITE_BASE_SEED`.  The "fresh seed"
+  for `18715632` can only be inferred (traj 1 `E_init = 9.458` vs. `10.220` in
+  `18690468`).  Add `base_seed=` to the `sbatch` params line.  (5) The §2 M3b cell
+  now repeats §7.4 numbers (§4: link, don't restate); trim it to a pointer the next
+  time it is touched.  Owner: antigravity.
 
 ## 8. HPC profile (LMU `kng`)
 
