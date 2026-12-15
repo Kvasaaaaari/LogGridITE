@@ -585,58 +585,30 @@ end
             @test first(readlines(prep_panels_csv)) == "step,used_qn,panel_idx,tau_end,dt,wall_s,chi_end"
             @test length(readlines(prep_panels_csv)) == 1 + 4 * (length(panel_edges_by_tau1(2.0; tau1 = 0.05)) - 1)
 
-            # Stage probe_x_maxdim with unsaturated maxdims (32, 48, 64 > 2^4 = 16 for L = 8)
-            probe_dir = joinpath(dir, "probe_x")
+            # R-23(1)-(2): probe_x_maxdim must fail when ITE_PROBE_CKPT_DIR is absent or
+            # when exact chain_%04d.jls is missing (no warmup or positional fallbacks)
             cache_file = joinpath(dir, "dmrg_cache_two_branch_fermion_NB3_U8.jls")
-            cfg_probe = withenv(
+            cfg_no_ckpt = withenv(
                 "ITE_STAGE" => "probe_x_maxdim",
                 "ITE_NB" => "3",
                 "ITE_U" => "8",
                 "ITE_BETA" => "4",
                 "ITE_TAU1" => "0.05",
                 "ITE_N" => "2",
+                "ITE_MAXDIM" => "32",
                 "ITE_CUTOFF" => "1e-11",
                 "ITE_REUSE_DMRG_CACHE" => "1",
                 "ITE_DMRG_CACHE_PATH" => cache_file,
+                "ITE_PROBE_CKPT_DIR" => "",
                 "ITE_PROBE_MAXDIMS" => "32,48,64",
-                "ITE_PROBE_WARMUP" => "1",
+                "ITE_PROBE_N_ALT" => "8",
                 "ITE_CHAIN_ID" => "1",
             ) do
-                drv._parse_config([probe_dir])
+                drv._parse_config([joinpath(dir, "probe_x_no_ckpt")])
             end
-            res_p = drv.run_stage_probe_x_maxdim(cfg_probe)
+            @test_throws ErrorException drv.run_stage_probe_x_maxdim(cfg_no_ckpt)
 
-            @test isfile(res_p.task_csv)
-            @test isfile(res_p.paired_csv)
-            @test basename(res_p.task_csv) == "probe_x_maxdim_U8_b4_task1.csv"
-            @test haskey(res_p.panel_csvs, 32) && isfile(res_p.panel_csvs[32])
-            @test haskey(res_p.panel_csvs, 64) && isfile(res_p.panel_csvs[64])
-            @test res_p.provenance == "dmrg_cold_warmup1_qn_z_to_x"
-
-            # Verify exact CSV schemas and row counts
-            task_lines = readlines(res_p.task_csv)
-            @test length(task_lines) == 4
-            @test task_lines[1] == "task_id,seed,maxdim,wall_s,peak_chi,final_chi,D,E_rel,max_rss_mib,dD_vs_ref,dE_vs_ref,infidelity_vs_ref,init_provenance"
-
-            paired_lines = readlines(res_p.paired_csv)
-            @test length(paired_lines) == 2
-            @test paired_lines[1] == "task_id,seed,ref_maxdim,dD_32_64,dD_48_64,dE_32_64,dE_48_64,infidelity_32_64,infidelity_48_64,init_provenance"
-
-            n_panels = length(panel_edges_by_tau1(2.0; tau1 = 0.05)) - 1
-            for md in (32, 64)
-                plines = readlines(res_p.panel_csvs[md])
-                @test plines[1] == "panel_idx,tau_end,dt,wall_s,chi_end"
-                @test length(plines) == 1 + n_panels
-            end
-
-            # Unsaturated maxdims must yield zero truncation error (machine-precision zero deltas & infidelity)
-            @test all(r -> r.peak_chi < 32 && r.final_chi < 32, res_p.rows)
-            @test all(r -> abs(r.dD_vs_ref) <= 1e-12 && abs(r.dE_vs_ref) <= 1e-10, res_p.rows)
-            @test all(r -> 0.0 <= r.infidelity_vs_ref <= 1e-12, res_p.rows)
-            @test res_p.rows[end].infidelity_vs_ref == 0.0 && res_p.rows[end].dD_vs_ref == 0.0
-            @test all(r -> isfinite(r.wall_s) && r.wall_s >= 0.0 && isfinite(r.max_rss_mib), res_p.rows)
-
-            # Checkpoint-loading path (step = 11 > 10, direct X-basis post-collapse product state)
+            # Build a step-11 direct-X checkpoint for chain_0001.jls
             ckpt_dir = joinpath(dir, "ckpts")
             mkpath(ckpt_dir)
             ckpt_file = joinpath(ckpt_dir, "chain_0001.jls")
@@ -648,6 +620,29 @@ end
                 n_steps = 11, rng = Xoshiro(99), seed_mode = :cold_dmrg, ψ_gs = tb3_p.ψ_gs,
                 checkpoint_path = ckpt_file, checkpoint_every = 11,
             )
+
+            # Task 2 must fail when only chain_0001.jls exists (no positional fallback, R-23(2))
+            cfg_missing_task2 = withenv(
+                "ITE_STAGE" => "probe_x_maxdim",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_TAU1" => "0.05",
+                "ITE_N" => "2",
+                "ITE_MAXDIM" => "32",
+                "ITE_CUTOFF" => "1e-11",
+                "ITE_REUSE_DMRG_CACHE" => "1",
+                "ITE_DMRG_CACHE_PATH" => cache_file,
+                "ITE_PROBE_CKPT_DIR" => ckpt_dir,
+                "ITE_PROBE_MAXDIMS" => "32,48,64",
+                "ITE_PROBE_N_ALT" => "8",
+                "ITE_CHAIN_ID" => "2",
+            ) do
+                drv._parse_config([joinpath(dir, "probe_x_missing_t2")])
+            end
+            @test_throws ErrorException drv.run_stage_probe_x_maxdim(cfg_missing_task2)
+
+            # Stage probe_x_maxdim on step-11 direct_x checkpoint with unsaturated maxdims + n_alt=8 arm
             probe_ckpt_out = joinpath(dir, "probe_x_ckpt")
             cfg_probe_ckpt = withenv(
                 "ITE_STAGE" => "probe_x_maxdim",
@@ -656,19 +651,56 @@ end
                 "ITE_BETA" => "4",
                 "ITE_TAU1" => "0.05",
                 "ITE_N" => "2",
+                "ITE_MAXDIM" => "32",
                 "ITE_CUTOFF" => "1e-11",
                 "ITE_REUSE_DMRG_CACHE" => "1",
                 "ITE_DMRG_CACHE_PATH" => cache_file,
                 "ITE_PROBE_CKPT_DIR" => ckpt_dir,
                 "ITE_PROBE_MAXDIMS" => "32,48,64",
+                "ITE_PROBE_N_ALT" => "8",
                 "ITE_CHAIN_ID" => "1",
             ) do
                 drv._parse_config([probe_ckpt_out])
             end
             res_pc = drv.run_stage_probe_x_maxdim(cfg_probe_ckpt)
+
+            @test isfile(res_pc.task_csv)
+            @test isfile(res_pc.paired_csv)
+            @test basename(res_pc.task_csv) == "probe_x_maxdim_U8_b4_task1.csv"
+            @test haskey(res_pc.panel_csvs, 32) && isfile(res_pc.panel_csvs[32])
+            @test haskey(res_pc.panel_csvs, 64) && isfile(res_pc.panel_csvs[64])
+            @test !isnothing(res_pc.ts_panel_csv) && isfile(res_pc.ts_panel_csv)
             @test res_pc.provenance == "checkpoint:chain_0001.jls:step=11:direct_x"
-            @test all(r -> 0.0 <= r.infidelity_vs_ref <= 1e-12 && abs(r.dD_vs_ref) <= 1e-12, res_pc.rows)
-            @test res_pc.rows[end].infidelity_vs_ref == 0.0 && res_pc.rows[end].dD_vs_ref == 0.0
+            @test res_pc.seed == "checkpoint_direct"
+
+            # Verify exact CSV schemas and row counts (3 maxdim arms + 1 time-step arm)
+            task_lines = readlines(res_pc.task_csv)
+            @test length(task_lines) == 5
+            @test task_lines[1] == "task_id,seed,arm,maxdim,n_sub,wall_s,peak_chi,final_chi,D,E_rel,max_rss_mib,dD_vs_ref,dE_vs_ref,infidelity_vs_ref,init_provenance"
+
+            paired_lines = readlines(res_pc.paired_csv)
+            @test length(paired_lines) == 2
+            @test paired_lines[1] == "task_id,seed,ref_maxdim,dD_32_64,dD_48_64,dE_32_64,dE_48_64,infidelity_32_64,infidelity_48_64,dD_n8_n2_md32,dE_n8_n2_md32,infidelity_n8_n2_md32,init_provenance"
+
+            n_panels = length(panel_edges_by_tau1(2.0; tau1 = 0.05)) - 1
+            for pcsv in (res_pc.panel_csvs[32], res_pc.panel_csvs[64], res_pc.ts_panel_csv)
+                plines = readlines(pcsv)
+                @test plines[1] == "panel_idx,tau_end,dt,wall_s,chi_end"
+                @test length(plines) == 1 + n_panels
+            end
+
+            # Unsaturated maxdim arms (first 3 rows, n = 2) must yield machine-precision zero truncation error
+            md_rows = res_pc.rows[1:3]
+            ts_row = res_pc.rows[4]
+            @test all(r -> r.peak_chi < 32 && r.final_chi < 32 && r.n_sub == 2, md_rows)
+            @test all(r -> abs(r.dD_vs_ref) <= 1e-12 && abs(r.dE_vs_ref) <= 1e-10, md_rows)
+            @test all(r -> 0.0 <= r.infidelity_vs_ref <= 1e-12, md_rows)
+            @test md_rows[end].infidelity_vs_ref == 0.0 && md_rows[end].dD_vs_ref == 0.0
+            @test all(r -> isfinite(r.wall_s) && r.wall_s >= 0.0 && isfinite(r.max_rss_mib), res_pc.rows)
+            # Time-step arm (n = 8 at maxdim = 32) recorded cleanly against n = 2 baseline
+            @test ts_row.arm == "md32_n8" && ts_row.maxdim == 32 && ts_row.n_sub == 8
+            @test !isnothing(res_pc.ts_paired)
+            @test isfinite(res_pc.ts_paired.dD) && isfinite(res_pc.ts_paired.dE) && res_pc.ts_paired.infidelity >= 0.0
         end
     end
 

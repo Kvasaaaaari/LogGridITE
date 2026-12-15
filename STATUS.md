@@ -151,28 +151,6 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
-- **R-23** Probe A (`probe_x_maxdim`) design, before submission.  (1) The warmup
-  fallback (`ITE_PROBE_WARMUP=3`, seed `base_seed + 7919·task`, warmup at `maxdim`,
-  parent at `400`) repeats `18690467` (`post_x`, K = 12, archived in `544be17`)
-  bit-for-bit on tasks 1–8; only the infidelity and panel CSVs are new.  Require the
-  step-50 production checkpoints (fail when `chain_%04d.jls` is missing) or use
-  `ITE_PROBE_WARMUP >= 11` with a new `ITE_BASE_SEED`.  (2) The positional fallback
-  `jls_files[task_id]` gives two tasks the same checkpoint (same state and RNG) when
-  one file is missing; remove it.  (3) The QN-Z parent runs at the reference `maxdim`
-  (400), not production `200`; use `cfg.maxdim` so X states come from the production
-  kernel.  (4) On the checkpoint path the `seed` column is not the RNG used (the
-  chain's own).  (5) Add a time-step arm (`ITE_N=8`, `maxdim = 200`, same $\phi_x$):
-  `18690467` already puts single-step `dD_200_400` at `+1.39e-8 ± 0.55e-8` (1σ, K = 12),
-  about `1/1200` of $|\Delta D(Z-X)| = 1.65\times 10^{-5}$, while the trapezoid
-  log-weight error $-\tfrac{2}{3}c^3(\lambda - \delta s)^3$ depends on the shift, which
-  differs between QN-Z ($\delta s = E_{\mathrm{before}}$) and Dense-X
-  ($\delta s \le \eta/c$).  (6) `docs/metts.md` §7.2 says `maxdim = 400` never
-  saturates (`peak_chi = 395`); `18690467` has `peak_chi = 400` on `3/12`
-  trajectories, and `18690467`/`18690468` are not yet in `docs/metts.md`.
-  Item (6) is fixed in `0506490` (§7.2 qualified, `18690467`/`18690468` in §7.4;
-  verified by Claude Stage 2, delete it with the next R-23 change).  The `18715630`
-  run used step-50 checkpoints on `8/8` tasks, so (1)–(2) did not affect its data;
-  the code fallbacks remain.  Owner: antigravity.
 - **R-24** `test/runtests.jl` covers `probe_x_maxdim` only with unsaturated arms
   (infidelity trivially `0`) and the `direct_x` checkpoint branch; production
   checkpoints at step 50 hold Z states (`qn_z_to_x` branch).  Claude checked both

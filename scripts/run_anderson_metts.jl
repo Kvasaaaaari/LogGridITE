@@ -17,12 +17,15 @@
 #   3. `aggregate`:      Pool all chain CSVs in `OUT`, compute inter-chain SE,
 #                        Madras-Sokal τ_int, Gelman split-R̂, 1 - D(T)/D(0), peak-χ
 #                        saturation rate, and single-METTS timing statistics.
-#   4. `probe_x_maxdim`: Multi-trajectory post-collapse X-basis `maxdim` sensitivity
-#                        probe (1 trajectory per SLURM array task) sweeping identical
-#                        post-collapse X states across `ITE_PROBE_MAXDIMS` (default
-#                        200,300,400), logging paired deltas vs ref maxdim, overlap
-#                        infidelities `1 - |<ψ_m|ψ_ref>|^2`, PeakRSS, and per-panel
-#                        walltime/χ CSVs for min and max `maxdim`.
+#   4. `probe_x_maxdim`: Multi-trajectory post-collapse X-basis `maxdim` & time-step
+#                        sensitivity probe (1 trajectory per SLURM array task) loading
+#                        exact production checkpoints `chain_%04d.jls` (`step > 10`)
+#                        from `ITE_PROBE_CKPT_DIR`, running any QN-Z parent at `cfg.maxdim`,
+#                        sweeping identical post-collapse X states across `ITE_PROBE_MAXDIMS`
+#                        (default 200,300,400) plus an optional refined time-step arm
+#                        (`ITE_PROBE_N_ALT`, default 8, at `cfg.maxdim`), and logging
+#                        paired deltas, overlap infidelities `1 - |<ψ_m|ψ_ref>|^2`,
+#                        PeakRSS, and per-panel walltime/χ CSVs.
 #
 # Usage:
 #   ITE_STAGE=prep           julia --project=. scripts/run_anderson_metts.jl [outdir]
@@ -118,7 +121,7 @@ function _parse_config(args)
     probe_ckpt_dir = strip(get(ENV, "ITE_PROBE_CKPT_DIR", ""))
     probe_maxdims_raw = strip(get(ENV, "ITE_PROBE_MAXDIMS", "200,300,400"))
     probe_maxdims = sort(unique([parse(Int, strip(x)) for x in split(probe_maxdims_raw, ',') if !isempty(strip(x))]))
-    probe_warmup = _env_int("ITE_PROBE_WARMUP", 3)
+    probe_n_alt = _env_int("ITE_PROBE_N_ALT", 8)
     maxdim_probe_raw = strip(get(ENV, "ITE_PREP_MAXDIM_PROBE", ""))
     maxdim_probe = if isempty(maxdim_probe_raw) || lowercase(maxdim_probe_raw) in ("0", "false", "no", "off")
         Int[]
@@ -167,7 +170,7 @@ function _parse_config(args)
         bath_path, bath_nb, n_steps, burn_in, base_seed, chain_id,
         ckpt_every, flush_every, probe_steps, prep_panel_log, reuse_dmrg_cache,
         dmrg_cache_path, prep_hot_check, prep_compare, compare_beta, dmrg_nsweeps,
-        dmrg_cutoff, probe_ckpt_dir, probe_maxdims, probe_warmup, maxdim_probe,
+        dmrg_cutoff, probe_ckpt_dir, probe_maxdims, probe_n_alt, maxdim_probe,
         maxdim_mode, maxdim_ntraj, maxdim_warmup, maxdim_nsweeps_check, is_array_task,
         walltime_limit_s, walltime_margin_s, slurm_end_epoch, walltime_missing_slurm_end,
     )
@@ -850,67 +853,53 @@ function run_stage_aggregate(cfg)
     return (; summary_path, agg, post_bi_max_qn_srat, post_bi_qn_srat_violations, qn_pole_gate_passed)
 end
 
-function _prepare_post_x_state(bundle, cfg, task_id::Int, seed::Int, min_md::Int, ref_md::Int)
-    basis_alt = AlternatingXZBasis()
-    prop_parent = _make_propagator(merge(cfg, (; maxdim = ref_md)))
+function _prepare_post_x_state(bundle, cfg, task_id::Int)
+    (!isempty(cfg.probe_ckpt_dir) && isdir(cfg.probe_ckpt_dir)) ||
+        error("probe_x_maxdim requires ITE_PROBE_CKPT_DIR pointing to an existing checkpoint directory (got $(repr(cfg.probe_ckpt_dir)))")
 
-    if !isempty(cfg.probe_ckpt_dir) && isdir(cfg.probe_ckpt_dir)
-        exact_ckpt = joinpath(cfg.probe_ckpt_dir, @sprintf("chain_%04d.jls", task_id))
-        ckpt_file = if isfile(exact_ckpt)
-            exact_ckpt
-        else
-            jls_files = sort(filter(f -> endswith(f, ".jls"), readdir(cfg.probe_ckpt_dir; join = true)))
-            task_id <= length(jls_files) ? jls_files[task_id] : ""
-        end
-        if !isempty(ckpt_file) && isfile(ckpt_file)
-            ckpt = open(deserialize, ckpt_file)
-            ckpt_step = Int(ckpt.next_step) - 1
-            if ckpt_step > 10
-                if !ckpt.is_z_basis
-                    ϕ_x = strip_qns_to_sites(ckpt.next_state, bundle.prob.sites_dense)
-                    normalize!(ϕ_x)
-                    provenance = "checkpoint:$(basename(ckpt_file)):step=$(ckpt_step):direct_x"
-                    return (; ϕ_x, provenance, seed)
-                else
-                    sites_z = isnothing(bundle.prob.sites_qn) ? bundle.prob.sites_dense : bundle.prob.sites_qn
-                    ϕ_z = if haskey(ckpt, :next_sample) && !isnothing(ckpt.next_sample)
-                        product_mps_from_sample(sites_z, ckpt.next_sample)
-                    else
-                        ψ_c = copy(ckpt.next_state)
-                        cur_sites = siteinds(ψ_c)
-                        for j in eachindex(sites_z)
-                            if cur_sites[j] != sites_z[j]
-                                ψ_c[j] = replaceind(ψ_c[j], cur_sites[j] => sites_z[j])
-                            end
-                        end
-                        ψ_c
-                    end
-                    rng_ckpt = haskey(ckpt, :rng) ? copy(ckpt.rng) : Xoshiro(seed)
-                    ev_z = evolve_metts(bundle.prob, ϕ_z, cfg.β, prop_parent)
-                    col_x = collapse_metts!(rng_ckpt, ev_z.state, bundle.prob, basis_alt, 1)
-                    !col_x.is_z_basis || error("probe_x_maxdim expected X-basis collapse from checkpoint QN-Z state")
-                    provenance = "checkpoint:$(basename(ckpt_file)):step=$(ckpt_step):qn_z_to_x"
-                    return (; ϕ_x = col_x.state, provenance, seed)
-                end
-            else
-                println("WARNING: checkpoint $ckpt_file is at step $ckpt_step (<= 10); falling back to deterministic DMRG warmup.")
+    ckpt_file = joinpath(cfg.probe_ckpt_dir, @sprintf("chain_%04d.jls", task_id))
+    isfile(ckpt_file) ||
+        error("probe_x_maxdim missing required checkpoint for task $task_id: $ckpt_file (positional and warmup fallbacks are disabled per R-23)")
+
+    ckpt = open(deserialize, ckpt_file)
+    ckpt_step = Int(ckpt.next_step) - 1
+    ckpt_step > 10 ||
+        error("probe_x_maxdim requires checkpoint step > 10 (got step=$ckpt_step in $ckpt_file)")
+
+    if !ckpt.is_z_basis
+        ϕ_x = strip_qns_to_sites(ckpt.next_state, bundle.prob.sites_dense)
+        normalize!(ϕ_x)
+        provenance = "checkpoint:$(basename(ckpt_file)):step=$(ckpt_step):direct_x"
+        return (; ϕ_x, provenance, seed_label = "checkpoint_direct")
+    end
+
+    haskey(ckpt, :rng) ||
+        error("checkpoint $ckpt_file missing serialized :rng required for qn_z_to_x collapse")
+
+    basis_alt = AlternatingXZBasis()
+    # Run the QN-Z parent step at production cfg.maxdim (not ref_md) so post-collapse
+    # X states come from the production kernel (R-23(3)).
+    prop_parent = _make_propagator(cfg)
+    sites_z = isnothing(bundle.prob.sites_qn) ? bundle.prob.sites_dense : bundle.prob.sites_qn
+    ϕ_z = if haskey(ckpt, :next_sample) && !isnothing(ckpt.next_sample)
+        product_mps_from_sample(sites_z, ckpt.next_sample)
+    else
+        ψ_c = copy(ckpt.next_state)
+        cur_sites = siteinds(ψ_c)
+        for j in eachindex(sites_z)
+            if cur_sites[j] != sites_z[j]
+                ψ_c[j] = replaceind(ψ_c[j], cur_sites[j] => sites_z[j])
             end
         end
+        ψ_c
     end
-
-    rng_k = Xoshiro(seed)
-    ϕ = seed_initial_state(rng_k, bundle.prob; mode = :cold_dmrg, ψ_gs = bundle.ψ_gs).state
-    prop_warm = _make_propagator(merge(cfg, (; maxdim = min_md)))
-    for st in 1:(cfg.probe_warmup - 1)
-        ev_w = evolve_metts(bundle.prob, ϕ, cfg.β, prop_warm)
-        ϕ = collapse_metts!(rng_k, ev_w.state, bundle.prob, basis_alt, st).state
-    end
-    ev_z = evolve_metts(bundle.prob, ϕ, cfg.β, prop_parent)
-    col_x = collapse_metts!(rng_k, ev_z.state, bundle.prob, basis_alt, cfg.probe_warmup)
+    rng_ckpt = copy(ckpt.rng)
+    ev_z = evolve_metts(bundle.prob, ϕ_z, cfg.β, prop_parent)
+    col_x = collapse_metts!(rng_ckpt, ev_z.state, bundle.prob, basis_alt, 1)
     (!col_x.is_z_basis && !hasqns(col_x.state)) ||
-        error("probe_x_maxdim expected dense X-basis product state at odd warmup step $(cfg.probe_warmup)")
-    provenance = "dmrg_cold_warmup$(cfg.probe_warmup)_qn_z_to_x"
-    return (; ϕ_x = col_x.state, provenance, seed)
+        error("probe_x_maxdim expected dense X-basis collapse from checkpoint QN-Z state")
+    provenance = "checkpoint:$(basename(ckpt_file)):step=$(ckpt_step):qn_z_to_x"
+    return (; ϕ_x = col_x.state, provenance, seed_label = "checkpoint_rng")
 end
 
 function run_stage_probe_x_maxdim(cfg)
@@ -918,22 +907,24 @@ function run_stage_probe_x_maxdim(cfg)
         throw(ArgumentError("ITE_PROBE_MAXDIMS must contain at least 2 distinct positive integers (got $(cfg.probe_maxdims))"))
     all(>(0), cfg.probe_maxdims) ||
         throw(ArgumentError("ITE_PROBE_MAXDIMS values must be positive (got $(cfg.probe_maxdims))"))
-    (cfg.probe_warmup >= 1 && isodd(cfg.probe_warmup)) ||
-        throw(ArgumentError("ITE_PROBE_WARMUP must be a positive odd integer (got $(cfg.probe_warmup))"))
+    cfg.probe_n_alt >= 0 ||
+        throw(ArgumentError("ITE_PROBE_N_ALT must be >= 0 (0 disables time-step arm; got $(cfg.probe_n_alt))"))
 
     mkpath(cfg.outdir)
     bath = _load_bath_from_cfg(cfg)
     cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
     task_id = cfg.chain_id
-    seed = cfg.base_seed + 7919 * task_id
     min_md = first(cfg.probe_maxdims)
     ref_md = last(cfg.probe_maxdims)
     panel_mds = Set([min_md, ref_md])
+    run_ts_arm = (cfg.stepper === :trapezoid && cfg.probe_n_alt > 0 && cfg.probe_n_alt != cfg.n_sub)
+    ts_md = cfg.maxdim
 
     println("================================================================================")
     @printf(
-        "STAGE probe_x_maxdim | task=%d | seed=%d | geometry=%s | N_B=%d | U=%.4g | β=%.4g | stepper=%s | maxdims=%s | cutoff=%.1e\n",
-        task_id, seed, string(cfg.geometry), bath.N_B, cfg.U, cfg.β, string(cfg.stepper),
+        "STAGE probe_x_maxdim | task=%d | geometry=%s | N_B=%d | U=%.4g | β=%.4g | stepper=%s | n=%d | n_alt=%s | parent_maxdim=%d | maxdims=%s | cutoff=%.1e\n",
+        task_id, string(cfg.geometry), bath.N_B, cfg.U, cfg.β, string(cfg.stepper),
+        cfg.n_sub, run_ts_arm ? string(cfg.probe_n_alt) : "off", cfg.maxdim,
         join(cfg.probe_maxdims, ","), cfg.cutoff
     )
     println("================================================================================")
@@ -980,10 +971,11 @@ function run_stage_probe_x_maxdim(cfg)
         b
     end
 
-    t_init = @elapsed init_info = _prepare_post_x_state(bundle, cfg, task_id, seed, min_md, ref_md)
+    t_init = @elapsed init_info = _prepare_post_x_state(bundle, cfg, task_id)
     ϕ_x = init_info.ϕ_x
     provenance = init_info.provenance
-    @printf("Initial post-collapse X state ready in %.2fs | provenance=%s | seed=%d | init_chi=%d\n", t_init, provenance, seed, maxlinkdim(ϕ_x))
+    seed_label = init_info.seed_label
+    @printf("Initial post-collapse X state ready in %.2fs | provenance=%s | seed=%s | init_chi=%d\n", t_init, provenance, seed_label, maxlinkdim(ϕ_x))
 
     # Lightweight JIT warmup excluded from all recorded walltimes
     β_warm = min(cfg.β, 0.5)
@@ -1000,8 +992,9 @@ function run_stage_probe_x_maxdim(cfg)
     b_tag = _fmt_slug(cfg.β)
     prefix = "probe_x_maxdim_U$(u_tag)_b$(b_tag)_task$(task_id)"
     panel_csvs = Dict{Int, String}()
+    ts_panel_csv = nothing
 
-    # Evolve reference (largest) maxdim first so at most two terminal MPSs live in memory
+    # Evolve reference (largest) maxdim first so peak memory stays bounded
     prop_ref = _make_propagator(merge(cfg, (; maxdim = ref_md)))
     t_ref = @elapsed ev_ref = evolve_metts(bundle.prob, ϕ_x, cfg.β, prop_ref; record_panels = (ref_md in panel_mds))
     ψ_ref = ev_ref.state
@@ -1020,16 +1013,21 @@ function run_stage_probe_x_maxdim(cfg)
 
     rows_by_md = Dict{Int, NamedTuple}()
     rows_by_md[ref_md] = (;
-        task_id, seed, maxdim = ref_md, wall_s = t_ref,
+        task_id, seed = seed_label, arm = "md$(ref_md)_n$(cfg.n_sub)",
+        maxdim = ref_md, n_sub = cfg.n_sub, wall_s = t_ref,
         peak_chi = peak_chi_ref, final_chi = final_chi_ref,
         D = D_ref, E_rel = E_ref, max_rss_mib = rss_ref,
         dD_vs_ref = 0.0, dE_vs_ref = 0.0, infidelity_vs_ref = 0.0,
         init_provenance = provenance,
     )
     @printf(
-        "  task=%d | maxdim=%4d (ref) | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | PeakRSS=%.1f MiB\n",
-        task_id, ref_md, t_ref, peak_chi_ref, final_chi_ref, D_ref, E_ref, rss_ref
+        "  task=%d | arm=%-11s (ref) | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | PeakRSS=%.1f MiB\n",
+        task_id, rows_by_md[ref_md].arm, t_ref, peak_chi_ref, final_chi_ref, D_ref, E_ref, rss_ref
     )
+
+    ψ_base = (run_ts_arm && ts_md == ref_md) ? ψ_ref : nothing
+    D_base = (run_ts_arm && ts_md == ref_md) ? D_ref : NaN
+    E_base = (run_ts_arm && ts_md == ref_md) ? E_ref : NaN
 
     for md in reverse(cfg.probe_maxdims[1:(end - 1)])
         prop_m = _make_propagator(merge(cfg, (; maxdim = md)))
@@ -1047,33 +1045,88 @@ function run_stage_probe_x_maxdim(cfg)
             _write_panel_csv(p_path, ev_m.panel_records)
             panel_csvs[md] = p_path
         end
+        if run_ts_arm && md == ts_md
+            ψ_base = ev_m.state
+            D_base = D_m
+            E_base = E_m
+        end
         ev_m = nothing
         GC.gc()
 
         rows_by_md[md] = (;
-            task_id, seed, maxdim = md, wall_s = t_m,
+            task_id, seed = seed_label, arm = "md$(md)_n$(cfg.n_sub)",
+            maxdim = md, n_sub = cfg.n_sub, wall_s = t_m,
             peak_chi = peak_chi_m, final_chi = final_chi_m,
             D = D_m, E_rel = E_m, max_rss_mib = rss_m,
             dD_vs_ref = dD_m, dE_vs_ref = dE_m, infidelity_vs_ref = infid_m,
             init_provenance = provenance,
         )
         @printf(
-            "  task=%d | maxdim=%4d       | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | dD=%+.4e | dE=%+.4e | infid=%.4e | PeakRSS=%.1f MiB\n",
-            task_id, md, t_m, peak_chi_m, final_chi_m, D_m, E_m, dD_m, dE_m, infid_m, rss_m
+            "  task=%d | arm=%-11s       | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | dD=%+.4e | dE=%+.4e | infid=%.4e | PeakRSS=%.1f MiB\n",
+            task_id, rows_by_md[md].arm, t_m, peak_chi_m, final_chi_m, D_m, E_m, dD_m, dE_m, infid_m, rss_m
         )
     end
+
+    rows = [rows_by_md[md] for md in cfg.probe_maxdims]
+    ts_paired = nothing
+
+    if run_ts_arm
+        if isnothing(ψ_base)
+            prop_b = _make_propagator(merge(cfg, (; maxdim = ts_md)))
+            ev_b = evolve_metts(bundle.prob, ϕ_x, cfg.β, prop_b)
+            ψ_base = ev_b.state
+            D_base = measure_double_occupancy(ψ_base, bundle.meta)
+            E_base = ev_b.energy_rel
+            ev_b = nothing
+        end
+        prop_ts = _make_propagator(merge(cfg, (; maxdim = ts_md, n_sub = cfg.probe_n_alt)))
+        t_ts = @elapsed ev_ts = evolve_metts(bundle.prob, ϕ_x, cfg.β, prop_ts; record_panels = true)
+        D_ts = measure_double_occupancy(ev_ts.state, bundle.meta)
+        E_ts = ev_ts.energy_rel
+        peak_chi_ts = ev_ts.peak_chi_state
+        final_chi_ts = maxlinkdim(ev_ts.state)
+        infid_ts_ref = _state_infidelity(ev_ts.state, ψ_ref)
+        infid_ts_base = _state_infidelity(ev_ts.state, ψ_base)
+        dD_ts_ref = D_ts - D_ref
+        dE_ts_ref = E_ts - E_ref
+        dD_ts_base = D_ts - D_base
+        dE_ts_base = E_ts - E_base
+        rss_ts = _peak_rss_mib()
+        ts_panel_csv = joinpath(cfg.outdir, "$(prefix)_panels_md$(ts_md)_n$(cfg.probe_n_alt).csv")
+        _write_panel_csv(ts_panel_csv, ev_ts.panel_records)
+        ev_ts = nothing
+        GC.gc()
+
+        ts_row = (;
+            task_id, seed = seed_label, arm = "md$(ts_md)_n$(cfg.probe_n_alt)",
+            maxdim = ts_md, n_sub = cfg.probe_n_alt, wall_s = t_ts,
+            peak_chi = peak_chi_ts, final_chi = final_chi_ts,
+            D = D_ts, E_rel = E_ts, max_rss_mib = rss_ts,
+            dD_vs_ref = dD_ts_ref, dE_vs_ref = dE_ts_ref, infidelity_vs_ref = infid_ts_ref,
+            init_provenance = provenance,
+        )
+        push!(rows, ts_row)
+        ts_paired = (;
+            maxdim = ts_md, n_base = cfg.n_sub, n_alt = cfg.probe_n_alt,
+            dD = dD_ts_base, dE = dE_ts_base, infidelity = infid_ts_base,
+        )
+        @printf(
+            "  task=%d | arm=%-11s (dt)  | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | dD_dt=%+.4e | dE_dt=%+.4e | infid_dt=%.4e | PeakRSS=%.1f MiB\n",
+            task_id, ts_row.arm, t_ts, peak_chi_ts, final_chi_ts, D_ts, E_ts, dD_ts_base, dE_ts_base, infid_ts_base, rss_ts
+        )
+    end
+    ψ_base = nothing
     ψ_ref = nothing
     GC.gc()
 
-    rows = [rows_by_md[md] for md in cfg.probe_maxdims]
     task_csv = joinpath(cfg.outdir, "$(prefix).csv")
     open(task_csv, "w") do io
-        println(io, "task_id,seed,maxdim,wall_s,peak_chi,final_chi,D,E_rel,max_rss_mib,dD_vs_ref,dE_vs_ref,infidelity_vs_ref,init_provenance")
+        println(io, "task_id,seed,arm,maxdim,n_sub,wall_s,peak_chi,final_chi,D,E_rel,max_rss_mib,dD_vs_ref,dE_vs_ref,infidelity_vs_ref,init_provenance")
         for r in rows
             @printf(
                 io,
-                "%d,%d,%d,%.6f,%d,%d,%.15e,%.15e,%.3f,%.15e,%.15e,%.15e,%s\n",
-                r.task_id, r.seed, r.maxdim, r.wall_s, r.peak_chi, r.final_chi,
+                "%d,%s,%s,%d,%d,%.6f,%d,%d,%.15e,%.15e,%.3f,%.15e,%.15e,%.15e,%s\n",
+                r.task_id, r.seed, r.arm, r.maxdim, r.n_sub, r.wall_s, r.peak_chi, r.final_chi,
                 r.D, r.E_rel, r.max_rss_mib, r.dD_vs_ref, r.dE_vs_ref,
                 r.infidelity_vs_ref, r.init_provenance
             )
@@ -1083,7 +1136,7 @@ function run_stage_probe_x_maxdim(cfg)
     lower_mds = cfg.probe_maxdims[1:(end - 1)]
     paired_csv = joinpath(cfg.outdir, "$(prefix)_paired.csv")
     paired_cols = String["task_id", "seed", "ref_maxdim"]
-    paired_vals = String[string(task_id), string(seed), string(ref_md)]
+    paired_vals = String[string(task_id), seed_label, string(ref_md)]
     for md in lower_mds
         push!(paired_cols, "dD_$(md)_$(ref_md)")
         push!(paired_vals, @sprintf("%.15e", rows_by_md[md].dD_vs_ref))
@@ -1095,6 +1148,16 @@ function run_stage_probe_x_maxdim(cfg)
     for md in lower_mds
         push!(paired_cols, "infidelity_$(md)_$(ref_md)")
         push!(paired_vals, @sprintf("%.15e", rows_by_md[md].infidelity_vs_ref))
+    end
+    if !isnothing(ts_paired)
+        tag = "n$(ts_paired.n_alt)_n$(ts_paired.n_base)_md$(ts_paired.maxdim)"
+        push!(paired_cols, "dD_$(tag)", "dE_$(tag)", "infidelity_$(tag)")
+        push!(
+            paired_vals,
+            @sprintf("%.15e", ts_paired.dD),
+            @sprintf("%.15e", ts_paired.dE),
+            @sprintf("%.15e", ts_paired.infidelity),
+        )
     end
     push!(paired_cols, "init_provenance")
     push!(paired_vals, provenance)
@@ -1110,13 +1173,21 @@ function run_stage_probe_x_maxdim(cfg)
             md, ref_md, rows_by_md[md].infidelity_vs_ref) for md in lower_mds],
         " | ",
     )
+    if !isnothing(ts_paired)
+        paired_log *= @sprintf(
+            " | dD_n%d_n%d_md%d=%+.4e dE_dt=%+.4e infid_dt=%.4e",
+            ts_paired.n_alt, ts_paired.n_base, ts_paired.maxdim,
+            ts_paired.dD, ts_paired.dE, ts_paired.infidelity
+        )
+    end
     println("Paired vs maxdim=$(ref_md): $paired_log")
     println("Saved task CSV: $task_csv")
     println("Saved paired summary CSV: $paired_csv")
     for md in sort(collect(keys(panel_csvs)))
         println("Saved panel breakdown CSV (maxdim=$md): $(panel_csvs[md])")
     end
-    return (; rows, task_csv, paired_csv, panel_csvs, provenance, seed)
+    !isnothing(ts_panel_csv) && println("Saved panel breakdown CSV (time-step arm): $ts_panel_csv")
+    return (; rows, task_csv, paired_csv, panel_csvs, ts_panel_csv, ts_paired, provenance, seed = seed_label)
 end
 
 function main()
