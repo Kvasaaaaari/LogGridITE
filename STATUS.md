@@ -1,6 +1,6 @@
 # STATUS — plan, state, document map, collaboration
 
-Last updated: 2026-12-14.  This file is the single home for the plan, the
+Last updated: 2026-12-15.  This file is the single home for the plan, the
 milestone state and the map of active documents.  It replaces the deleted
 `PROJECT.md`, `000_Index_MOC.md` and `reports/canonical-map.md` (all
 recoverable from git history, e.g. `git show 051c306:PROJECT.md`).  Keep it
@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ `maxdim=200` caveat), and clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)); $\beta = 256$ pending R-21 + multi-trajectory `maxdim` probe; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance diagnostic probes (§7.4): Probe A (`18715630_[1-8]` + `18690467`: `maxdim = 200` vs. `400` $\Delta D = +9.85\times 10^{-9} \pm 8.50\times 10^{-9}$, ruling out single-step MPS truncation as the `1.65e-5` $Z \leftrightarrow X$ gap) and Probe B (`18715632` + `18690468`: $\beta = 256$ `Dense-X` walltime grows `1.25–1.29×` over $\beta = 128$, steady `QN-Z` saturates `maxdim = 200`, hot step-1 `srat > 1` on `7/8`); $\beta = 256$ production pending R-21/R-22 `aggregate` gate and R-23/R-24 follow-ups; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -149,11 +149,17 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   (inferred: unclamped $\delta_s = E_{\mathrm{before}}$ straddled the trapezoid
   denominator pole while still lowering $\langle H\rangle$, evading the
   monotonicity guard; all `step >= 2` recorded lower-bound ratio $\le 0.347$).
-  **Fix landed in `src/metts.jl` + `test/runtests.jl`** (dual post-step pole
-  guard bisecting on $c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$
+  **Dual post-step pole guard landed in `src/metts.jl` + `test/runtests.jl`**
+  (bisecting on $c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$
   and failing loudly on depth-2 pole crossings $\ge 1$, verified locally up to
-  $L = 16, \beta = 256$); pending `kng` verification on $N_B = 29, \beta = 256$
-  via `ITE_PREP_HOT_CHECK`.
+  $L = 16, \beta = 256$).  On `kng` ($N_B = 29, \beta = 256$, [`docs/metts.md`](docs/metts.md) §7.4),
+  hot step-1 trajectories still exceeded `1` retrospectively (`18690468`: `4/4`
+  in `[1.0007, 1.3137]`, `qn_bis = 0` on `3/4`; Probe B `18715632`: `7/8` `> 1`,
+  `[0.8714, 1.9384]`, `qn_bis = 5` across `4/8`, `peak_chi = 200` on `8/8`).
+  Per **R-22** (user decision 2026-12-15), hot step-1 straddling is accepted as
+  a burn-in transient and **R-21 remains open** until the `aggregate`
+  post-burn-in `max_qn_shift_ratio > safe_shift_eta` gate lands and passes on
+  the $\beta = 128$ archive.
 - **R-22** (Claude pre-submit review of `2339551..2b5c46a`, 2026-12-15) R-21 guard and
   diagnostic disagree (`COLLAB.md` §5.3 item 2).  The guard in `_trapezoid_substep`
   tests $c(\delta s - E_{\mathrm{after}}) > \eta$ per substep; `max_qn_shift_ratio`

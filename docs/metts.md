@@ -369,7 +369,7 @@ and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.
 | Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
 | Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact block-diagonal $(N, S_z)$ ED (`E0`, `D0`, `D_gc`, `D_parity_gs`, `D_canonical` at $N_B = 3, 4$, cross-checked to $< 10^{-9}$ against NumPy ED in [`reports/review-m3b-2026-12-12.md`](../reports/review-m3b-2026-12-12.md) §2) and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
 | Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, `METTSProblem` site-basis order validation, and QN dynamic-shift dual pole guard (bisection, depth-2 error, and budget exhaustion in both `_trapezoid_substep` and `_spectral_substep`) | `test/runtests.jl` | **VERIFIED** |
-| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.3 below | **PARTIAL** ($\beta = 32$ archived in §7.1; clean-provenance $\beta = 128$ in §7.2 and $\beta \in \{2, 8\}$ in §7.3; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png); $\beta = 256$ pending; [`STATUS.md`](../STATUS.md) M3b) |
+| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.4 below | **PARTIAL** ($\beta = 32$ archived in §7.1; clean-provenance $\beta = 128$ in §7.2 and $\beta \in \{2, 8\}$ in §7.3; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png); $\beta = 128$ post-collapse $X$-state `maxdim` and $\beta = 256$ gate probes archived in §7.4; $\beta = 256$ production pending; [`STATUS.md`](../STATUS.md) M3b) |
 
 ### 7.1 Archived $N_B = 29, U = 8, \beta = 32$ `kng` campaign (`18658232–18658234`)
 
@@ -471,9 +471,12 @@ bath, $U = 8$, $\varepsilon_d = -4$, $\beta = 128$ ($\tau_{\max} = 64$,
 | `400` | `dense_x_hot` | `1078.57 s` | **`395 / 395`** | `3.326171e-2` | `5.92339064e-2` | Unsaturated `cutoff = 1e-11` reference (`peak_chi < 400`) |
 | `200` | `windowed_xz` | `414.89 s` | `200 / 200` | `3.159415e-2` | `5.92054015e-2` | `12.4%` (`58.9 s`) faster than `dense_x_hot` at `maxdim = 200` (single-sample comparison across two different initial trajectories, $E_{\mathrm{rel}} = 3.16\times 10^{-2}$ vs. $3.33\times 10^{-2}$); still saturates `200` |
 
-- **Decision (`maxdim = 200`, `alternating_xz`):** `maxdim = 400` never saturates
-  (`peak_chi = 395 < 400`), providing an exact `cutoff = 1e-11` reference on the
-  hot-random $X$-basis trajectory. Capping at `maxdim = 200` cuts wall time by
+- **Decision (`maxdim = 200`, `alternating_xz`):** On this single hot-random
+  $X$-basis trajectory, `maxdim = 400` does not saturate
+  (`peak_chi = 395 < 400`), providing an exact `cutoff = 1e-11` reference for
+  that seed (multi-trajectory post-collapse $X$-state probes in §7.4 reach
+  `peak_chi = 400` on `3/12` trajectories in `18690467` and `3/8` in `18715630`).
+  Capping at `maxdim = 200` cuts wall time by
   **`2.28×`** (`1078.57 s → 473.80 s`) while shifting $D$ by only `3.07e-9`
   (four orders of magnitude below the `~1e-5` MC precision target). `windowed_xz`
   (`ITE_CORE_WINDOW = 0.1`, `ITE_OUTER_ROT_PROB = 0.25`) saves only `12.4%` in
@@ -551,10 +554,14 @@ $D(0) = 5.936168548294\times 10^{-2}$:
 - **Unsaturated $Z \leftrightarrow X$ validation & variance reduction:** At both
   $\beta = 2$ and $\beta = 8$ (`0.00%` `maxdim = 200` saturation in both bases),
   paired $\Delta D(Z - X)$ is consistent with zero with opposite signs
-  (`t = +1.44, p = 0.160` at $\beta = 2$; `t = -1.40, p = 0.172` at $\beta = 8$),
-  reinforcing that the `-2.83σ` offset at $\beta = 128$ (§7.2) is tied to
-  `100%` `Dense-X` bond-dimension saturation rather than a basis-alternation or
-  propagator defect.  Meanwhile, $X$-basis collapses cut single-sample variance
+  (`t = +1.44, p = 0.160` at $\beta = 2$; `t = -1.40, p = 0.172` at $\beta = 8$).
+  While this initially pointed toward `100%` `Dense-X` saturation at
+  $\beta = 128$, the multi-trajectory `maxdim` probes in §7.4 (`18715630`,
+  `18690467`) subsequently ruled out single-step `maxdim = 200` MPS truncation
+  (`+9.85e-9` vs. `1.65e-5`), leaving finite-step trapezoid discretization/shift
+  asymmetry (**R-23(5)**) or sampling fluctuation (`p = 0.0063`) as the
+  remaining candidate causes of the `-2.83σ` $\beta = 128$ offset.  Meanwhile,
+  $X$-basis collapses cut single-sample variance
   of $D$ by **`10.99×`** at $\beta = 2$ and **`7.23×`** at $\beta = 8$
   (vs. `2.77×` at $\beta = 128$) because every $X$-basis product state places
   the impurity in an equal-weight occupation superposition with
@@ -608,3 +615,116 @@ $E_0$ is `0.15113` (archived raw `0.15090`):
   `2.57×` on `rome01n1` (`207.40 → 533.83 s`, matching the `2.69×` solo probe
   on `rome01n2` in §7.2) due to growing $\Delta\tau_{\max}$ (`1.44 → 5.76`)
   increasing GMRES conditioning.
+
+---
+
+### 7.4 Archived $N_B = 29, U = 8$ diagnostic probes: $\beta = 128$ post-collapse $X$-state `maxdim` (`18715630`, `18690467`) and $\beta = 256$ gate (`18715632`, `18690468`)
+
+Four clean-provenance (`dirty = 0`, `precompile_auto = 0`, `julia = 1.13.1`,
+`threads = 1`, `blas = 1`, `mkl = 1`) diagnostic runs test the two gates listed
+at the end of §7.2, reusing the 24-sweep DMRG cache from `18662807`
+($E_0 = -9.607556027532$, $D(0) = 5.936168548294\times 10^{-2}$).
+
+#### Probe A — $\beta = 128$ multi-trajectory post-collapse $X$-state `maxdim` sensitivity (`18715630_[1-8]`, baseline `18690467_[1-12]`)
+
+Archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-probe-x-maxdim/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-probe-x-maxdim/)
+(`probe_x_maxdim_U8_b128_task1..8.csv`, `*_paired.csv`, `*_panels_md200.csv`,
+`*_panels_md400.csv`, `manifest-probe_x_maxdim-18715630_1.txt`, `sacct.txt`),
+with earlier 3-step-warmup `post_x` baseline `18690467_[1-12]` archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-maxdim-probe/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-maxdim-probe/)
+(`probe_maxdim_U8_b128_traj0001..0012.csv`, `manifest-prep-18690467_1.txt`, `sacct.txt`).
+
+- **Provenance & resources (`18715630_[1-8]`):** `commit = f56c633`, `dirty = 0`,
+  `threaded_blocksparse = 0`, `stage = probe_x_maxdim`, `maxdim ∈ {200, 300, 400}`,
+  `nsweeps = 1`, `n = 4`, `cutoff = 1e-11`, `gmres_tol = 1e-6`.  All `8/8` array
+  tasks completed (`sacct.txt`: `cip-cl-compute6` tasks `1–2`, `cip-cl-computea`
+  `3–4`, `cip-cl-computeb` `5`, `th-cl-edger731` `6–8`; task-1 manifest CPU:
+  `Intel Xeon E5-2650 v3 @ 2.30GHz`); elapsed `01:01:10–01:08:59` (`3670–4139 s`,
+  sum `8.60 core-h`); `.batch MaxRSS = 2159608K–2489336K` (`2109.0–2431.0 MiB` =
+  `2.06–2.37 GiB`); Julia `max_rss_mib = 2359.5–2755.3 MiB` (`2.30–2.69 GiB`).
+  All `8/8` tasks loaded step-50 production checkpoints from `18670813`
+  (`init_provenance = checkpoint:chain_0001..0008.jls:step=50:qn_z_to_x`);
+  per **R-23(3)–(4)**, the parent `QN-Z` evolution before the $X$-collapse ran
+  at reference `maxdim = 400` and the CSV `seed` column records the task seed
+  (`20260601 + 7919 * task_id`) rather than the checkpoint's internal RNG.
+
+**Paired `maxdim` sensitivity vs. `maxdim = 400` reference (`18715630_[1-8]`, `K = 8` step-50 `qn_z_to_x` states):**
+
+| `maxdim` | Sat (`peak_chi = final_chi`) | `wall_s` mean (`[min, max]`, ratio vs. `200`) | $\Delta D$ vs. `400` (`mean ± 1σ SE`, `max |ΔD|`) | $\Delta E_{\mathrm{rel}}$ vs. `400` (`mean ± 1σ SE`, `[min, max]`) | Overlap infidelity $1 - |\langle\psi_\chi|\psi_{400}\rangle|^2$ (`mean`, `med`, `[min, max]`) |
+|---|---|---|---|---|---|
+| `200` | `8/8` (`200`) | `653.92 s` (`[629.53, 681.88]`, `1.000×`) | `+9.85e-9 ± 8.50e-9` (`t = +1.16`, 95% CI `[-1.02e-8, +2.99e-8]`, `max 4.50e-8`, `5/8` pos.) | `+3.87e-6 ± 4.07e-7` (`t = +9.49`, `[+1.92e-6, +5.57e-6]`, `8/8` pos.) | `2.30e-7`, `2.19e-7`, `[9.66e-8, 3.76e-7]` |
+| `300` | `8/8` (`300`) | `1121.14 s` (`[1063.75, 1202.40]`, `1.714×`, range `1.655–1.795×`) | `+1.01e-9 ± 8.09e-10` (`t = +1.25`, `max 3.87e-9`) | `+4.69e-7 ± 6.26e-8` (`t = +7.48`, `[+1.93e-7, +7.21e-7]`) | `7.70e-9`, `7.21e-9`, `[3.67e-9, 1.27e-8]` |
+| `400` | `3/8` (`400` on tasks `1, 6, 7`; `[363, 393]` on `2–5, 8`) | `1450.85 s` (`[1345.41, 1596.36]`, `2.218×`, range `2.041–2.395×`) | `0` (ref) | `0` (ref) | `0` (ref) |
+
+- **Consistency with `18690467_[1-12]` (`commit = e661bf3`, `dirty = 0`, `K = 12` 3-step DMRG warmup `post_x`, `met-cl-lx022/024` & `th-cl-rome01n1/n2`, `sacct` `00:57:48–01:15:29`, `.batch MaxRSS = 2257.7–2500.1 MiB`):**
+  `post_x_md200_sw1 − post_x_md400_sw1` gave $\Delta D = +1.39\times 10^{-8} \pm 5.55\times 10^{-9}$ (`max |ΔD| = 4.53e-8`) and $\Delta E_{\mathrm{rel}} = +3.39\times 10^{-6} \pm 2.58\times 10^{-7}$; `post_x_md300_sw1 − post_x_md400_sw1` gave $\Delta D = +8.37\times 10^{-10} \pm 7.66\times 10^{-10}$ and $\Delta E_{\mathrm{rel}} = +4.25\times 10^{-7} \pm 3.12\times 10^{-8}$; `post_x_md200_sw1 − post_x_md200_sw2` gave $\Delta D = +1.43\times 10^{-8} \pm 1.72\times 10^{-8}$ (`max |ΔD| = 1.62e-7`) and $\Delta E_{\mathrm{rel}} = +1.34\times 10^{-6} \pm 3.98\times 10^{-7}$; `post_x_md400_sw1` saturated `3/12` trajectories (`chi ∈ [337, 400]`, `qn_z_parent` `chi ∈ [154, 219]`).
+- **Diagnostic vs. §7.2 `-2.83σ` $Z \leftrightarrow X$ offset:** Relative to the
+  observed $\beta = 128$ production gap $|\Delta D(Z - X)| = 1.646\times 10^{-5}$
+  (`18670813`, §7.2), single-step `maxdim = 200` truncation in `18715630`
+  (`+9.85e-9`, `max |ΔD| = 4.50e-8`, overlap infidelity `2.30e-7`) is `1671×`
+  smaller in the mean (`366×` smaller at the worst trajectory), and single-step
+  `nsweeps = 1` vs. `2` in `18690467` (`+1.43e-8`) is `1150×` smaller.  MPS
+  bond-dimension truncation at `maxdim = 200` on the `Dense-X` step does not
+  explain the `1.65e-5` paired $Z \leftrightarrow X$ difference; remaining
+  candidate causes are finite-step trapezoid discretization/shift asymmetry
+  (testable via an `ITE_N = 8` arm, **R-23(5)**) or a `p = 0.0063` sampling
+  fluctuation.
+- **Per-panel cost distribution (`*_panels_md200.csv`, `*_panels_md400.csv`):**
+  At `maxdim = 200` (mean panel sum `653.50 s`), `chi_end` hits `200` on panel
+  `12` ($\tau_{\mathrm{end}} = 20.48$, $\Delta\tau = 2.56$); panels `12–14`
+  account for `538.13 s` (`82.3%`: `144.15 + 196.22 + 197.76 s`; panels `13–14`
+  alone `60.3%`).  At `maxdim = 400` (mean panel sum `1449.34 s`), panels
+  `12–14` take `1300.76 s` (`89.7%`: `249.38 + 464.33 + 587.05 s`; panel `14`
+  alone `40.5%`, `chi_end ∈ [363, 400]`).
+
+#### Probe B — $\beta = 256$ R-21 transient & walltime/saturation gate (`18715632`, baseline `18690468`)
+
+Archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-gate/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-gate/)
+(`probe_steps_panels_U8_b256.csv`, `probe_hot_qn_U8_b256.csv`,
+`manifest-prep-18715632_0.txt`, `sacct.txt`), with earlier `th-cl-rome01n2`
+probe `18690468` archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256/)
+(`probe_hot_qn_U8_b256.csv`, `probe_maxdim_U8_b256_postx.csv`,
+`manifest-prep-18690468_0.txt`, `sacct.txt`, `slurm-18690468.log`).
+
+- **Provenance & resources (`18715632`):** `commit = f56c633`, `dirty = 0`,
+  `threaded_blocksparse = 0`, `stage = prep`, $\beta = 256$ ($\tau_{\max} = 128$,
+  `15` panels, `60` trapezoid steps, $\Delta\tau_{\max} = 11.52$), `maxdim = 200`,
+  `nsweeps = 1`, `n = 4`, `hot_check = 8` (fresh `ITE_BASE_SEED` vs. `18690468`),
+  `panel_log = 1`.  Host: `cip-cl-compute7` (`Intel Xeon E5-2650 v3 @ 2.30GHz`);
+  `sacct.txt`: `COMPLETED`, elapsed `01:30:25` (`5425 s`), `.batch MaxRSS =
+  1628588K` (`1590.4 MiB` = `1.55 GiB`).  Earlier `18690468` (`commit = e661bf3`,
+  `dirty = 0`, `th-cl-rome01n2`, `hot_check = 4`, `maxdim_probe = 200,300`
+  `post_x`) finished in `01:19:05`, `.batch MaxRSS = 2383728K` (`2327.9 MiB` =
+  `2.27 GiB`; Julia `PeakRSS = 2171.5 MiB` after the 6-step `maxdim = 200` probe
+  and `2597.0 MiB` after the `maxdim = 300` arm in `slurm-18690468.log`).
+
+**6-step alternating $\beta = 256$ timing & saturation (`maxdim = 200`, `18715632` `probe_steps_panels_U8_b256.csv` & `18690468` `slurm-18690468.log`):**
+
+| Metric | `18715632` (`cip-cl-compute7`, Xeon E5-2650 v3) | `18690468` (`th-cl-rome01n2`, EPYC 7352) | Scaling vs. $\beta = 128$ same-CPU baseline |
+|---|---|---|---|
+| Warmup steps `1` (`QN-Z`) / `2` (`Dense-X`) incl. TTFX | `164.86 s` (`p1 = 50.01 s`, `chi_end = 185`) / `870.27 s` (`p1 = 28.95 s`, `chi_end = 200`) | `786.62 s` combined (2 steps, `slurm-18690468.log`) | `p1` drops to `0.56–1.08 s` on steady steps `3–6` |
+| Steady `QN-Z` (steps `3, 5`) | `114.64 s`, `121.02 s` (mean **`117.83 s`**); **`2/2` sat `200`** (step `3` at `p15`: `176 → 200`; step `5` at `p14`: `143 → 200 → 200`; `p14–p15` = `48.4%–50.7%`) | **`75.05 s`** mean (`1.46×` vs. `18662807` `51.27 s`; `qn_bis = 0`, `max_srat = 0.116`) | `QN-Z` saturates `maxdim = 200` at $\beta = 256$ (`18690468` `qn_z_parent` at `md=300` reached `peak_chi = 222`, vs. `3.91%` sat at $\beta = 128$) |
+| Steady `Dense-X` (steps `4, 6`) | `842.15 s`, `846.31 s` (mean **`844.23 s`**); `2/2` sat from `p12`; `p13–p15` = `67.9%` / `67.8%` (`p14 = 198.30 / 195.98 s`, `p15 = 190.71 / 190.03 s`) | **`599.55 s`** mean (`1.25×` vs. `18662807` `480.50 s`) | **`1.29×`** on E5-2650 v3 (`844.23 s` vs. `18715630` `cip-cl-compute6` tasks `1–2` `652.87 s`; `1.291×` vs. all-8 `653.92 s`); **`1.25×`** on `rome01n2` (`18690468` vs. `18662807`) |
+| Steady balanced (`0.5*(Z + X)`) | **`481.03 s`** (`X/Z = 7.16×`) | **`337.30 s`** (`X/Z = 7.99×`) | `1.27×` on `rome01n2` (`337.30 s` vs. `265.89 s`): once $\chi$ is pinned at `200`, late-panel walltime plateaus (`p13–p15 ≈ 183–198 s` on E5-2650 v3) rather than growing as $\beta^{0.71}$ |
+| Single-traj `post_x` `200` vs. `300` (`18690468`) | — | `659.40 s` vs. `1272.99 s` (`1.93×`), $\Delta D = +6.80\times 10^{-8}$, $\Delta E_{\mathrm{rel}} = +9.51\times 10^{-6}$ | Consistent in order of magnitude with $\beta = 128$ Probe A |
+
+- **Hot-random step-1 QN shift check (`18715632` `probe_hot_qn_U8_b256.csv`, `n = 8`, `chain_id = 2..16`; baseline `18690468`, `n = 4`):**
+  Across the `8` fresh hot seeds in `18715632`, `max_qn_shift_ratio` spans
+  `0.8714–1.9384` (med `1.4463`), with **`7/8` exceeding `1.0`** and `8/8 > 0.8`;
+  `qn_bisections = [1, 0, 0, 1, 0, 0, 2, 1]` (total `5` across `4/8` trajectories;
+  `3/4` zero-bisection trajectories still recorded `max_qn_shift_ratio ∈
+  [1.3067, 1.5240]`), `peak_chi_state = 200` on `8/8`, `time_s ∈ [156.01, 338.88]`
+  (mean `246.84 s`, sum `1974.74 s`), `E_rel ∈ [1.52e-2, 1.33e-1]`,
+  `D ∈ [5.8811e-2, 5.9904e-2]`.  This reproduces the behavior observed in
+  `18690468` (`4/4` hot step-1 trajectories recorded `max_qn_shift_ratio ∈
+  [1.0007, 1.3137]`, `qn_bis = 0` on `3/4` and `1` on traj `4`, while the 6-step
+  cold-start probe stayed at `qn_bis = 0`, `max_srat = 0.116`).  As documented in
+  [`STATUS.md`](../STATUS.md) **R-22**, the per-substep $E_{\mathrm{after}}$
+  guard and the retrospective $E_{\mathrm{fin}}$ ratio are both lower bounds on
+  pole proximity; hot-seed step-1 straddling is accepted as a burn-in transient,
+  and **R-21** remains open until the `aggregate` post-burn-in
+  `max_qn_shift_ratio > safe_shift_eta` gate lands and passes on the
+  $\beta = 128$ archive.

@@ -1,0 +1,26 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18715630_1   aim-probex-U8-b128   COMPLETED   01:02:26   01:03:12                 cip-cl-compute6 
+  18715630_1.batch                batch   COMPLETED   01:02:26   01:03:12   2258156K      cip-cl-compute6 
+ 18715630_1.extern               extern   COMPLETED   01:02:26  00:00.001          0      cip-cl-compute6 
+        18715630_2   aim-probex-U8-b128   COMPLETED   01:02:21   01:03:05                 cip-cl-compute6 
+  18715630_2.batch                batch   COMPLETED   01:02:21   01:03:05   2162568K      cip-cl-compute6 
+ 18715630_2.extern               extern   COMPLETED   01:02:21  00:00.001          0      cip-cl-compute6 
+        18715630_3   aim-probex-U8-b128   COMPLETED   01:04:46   01:05:51                 cip-cl-computea 
+  18715630_3.batch                batch   COMPLETED   01:04:46   01:05:51   2324928K      cip-cl-computea 
+ 18715630_3.extern               extern   COMPLETED   01:04:46  00:00.001          0      cip-cl-computea 
+        18715630_4   aim-probex-U8-b128   COMPLETED   01:03:04   01:04:12                 cip-cl-computea 
+  18715630_4.batch                batch   COMPLETED   01:03:04   01:04:12   2291724K      cip-cl-computea 
+ 18715630_4.extern               extern   COMPLETED   01:03:04  00:00.001          0      cip-cl-computea 
+        18715630_5   aim-probex-U8-b128   COMPLETED   01:01:10   01:01:58                 cip-cl-computeb 
+  18715630_5.batch                batch   COMPLETED   01:01:10   01:01:58   2159608K      cip-cl-computeb 
+ 18715630_5.extern               extern   COMPLETED   01:01:10  00:00.001          0      cip-cl-computeb 
+        18715630_6   aim-probex-U8-b128   COMPLETED   01:08:59   01:09:44                  th-cl-edger731 
+  18715630_6.batch                batch   COMPLETED   01:08:59   01:09:44   2310772K       th-cl-edger731 
+ 18715630_6.extern               extern   COMPLETED   01:08:59  00:00.003          0       th-cl-edger731 
+        18715630_7   aim-probex-U8-b128   COMPLETED   01:08:49   01:09:32                  th-cl-edger731 
+  18715630_7.batch                batch   COMPLETED   01:08:49   01:09:32   2489336K       th-cl-edger731 
+ 18715630_7.extern               extern   COMPLETED   01:08:49  00:00.002          0       th-cl-edger731 
+        18715630_8   aim-probex-U8-b128   COMPLETED   01:04:22   01:05:05                  th-cl-edger731 
+  18715630_8.batch                batch   COMPLETED   01:04:22   01:05:05   2268044K       th-cl-edger731 
+ 18715630_8.extern               extern   COMPLETED   01:04:22  00:00.002          0       th-cl-edger731 

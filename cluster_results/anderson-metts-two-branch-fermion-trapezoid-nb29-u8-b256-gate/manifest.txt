@@ -1,0 +1,11 @@
+host=cip-cl-compute7.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) CPU E5-2650 v3 @ 2.30GHz
+job=18715632 array_job=none task=none partition=cluster
+date=2026-12-15T15:20:03+01:00
+stage=prep
+commit=f56c6337237e78a437f3fc2325c035fe87dc712a
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 mkl=1 threaded_blocksparse=0 precompile_auto=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18715632_0:/project/theorie/z/Zhiyue.Chen/.julia:
+params=geometry=two_branch_fermion stepper=trapezoid basis=alternating_xz seed=mixed NB=29 U=8 beta=256 tau1=0.01 n=4 p=3 nsweeps=1 maxdim=200 cutoff=1e-11 dmrg_nsweeps=24 dmrg_cutoff=1e-12 tol=1e-6 hybrid_qn=1 dynamic_shift=1 qn_dynamic_shift=1 qn_substeps=2 steps=100 burn_in=15 reuse_cache=1 cache_path=/scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls hot_check=8 panel_log=1 probe_maxdims=200,300,400 probe_warmup=3 probe_ckpt_dir=none maxdim_probe=none maxdim_mode=hot_x maxdim_ntraj=1 maxdim_warmup=3 nsweeps_check=none

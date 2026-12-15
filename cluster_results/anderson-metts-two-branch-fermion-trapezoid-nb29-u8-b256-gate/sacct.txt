@@ -1,0 +1,5 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+          18715632     aim-gate-U8-b256   COMPLETED   01:30:25   01:30:33                 cip-cl-compute7 
+    18715632.batch                batch   COMPLETED   01:30:25   01:30:33   1628588K      cip-cl-compute7 
+   18715632.extern               extern   COMPLETED   01:30:26  00:00.001          0      cip-cl-compute7 
