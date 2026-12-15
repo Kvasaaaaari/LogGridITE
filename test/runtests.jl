@@ -17,6 +17,10 @@ using Statistics
 include(joinpath(@__DIR__, "mps_bench", "heisenberg_common.jl"))
 include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
 
+module _AndersonProbeDriverTest
+    include(joinpath(@__DIR__, "..", "scripts", "run_anderson_metts.jl"))
+end
+
 @testset "imaginary_time_evo suite" begin
     L = 6
     sites = siteinds("S=1/2", L)
@@ -530,6 +534,141 @@ include(joinpath(@__DIR__, "mps_bench", "anderson_common.jl"))
             @test !pw.completed && pw.steps_done == 1
             @test pw.max_step_s > 0.0 && pw.eff_walltime_margin_s >= 10.0
             @test isfile(ckpt_w)
+        end
+
+        # Per-panel timing/chi recording in evolve_metts and run_metts_chain
+        prop_tp = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 32, cutoff = 1e-10, nsweeps = 1)
+        ev_tp = evolve_metts(tb3.prob, ϕ_exc, 2.0, prop_tp; record_panels = true)
+        edges_tp = panel_edges_by_tau1(1.0; tau1 = 0.05)
+        @test length(ev_tp.panel_records) == length(edges_tp) - 1
+        @test [pr.panel_idx for pr in ev_tp.panel_records] == collect(1:(length(edges_tp) - 1))
+        @test isapprox(ev_tp.panel_records[end].tau_end, 1.0; atol = 1e-12)
+        @test all(pr -> pr.dt > 0.0 && pr.wall_s >= 0.0 && pr.chi_end >= 1, ev_tp.panel_records)
+
+        ev_sp = evolve_metts(tb3.prob, ϕ_exc, 2.0, prop; record_panels = true)
+        @test length(ev_sp.panel_records) == length(edges_tp) - 1
+        @test isapprox(ev_sp.panel_records[end].tau_end, 1.0; atol = 1e-12)
+        @test all(pr -> pr.dt > 0.0 && pr.wall_s >= 0.0 && pr.chi_end >= 1, ev_sp.panel_records)
+
+        ch_pan = run_metts_chain(tb3.prob, 2.0, prop_tp, AlternatingXZBasis(); n_steps = 2, rng = Xoshiro(77), seed_mode = :cold_dmrg, ψ_gs = tb3.ψ_gs, record_panels = true)
+        @test length(ch_pan.panel_records) == 2 * (length(edges_tp) - 1)
+        @test any(pr -> pr.used_qn, ch_pan.panel_records) && any(pr -> !pr.used_qn, ch_pan.panel_records)
+    end
+
+    @testset "Anderson probe_x_maxdim & prep panel smoke test (N_B = 3)" begin
+        drv = _AndersonProbeDriverTest
+
+        mktempdir() do dir
+            # Stage prep with 4 alternating steps, hot_check=1, and per-panel logging
+            cfg_prep = withenv(
+                "ITE_STAGE" => "prep",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_TAU1" => "0.05",
+                "ITE_N" => "2",
+                "ITE_MAXDIM" => "32",
+                "ITE_CUTOFF" => "1e-11",
+                "ITE_DMRG_NSWEEPS" => "6",
+                "ITE_PREP_PROBE_STEPS" => "4",
+                "ITE_PREP_PANEL_LOG" => "1",
+                "ITE_PREP_HOT_CHECK" => "1",
+                "ITE_REUSE_DMRG_CACHE" => "0",
+            ) do
+                drv._parse_config([dir])
+            end
+            drv.run_stage_prep(cfg_prep)
+            prep_panels_csv = joinpath(dir, "probe_steps_panels_U8_b4.csv")
+            hot_csv = joinpath(dir, "probe_hot_qn_U8_b4.csv")
+            @test isfile(prep_panels_csv)
+            @test isfile(hot_csv)
+            @test first(readlines(prep_panels_csv)) == "step,used_qn,panel_idx,tau_end,dt,wall_s,chi_end"
+            @test length(readlines(prep_panels_csv)) == 1 + 4 * (length(panel_edges_by_tau1(2.0; tau1 = 0.05)) - 1)
+
+            # Stage probe_x_maxdim with unsaturated maxdims (32, 48, 64 > 2^4 = 16 for L = 8)
+            probe_dir = joinpath(dir, "probe_x")
+            cache_file = joinpath(dir, "dmrg_cache_two_branch_fermion_NB3_U8.jls")
+            cfg_probe = withenv(
+                "ITE_STAGE" => "probe_x_maxdim",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_TAU1" => "0.05",
+                "ITE_N" => "2",
+                "ITE_CUTOFF" => "1e-11",
+                "ITE_REUSE_DMRG_CACHE" => "1",
+                "ITE_DMRG_CACHE_PATH" => cache_file,
+                "ITE_PROBE_MAXDIMS" => "32,48,64",
+                "ITE_PROBE_WARMUP" => "1",
+                "ITE_CHAIN_ID" => "1",
+            ) do
+                drv._parse_config([probe_dir])
+            end
+            res_p = drv.run_stage_probe_x_maxdim(cfg_probe)
+
+            @test isfile(res_p.task_csv)
+            @test isfile(res_p.paired_csv)
+            @test basename(res_p.task_csv) == "probe_x_maxdim_U8_b4_task1.csv"
+            @test haskey(res_p.panel_csvs, 32) && isfile(res_p.panel_csvs[32])
+            @test haskey(res_p.panel_csvs, 64) && isfile(res_p.panel_csvs[64])
+            @test res_p.provenance == "dmrg_cold_warmup1_qn_z_to_x"
+
+            # Verify exact CSV schemas and row counts
+            task_lines = readlines(res_p.task_csv)
+            @test length(task_lines) == 4
+            @test task_lines[1] == "task_id,seed,maxdim,wall_s,peak_chi,final_chi,D,E_rel,max_rss_mib,dD_vs_ref,dE_vs_ref,infidelity_vs_ref,init_provenance"
+
+            paired_lines = readlines(res_p.paired_csv)
+            @test length(paired_lines) == 2
+            @test paired_lines[1] == "task_id,seed,ref_maxdim,dD_32_64,dD_48_64,dE_32_64,dE_48_64,infidelity_32_64,infidelity_48_64,init_provenance"
+
+            n_panels = length(panel_edges_by_tau1(2.0; tau1 = 0.05)) - 1
+            for md in (32, 64)
+                plines = readlines(res_p.panel_csvs[md])
+                @test plines[1] == "panel_idx,tau_end,dt,wall_s,chi_end"
+                @test length(plines) == 1 + n_panels
+            end
+
+            # Unsaturated maxdims must yield zero truncation error (machine-precision zero deltas & infidelity)
+            @test all(r -> r.peak_chi < 32 && r.final_chi < 32, res_p.rows)
+            @test all(r -> abs(r.dD_vs_ref) <= 1e-12 && abs(r.dE_vs_ref) <= 1e-10, res_p.rows)
+            @test all(r -> 0.0 <= r.infidelity_vs_ref <= 1e-12, res_p.rows)
+            @test res_p.rows[end].infidelity_vs_ref == 0.0 && res_p.rows[end].dD_vs_ref == 0.0
+            @test all(r -> isfinite(r.wall_s) && r.wall_s >= 0.0 && isfinite(r.max_rss_mib), res_p.rows)
+
+            # Checkpoint-loading path (step = 11 > 10, direct X-basis post-collapse product state)
+            ckpt_dir = joinpath(dir, "ckpts")
+            mkpath(ckpt_dir)
+            ckpt_file = joinpath(ckpt_dir, "chain_0001.jls")
+            bath3_p = small_anderson_bath(3)
+            tb3_p = build_anderson_metts_problem(bath3_p.eps, bath3_p.V, 8.0; geometry = :two_branch_fermion, hybrid_qn = true, dmrg_nsweeps = 6)
+            prop_ckpt = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 32, cutoff = 1e-11, nsweeps = 1)
+            run_metts_chain(
+                tb3_p.prob, 4.0, prop_ckpt, AlternatingXZBasis();
+                n_steps = 11, rng = Xoshiro(99), seed_mode = :cold_dmrg, ψ_gs = tb3_p.ψ_gs,
+                checkpoint_path = ckpt_file, checkpoint_every = 11,
+            )
+            probe_ckpt_out = joinpath(dir, "probe_x_ckpt")
+            cfg_probe_ckpt = withenv(
+                "ITE_STAGE" => "probe_x_maxdim",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_TAU1" => "0.05",
+                "ITE_N" => "2",
+                "ITE_CUTOFF" => "1e-11",
+                "ITE_REUSE_DMRG_CACHE" => "1",
+                "ITE_DMRG_CACHE_PATH" => cache_file,
+                "ITE_PROBE_CKPT_DIR" => ckpt_dir,
+                "ITE_PROBE_MAXDIMS" => "32,48,64",
+                "ITE_CHAIN_ID" => "1",
+            ) do
+                drv._parse_config([probe_ckpt_out])
+            end
+            res_pc = drv.run_stage_probe_x_maxdim(cfg_probe_ckpt)
+            @test res_pc.provenance == "checkpoint:chain_0001.jls:step=11:direct_x"
+            @test all(r -> 0.0 <= r.infidelity_vs_ref <= 1e-12 && abs(r.dD_vs_ref) <= 1e-12, res_pc.rows)
+            @test res_pc.rows[end].infidelity_vs_ref == 0.0 && res_pc.rows[end].dD_vs_ref == 0.0
         end
     end
 end

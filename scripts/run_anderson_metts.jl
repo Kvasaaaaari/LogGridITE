@@ -4,23 +4,31 @@
 # model with METTS on logarithmic imaginary-time grids (Zima et al.,
 # arXiv:2606.02930, Fig. 3 & Appendix D).
 #
-# Supports three cluster stages via `ITE_STAGE`:
-#   1. `prep`:      Compute & atomically cache DMRG ground state (E0, D0, σ_H^2,
-#                   ψ_gs) once, run a timing/RSS probe (TTFX-stripped), and
-#                   optionally benchmark Two-Branch Fermion vs Combined Electron
-#                   and Trapezoid vs Radau IIA on a matched trajectory.
-#   2. `metts`:     Run (or resume) one independent single-core Markov chain
-#                   identified by `SLURM_ARRAY_TASK_ID` / `ITE_CHAIN_ID`, with
-#                   append-only per-chain CSV logging and atomic `.jls`
-#                   mid-chain checkpointing.
-#   3. `aggregate`: Pool all chain CSVs in `OUT`, compute inter-chain SE,
-#                   Madras-Sokal τ_int, Gelman split-R̂, 1 - D(T)/D(0), peak-χ
-#                   saturation rate, and single-METTS timing statistics.
+# Supports four cluster stages via `ITE_STAGE`:
+#   1. `prep`:           Compute & atomically cache DMRG ground state (E0, D0, σ_H^2,
+#                        ψ_gs) once, run a timing/RSS/panel-breakdown probe (TTFX-stripped),
+#                        optionally run R-21 hot_random QN-Z pole checks, and optionally
+#                        benchmark Two-Branch Fermion vs Combined Electron and
+#                        Trapezoid vs Radau IIA on a matched trajectory.
+#   2. `metts`:          Run (or resume) one independent single-core Markov chain
+#                        identified by `SLURM_ARRAY_TASK_ID` / `ITE_CHAIN_ID`, with
+#                        append-only per-chain CSV logging and atomic `.jls`
+#                        mid-chain checkpointing.
+#   3. `aggregate`:      Pool all chain CSVs in `OUT`, compute inter-chain SE,
+#                        Madras-Sokal τ_int, Gelman split-R̂, 1 - D(T)/D(0), peak-χ
+#                        saturation rate, and single-METTS timing statistics.
+#   4. `probe_x_maxdim`: Multi-trajectory post-collapse X-basis `maxdim` sensitivity
+#                        probe (1 trajectory per SLURM array task) sweeping identical
+#                        post-collapse X states across `ITE_PROBE_MAXDIMS` (default
+#                        200,300,400), logging paired deltas vs ref maxdim, overlap
+#                        infidelities `1 - |<ψ_m|ψ_ref>|^2`, PeakRSS, and per-panel
+#                        walltime/χ CSVs for min and max `maxdim`.
 #
 # Usage:
-#   ITE_STAGE=prep      julia --project=. scripts/run_anderson_metts.jl [outdir]
-#   ITE_STAGE=metts     julia --project=. scripts/run_anderson_metts.jl [outdir]
-#   ITE_STAGE=aggregate julia --project=. scripts/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=prep           julia --project=. scripts/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=metts          julia --project=. scripts/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=aggregate      julia --project=. scripts/run_anderson_metts.jl [outdir]
+#   ITE_STAGE=probe_x_maxdim julia --project=. scripts/run_anderson_metts.jl [outdir]
 
 using ImaginaryTimeEvo
 using ITensors
@@ -31,12 +39,20 @@ using Random
 using Serialization
 using Statistics
 
-# Enforce strict single-core thread isolation for 1-core-per-chain throughput
-BLAS.set_num_threads(parse(Int, get(ENV, "ITE_BLAS_THREADS", "1")))
-ITensors.NDTensors.Strided.disable_threads()
-ITensors.disable_threaded_blocksparse()
+# Enforce strict single-core thread isolation when invoked as a CLI script
+if abspath(PROGRAM_FILE) == @__FILE__
+    BLAS.set_num_threads(parse(Int, get(ENV, "ITE_BLAS_THREADS", "1")))
+    ITensors.NDTensors.Strided.disable_threads()
+    if lowercase(strip(get(ENV, "ITE_THREADED_BLOCKSPARSE", "0"))) in ("1", "true", "yes", "on")
+        ITensors.enable_threaded_blocksparse()
+    else
+        ITensors.disable_threaded_blocksparse()
+    end
+end
 
-include(joinpath(@__DIR__, "..", "test", "mps_bench", "anderson_common.jl"))
+if !@isdefined(load_anderson_bath)
+    include(joinpath(@__DIR__, "..", "test", "mps_bench", "anderson_common.jl"))
+end
 
 function _env_float(key::String, default::Float64)
     val = strip(get(ENV, key, ""))
@@ -91,12 +107,18 @@ function _parse_config(args)
     flush_every = _env_int("ITE_FLUSH_EVERY", 1)
 
     probe_steps = _env_int("ITE_PREP_PROBE_STEPS", 6)
+    prep_panel_log = _env_bool("ITE_PREP_PANEL_LOG", true)
     reuse_dmrg_cache = _env_bool("ITE_REUSE_DMRG_CACHE", false)
+    dmrg_cache_path = strip(get(ENV, "ITE_DMRG_CACHE_PATH", ""))
     prep_hot_check = _env_int("ITE_PREP_HOT_CHECK", 0)
     prep_compare = _env_bool("ITE_PREP_COMPARE", false)
     compare_beta = _env_float("ITE_COMPARE_BETA", β)
     dmrg_nsweeps = _env_int("ITE_DMRG_NSWEEPS", 24)
     dmrg_cutoff = _env_float("ITE_DMRG_CUTOFF", 1e-12)
+    probe_ckpt_dir = strip(get(ENV, "ITE_PROBE_CKPT_DIR", ""))
+    probe_maxdims_raw = strip(get(ENV, "ITE_PROBE_MAXDIMS", "200,300,400"))
+    probe_maxdims = sort(unique([parse(Int, strip(x)) for x in split(probe_maxdims_raw, ',') if !isempty(strip(x))]))
+    probe_warmup = _env_int("ITE_PROBE_WARMUP", 3)
     maxdim_probe_raw = strip(get(ENV, "ITE_PREP_MAXDIM_PROBE", ""))
     maxdim_probe = if isempty(maxdim_probe_raw) || lowercase(maxdim_probe_raw) in ("0", "false", "no", "off")
         Int[]
@@ -143,8 +165,9 @@ function _parse_config(args)
         gmres_tol, hybrid_qn, dynamic_shift, qn_dynamic_shift, qn_substeps,
         safe_eta, window_e, outer_rot_p,
         bath_path, bath_nb, n_steps, burn_in, base_seed, chain_id,
-        ckpt_every, flush_every, probe_steps, reuse_dmrg_cache, prep_hot_check,
-        prep_compare, compare_beta, dmrg_nsweeps, dmrg_cutoff, maxdim_probe,
+        ckpt_every, flush_every, probe_steps, prep_panel_log, reuse_dmrg_cache,
+        dmrg_cache_path, prep_hot_check, prep_compare, compare_beta, dmrg_nsweeps,
+        dmrg_cutoff, probe_ckpt_dir, probe_maxdims, probe_warmup, maxdim_probe,
         maxdim_mode, maxdim_ntraj, maxdim_warmup, maxdim_nsweeps_check, is_array_task,
         walltime_limit_s, walltime_margin_s, slurm_end_epoch, walltime_missing_slurm_end,
     )
@@ -207,9 +230,38 @@ function _make_basis(cfg, eps, meta)
     end
 end
 
+function _fmt_slug(x::Real)
+    return replace(@sprintf("%.4g", Float64(x)), "." => "p")
+end
+
 function _dmrg_cache_path(outdir::AbstractString, geometry::Symbol, U::Float64, N_B::Int)
-    u_tag = replace(@sprintf("%.4g", U), "." => "p")
+    u_tag = _fmt_slug(U)
     return joinpath(outdir, "dmrg_cache_$(geometry)_NB$(N_B)_U$(u_tag).jls")
+end
+
+function _resolve_dmrg_cache_path(cfg, N_B::Int)
+    if hasproperty(cfg, :dmrg_cache_path) && !isempty(cfg.dmrg_cache_path)
+        return cfg.dmrg_cache_path
+    end
+    return _dmrg_cache_path(cfg.outdir, cfg.geometry, cfg.U, N_B)
+end
+
+function _state_infidelity(a::MPS, b::MPS)
+    na = norm(a)
+    nb = norm(b)
+    (isfinite(na) && isfinite(nb) && na > 0 && nb > 0) || return NaN
+    ov = clamp(abs(inner(a, b)) / (na * nb), 0.0, 1.0)
+    return max(0.0, 1.0 - ov^2)
+end
+
+function _write_panel_csv(path::AbstractString, panel_records)
+    open(path, "w") do io
+        println(io, "panel_idx,tau_end,dt,wall_s,chi_end")
+        for pr in panel_records
+            @printf(io, "%d,%.10e,%.10e,%.6f,%d\n", pr.panel_idx, pr.tau_end, pr.dt, pr.wall_s, pr.chi_end)
+        end
+    end
+    return path
 end
 
 function _atomic_serialize(path::AbstractString, data)
@@ -223,7 +275,7 @@ function _atomic_serialize(path::AbstractString, data)
 end
 
 function _peak_rss_mib()
-    # Portable Linux/macOS RSS check (best-effort)
+    # Exact Linux VmHWM on cluster nodes; fallback to Base.Sys.maxrss() on macOS
     try
         if isfile("/proc/self/status")
             for line in eachline("/proc/self/status")
@@ -233,6 +285,7 @@ function _peak_rss_mib()
                 end
             end
         end
+        return Float64(Sys.maxrss()) / (1024.0 * 1024.0)
     catch
     end
     return NaN
@@ -241,7 +294,7 @@ end
 function run_stage_prep(cfg)
     mkpath(cfg.outdir)
     bath = _load_bath_from_cfg(cfg)
-    cache_path = _dmrg_cache_path(cfg.outdir, cfg.geometry, cfg.U, bath.N_B)
+    cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
     println("================================================================================")
     @printf(
         "STAGE prep | geometry=%s | N_B=%d | U=%.4g | β=%.4g | stepper=%s | maxdim=%d | cutoff=%.1e\n",
@@ -312,6 +365,7 @@ function run_stage_prep(cfg)
             rng,
             seed_mode = :cold_dmrg,
             ψ_gs = bundle.ψ_gs,
+            record_panels = cfg.prep_panel_log,
             verbose = true,
         )
         step_times = [r.evolve_s + r.collapse_s for r in res.records]
@@ -321,6 +375,12 @@ function run_stage_prep(cfg)
         steady = step_times[(n_warm + 1):end]
         steady_z = [r.evolve_s + r.collapse_s for r in steady_recs if r.used_qn]
         steady_x = [r.evolve_s + r.collapse_s for r in steady_recs if !r.used_qn]
+        z_recs = [r for r in res.records if r.used_qn]
+        x_recs = [r for r in res.records if !r.used_qn]
+        z_sat_cnt = count(r -> r.peak_chi_state >= cfg.maxdim, z_recs)
+        x_sat_cnt = count(r -> r.peak_chi_state >= cfg.maxdim, x_recs)
+        z_sat_pct = isempty(z_recs) ? NaN : 100.0 * z_sat_cnt / length(z_recs)
+        x_sat_pct = isempty(x_recs) ? NaN : 100.0 * x_sat_cnt / length(x_recs)
         # Under hybrid alternating Z/X evolution, step times are strongly bimodal;
         # use the balanced (mean_Z + mean_X)/2 step average rather than an odd-length median.
         t_step_est = if !isempty(steady_z) && !isempty(steady_x)
@@ -337,16 +397,42 @@ function run_stage_prep(cfg)
         est_wall = 1.4 * (cfg.n_steps * t_step_est + t_ttfx)
         rss = _peak_rss_mib()
         @printf(
-            "Probe summary: t_warmup(%d steps incl TTFX)=%.2fs | steady min/med/max = %.2f / %.2f / %.2f s | balanced_step_mean=%.2fs (Z=%.2fs, X=%.2fs) | peak_chi=%d/%d | qn_bis=%d max_srat=%.3f | PeakRSS=%.1f MiB\n",
+            "Probe summary: t_warmup(%d steps incl TTFX)=%.2fs | steady min/med/max = %.2f / %.2f / %.2f s | balanced_step_mean=%.2fs (Z=%.2fs, X=%.2fs) | peak_chi=%d/%d | qn_z_sat=%.1f%% (%d/%d) dense_x_sat=%.1f%% (%d/%d) | qn_bis=%d max_srat=%.3f | PeakRSS=%.1f MiB\n",
             max(1, n_warm), t_ttfx, t_min, t_med, t_max, t_step_est,
             isempty(steady_z) ? NaN : mean(steady_z),
             isempty(steady_x) ? NaN : mean(steady_x),
-            peak_state, peak_stage, tot_bis, max_srat, rss
+            peak_state, peak_stage, z_sat_pct, z_sat_cnt, length(z_recs),
+            x_sat_pct, x_sat_cnt, length(x_recs), tot_bis, max_srat, rss
         )
         @printf(
             "Recommended --time for %d steps/chain (1.4x margin, same CPU arch): %.1f min (%.2f h)\n",
             cfg.n_steps, est_wall / 60.0, est_wall / 3600.0
         )
+        if cfg.prep_panel_log && !isempty(res.panel_records)
+            panel_csv = joinpath(cfg.outdir, "probe_steps_panels_U$(_fmt_slug(cfg.U))_b$(_fmt_slug(cfg.β)).csv")
+            open(panel_csv, "w") do io
+                println(io, "step,used_qn,panel_idx,tau_end,dt,wall_s,chi_end")
+                for pr in res.panel_records
+                    @printf(io, "%d,%d,%d,%.10e,%.10e,%.6f,%d\n", pr.step, pr.used_qn ? 1 : 0, pr.panel_idx, pr.tau_end, pr.dt, pr.wall_s, pr.chi_end)
+                end
+            end
+            for st in 1:length(res.records)
+                st_panels = [pr for pr in res.panel_records if pr.step == st]
+                isempty(st_panels) && continue
+                tot_w = sum(pr.wall_s for pr in st_panels)
+                tail_n = min(3, length(st_panels))
+                tail_w = sum(pr.wall_s for pr in st_panels[(end - tail_n + 1):end])
+                r_st = res.records[st]
+                @printf(
+                    "  step %d panels (%s, chi=%d, sat=%s, bis=%d, srat=%.3f): P=%d, total=%.2fs, last_%d_panels=%.2fs (%.1f%%), last_panel=%.2fs (dt=%.4g, chi_end=%d)\n",
+                    st, r_st.used_qn ? "QN-Z" : "Dense-X", r_st.peak_chi_state,
+                    string(r_st.peak_chi_state >= cfg.maxdim), r_st.qn_bisections, r_st.max_qn_shift_ratio,
+                    length(st_panels), tot_w, tail_n, tail_w, tot_w > 0 ? 100.0 * tail_w / tot_w : 0.0,
+                    st_panels[end].wall_s, st_panels[end].dt, st_panels[end].chi_end
+                )
+            end
+            println("Saved prep step per-panel CSV: $panel_csv")
+        end
     end
 
     if cfg.prep_hot_check > 0
@@ -379,7 +465,7 @@ function run_stage_prep(cfg)
                     r.traj_id, r.chain_id, r.E_init, r.E_fin, r.D, r.chi_state, r.chi_stage, r.qn_bis, r.max_srat, r.time_s)
             end
         end
-        println("Saved hot QN check CSV: $hot_csv")
+        println("Saved hot QN check CSV: $hot_csv (PeakRSS=$(@sprintf("%.1f", _peak_rss_mib())) MiB)")
     end
 
     if !isempty(cfg.maxdim_probe)
@@ -570,7 +656,7 @@ function run_stage_metts(cfg)
     mkpath(joinpath(cfg.outdir, "chains"))
     mkpath(joinpath(cfg.outdir, "checkpoints"))
     bath = _load_bath_from_cfg(cfg)
-    cache_path = _dmrg_cache_path(cfg.outdir, cfg.geometry, cfg.U, bath.N_B)
+    cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
     isfile(cache_path) || error("DMRG cache not found ($cache_path); run ITE_STAGE=prep first.")
     cache = open(deserialize, cache_path)
 
@@ -638,7 +724,7 @@ end
 
 function run_stage_aggregate(cfg)
     bath = _load_bath_from_cfg(cfg)
-    cache_path = _dmrg_cache_path(cfg.outdir, cfg.geometry, cfg.U, bath.N_B)
+    cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
     D0 = NaN
     E0 = NaN
     if isfile(cache_path)
@@ -732,6 +818,275 @@ function run_stage_aggregate(cfg)
     return nothing
 end
 
+function _prepare_post_x_state(bundle, cfg, task_id::Int, seed::Int, min_md::Int, ref_md::Int)
+    basis_alt = AlternatingXZBasis()
+    prop_parent = _make_propagator(merge(cfg, (; maxdim = ref_md)))
+
+    if !isempty(cfg.probe_ckpt_dir) && isdir(cfg.probe_ckpt_dir)
+        exact_ckpt = joinpath(cfg.probe_ckpt_dir, @sprintf("chain_%04d.jls", task_id))
+        ckpt_file = if isfile(exact_ckpt)
+            exact_ckpt
+        else
+            jls_files = sort(filter(f -> endswith(f, ".jls"), readdir(cfg.probe_ckpt_dir; join = true)))
+            task_id <= length(jls_files) ? jls_files[task_id] : ""
+        end
+        if !isempty(ckpt_file) && isfile(ckpt_file)
+            ckpt = open(deserialize, ckpt_file)
+            ckpt_step = Int(ckpt.next_step) - 1
+            if ckpt_step > 10
+                if !ckpt.is_z_basis
+                    ϕ_x = strip_qns_to_sites(ckpt.next_state, bundle.prob.sites_dense)
+                    normalize!(ϕ_x)
+                    provenance = "checkpoint:$(basename(ckpt_file)):step=$(ckpt_step):direct_x"
+                    return (; ϕ_x, provenance, seed)
+                else
+                    sites_z = isnothing(bundle.prob.sites_qn) ? bundle.prob.sites_dense : bundle.prob.sites_qn
+                    ϕ_z = if haskey(ckpt, :next_sample) && !isnothing(ckpt.next_sample)
+                        product_mps_from_sample(sites_z, ckpt.next_sample)
+                    else
+                        ψ_c = copy(ckpt.next_state)
+                        cur_sites = siteinds(ψ_c)
+                        for j in eachindex(sites_z)
+                            if cur_sites[j] != sites_z[j]
+                                ψ_c[j] = replaceind(ψ_c[j], cur_sites[j] => sites_z[j])
+                            end
+                        end
+                        ψ_c
+                    end
+                    rng_ckpt = haskey(ckpt, :rng) ? copy(ckpt.rng) : Xoshiro(seed)
+                    ev_z = evolve_metts(bundle.prob, ϕ_z, cfg.β, prop_parent)
+                    col_x = collapse_metts!(rng_ckpt, ev_z.state, bundle.prob, basis_alt, 1)
+                    !col_x.is_z_basis || error("probe_x_maxdim expected X-basis collapse from checkpoint QN-Z state")
+                    provenance = "checkpoint:$(basename(ckpt_file)):step=$(ckpt_step):qn_z_to_x"
+                    return (; ϕ_x = col_x.state, provenance, seed)
+                end
+            else
+                println("WARNING: checkpoint $ckpt_file is at step $ckpt_step (<= 10); falling back to deterministic DMRG warmup.")
+            end
+        end
+    end
+
+    rng_k = Xoshiro(seed)
+    ϕ = seed_initial_state(rng_k, bundle.prob; mode = :cold_dmrg, ψ_gs = bundle.ψ_gs).state
+    prop_warm = _make_propagator(merge(cfg, (; maxdim = min_md)))
+    for st in 1:(cfg.probe_warmup - 1)
+        ev_w = evolve_metts(bundle.prob, ϕ, cfg.β, prop_warm)
+        ϕ = collapse_metts!(rng_k, ev_w.state, bundle.prob, basis_alt, st).state
+    end
+    ev_z = evolve_metts(bundle.prob, ϕ, cfg.β, prop_parent)
+    col_x = collapse_metts!(rng_k, ev_z.state, bundle.prob, basis_alt, cfg.probe_warmup)
+    (!col_x.is_z_basis && !hasqns(col_x.state)) ||
+        error("probe_x_maxdim expected dense X-basis product state at odd warmup step $(cfg.probe_warmup)")
+    provenance = "dmrg_cold_warmup$(cfg.probe_warmup)_qn_z_to_x"
+    return (; ϕ_x = col_x.state, provenance, seed)
+end
+
+function run_stage_probe_x_maxdim(cfg)
+    length(cfg.probe_maxdims) >= 2 ||
+        throw(ArgumentError("ITE_PROBE_MAXDIMS must contain at least 2 distinct positive integers (got $(cfg.probe_maxdims))"))
+    all(>(0), cfg.probe_maxdims) ||
+        throw(ArgumentError("ITE_PROBE_MAXDIMS values must be positive (got $(cfg.probe_maxdims))"))
+    (cfg.probe_warmup >= 1 && isodd(cfg.probe_warmup)) ||
+        throw(ArgumentError("ITE_PROBE_WARMUP must be a positive odd integer (got $(cfg.probe_warmup))"))
+
+    mkpath(cfg.outdir)
+    bath = _load_bath_from_cfg(cfg)
+    cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
+    task_id = cfg.chain_id
+    seed = cfg.base_seed + 7919 * task_id
+    min_md = first(cfg.probe_maxdims)
+    ref_md = last(cfg.probe_maxdims)
+    panel_mds = Set([min_md, ref_md])
+
+    println("================================================================================")
+    @printf(
+        "STAGE probe_x_maxdim | task=%d | seed=%d | geometry=%s | N_B=%d | U=%.4g | β=%.4g | stepper=%s | maxdims=%s | cutoff=%.1e\n",
+        task_id, seed, string(cfg.geometry), bath.N_B, cfg.U, cfg.β, string(cfg.stepper),
+        join(cfg.probe_maxdims, ","), cfg.cutoff
+    )
+    println("================================================================================")
+
+    bundle = if isfile(cache_path)
+        cache = open(deserialize, cache_path)
+        cache.geometry === cfg.geometry || error("DMRG cache geometry mismatch: $(cache.geometry) vs $(cfg.geometry)")
+        cache.N_B == bath.N_B || error("DMRG cache N_B mismatch: $(cache.N_B) vs $(bath.N_B)")
+        isapprox(cache.U, cfg.U; atol = 1e-12) || error("DMRG cache U mismatch: $(cache.U) vs $(cfg.U)")
+        t_dmrg = @elapsed b = build_anderson_metts_problem(
+            bath.eps, bath.V, cfg.U;
+            geometry = cfg.geometry,
+            hybrid_qn = cfg.hybrid_qn,
+            E0 = cache.E0,
+            ψ_gs = cache.ψ_gs,
+        )
+        @printf(
+            "Reused DMRG cache (%s) in %.2fs: E0 = %.12f, D(0) = %.10e, chi_gs = %d\n",
+            cache_path, t_dmrg, b.E0, b.D0, maxlinkdim(b.ψ_gs)
+        )
+        b
+    elseif cfg.reuse_dmrg_cache
+        error("ITE_REUSE_DMRG_CACHE=1 requested, but DMRG cache not found: $cache_path")
+    else
+        t_dmrg = @elapsed b = build_anderson_metts_problem(
+            bath.eps, bath.V, cfg.U;
+            geometry = cfg.geometry,
+            hybrid_qn = cfg.hybrid_qn,
+            dmrg_nsweeps = cfg.dmrg_nsweeps,
+            dmrg_maxdim = [20, 60, 120, 200, max(200, ref_md)],
+            dmrg_cutoff = cfg.dmrg_cutoff,
+            compute_variance = true,
+            outputlevel = 0,
+        )
+        _atomic_serialize(
+            cache_path,
+            (;
+                E0 = b.E0, D0 = b.D0, variance = b.variance, Lambda = b.Lambda,
+                chi_gs = maxlinkdim(b.ψ_gs), geometry = cfg.geometry, U = cfg.U,
+                N_B = bath.N_B, eps = bath.eps, V = bath.V, ψ_gs = b.ψ_gs, t_dmrg,
+            ),
+        )
+        @printf("Computed & cached DMRG (%s) in %.2fs: E0 = %.12f, D(0) = %.10e\n", cache_path, t_dmrg, b.E0, b.D0)
+        b
+    end
+
+    t_init = @elapsed init_info = _prepare_post_x_state(bundle, cfg, task_id, seed, min_md, ref_md)
+    ϕ_x = init_info.ϕ_x
+    provenance = init_info.provenance
+    @printf("Initial post-collapse X state ready in %.2fs | provenance=%s | seed=%d | init_chi=%d\n", t_init, provenance, seed, maxlinkdim(ϕ_x))
+
+    # Lightweight JIT warmup excluded from all recorded walltimes
+    β_warm = min(cfg.β, 0.5)
+    t_jit = @elapsed begin
+        prop_jit = _make_propagator(merge(cfg, (; maxdim = min_md)))
+        ev_jit = evolve_metts(bundle.prob, ϕ_x, β_warm, prop_jit; record_panels = true)
+        measure_double_occupancy(ev_jit.state, bundle.meta)
+        _state_infidelity(ev_jit.state, ev_jit.state)
+    end
+    GC.gc()
+    @printf("JIT warmup (β_warm=%.3g, maxdim=%d) completed in %.2fs (excluded from recorded wall_s)\n", β_warm, min_md, t_jit)
+
+    u_tag = _fmt_slug(cfg.U)
+    b_tag = _fmt_slug(cfg.β)
+    prefix = "probe_x_maxdim_U$(u_tag)_b$(b_tag)_task$(task_id)"
+    panel_csvs = Dict{Int, String}()
+
+    # Evolve reference (largest) maxdim first so at most two terminal MPSs live in memory
+    prop_ref = _make_propagator(merge(cfg, (; maxdim = ref_md)))
+    t_ref = @elapsed ev_ref = evolve_metts(bundle.prob, ϕ_x, cfg.β, prop_ref; record_panels = (ref_md in panel_mds))
+    ψ_ref = ev_ref.state
+    D_ref = measure_double_occupancy(ψ_ref, bundle.meta)
+    E_ref = ev_ref.energy_rel
+    peak_chi_ref = ev_ref.peak_chi_state
+    final_chi_ref = maxlinkdim(ψ_ref)
+    rss_ref = _peak_rss_mib()
+    if ref_md in panel_mds
+        p_path = joinpath(cfg.outdir, "$(prefix)_panels_md$(ref_md).csv")
+        _write_panel_csv(p_path, ev_ref.panel_records)
+        panel_csvs[ref_md] = p_path
+    end
+    ev_ref = nothing
+    GC.gc()
+
+    rows_by_md = Dict{Int, NamedTuple}()
+    rows_by_md[ref_md] = (;
+        task_id, seed, maxdim = ref_md, wall_s = t_ref,
+        peak_chi = peak_chi_ref, final_chi = final_chi_ref,
+        D = D_ref, E_rel = E_ref, max_rss_mib = rss_ref,
+        dD_vs_ref = 0.0, dE_vs_ref = 0.0, infidelity_vs_ref = 0.0,
+        init_provenance = provenance,
+    )
+    @printf(
+        "  task=%d | maxdim=%4d (ref) | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | PeakRSS=%.1f MiB\n",
+        task_id, ref_md, t_ref, peak_chi_ref, final_chi_ref, D_ref, E_ref, rss_ref
+    )
+
+    for md in reverse(cfg.probe_maxdims[1:(end - 1)])
+        prop_m = _make_propagator(merge(cfg, (; maxdim = md)))
+        t_m = @elapsed ev_m = evolve_metts(bundle.prob, ϕ_x, cfg.β, prop_m; record_panels = (md in panel_mds))
+        D_m = measure_double_occupancy(ev_m.state, bundle.meta)
+        E_m = ev_m.energy_rel
+        peak_chi_m = ev_m.peak_chi_state
+        final_chi_m = maxlinkdim(ev_m.state)
+        infid_m = _state_infidelity(ev_m.state, ψ_ref)
+        dD_m = D_m - D_ref
+        dE_m = E_m - E_ref
+        rss_m = _peak_rss_mib()
+        if md in panel_mds
+            p_path = joinpath(cfg.outdir, "$(prefix)_panels_md$(md).csv")
+            _write_panel_csv(p_path, ev_m.panel_records)
+            panel_csvs[md] = p_path
+        end
+        ev_m = nothing
+        GC.gc()
+
+        rows_by_md[md] = (;
+            task_id, seed, maxdim = md, wall_s = t_m,
+            peak_chi = peak_chi_m, final_chi = final_chi_m,
+            D = D_m, E_rel = E_m, max_rss_mib = rss_m,
+            dD_vs_ref = dD_m, dE_vs_ref = dE_m, infidelity_vs_ref = infid_m,
+            init_provenance = provenance,
+        )
+        @printf(
+            "  task=%d | maxdim=%4d       | wall=%7.2fs | peak_chi=%3d final_chi=%3d | D=%.10e | E_rel=%.6e | dD=%+.4e | dE=%+.4e | infid=%.4e | PeakRSS=%.1f MiB\n",
+            task_id, md, t_m, peak_chi_m, final_chi_m, D_m, E_m, dD_m, dE_m, infid_m, rss_m
+        )
+    end
+    ψ_ref = nothing
+    GC.gc()
+
+    rows = [rows_by_md[md] for md in cfg.probe_maxdims]
+    task_csv = joinpath(cfg.outdir, "$(prefix).csv")
+    open(task_csv, "w") do io
+        println(io, "task_id,seed,maxdim,wall_s,peak_chi,final_chi,D,E_rel,max_rss_mib,dD_vs_ref,dE_vs_ref,infidelity_vs_ref,init_provenance")
+        for r in rows
+            @printf(
+                io,
+                "%d,%d,%d,%.6f,%d,%d,%.15e,%.15e,%.3f,%.15e,%.15e,%.15e,%s\n",
+                r.task_id, r.seed, r.maxdim, r.wall_s, r.peak_chi, r.final_chi,
+                r.D, r.E_rel, r.max_rss_mib, r.dD_vs_ref, r.dE_vs_ref,
+                r.infidelity_vs_ref, r.init_provenance
+            )
+        end
+    end
+
+    lower_mds = cfg.probe_maxdims[1:(end - 1)]
+    paired_csv = joinpath(cfg.outdir, "$(prefix)_paired.csv")
+    paired_cols = String["task_id", "seed", "ref_maxdim"]
+    paired_vals = String[string(task_id), string(seed), string(ref_md)]
+    for md in lower_mds
+        push!(paired_cols, "dD_$(md)_$(ref_md)")
+        push!(paired_vals, @sprintf("%.15e", rows_by_md[md].dD_vs_ref))
+    end
+    for md in lower_mds
+        push!(paired_cols, "dE_$(md)_$(ref_md)")
+        push!(paired_vals, @sprintf("%.15e", rows_by_md[md].dE_vs_ref))
+    end
+    for md in lower_mds
+        push!(paired_cols, "infidelity_$(md)_$(ref_md)")
+        push!(paired_vals, @sprintf("%.15e", rows_by_md[md].infidelity_vs_ref))
+    end
+    push!(paired_cols, "init_provenance")
+    push!(paired_vals, provenance)
+    open(paired_csv, "w") do io
+        println(io, join(paired_cols, ","))
+        println(io, join(paired_vals, ","))
+    end
+
+    paired_log = join(
+        [@sprintf("dD_%d_%d=%+.4e dE_%d_%d=%+.4e infid_%d_%d=%.4e",
+            md, ref_md, rows_by_md[md].dD_vs_ref,
+            md, ref_md, rows_by_md[md].dE_vs_ref,
+            md, ref_md, rows_by_md[md].infidelity_vs_ref) for md in lower_mds],
+        " | ",
+    )
+    println("Paired vs maxdim=$(ref_md): $paired_log")
+    println("Saved task CSV: $task_csv")
+    println("Saved paired summary CSV: $paired_csv")
+    for md in sort(collect(keys(panel_csvs)))
+        println("Saved panel breakdown CSV (maxdim=$md): $(panel_csvs[md])")
+    end
+    return (; rows, task_csv, paired_csv, panel_csvs, provenance, seed)
+end
+
 function main()
     cfg = _parse_config(ARGS)
     if cfg.stage === :prep
@@ -740,8 +1095,10 @@ function main()
         run_stage_metts(cfg)
     elseif cfg.stage === :aggregate
         run_stage_aggregate(cfg)
+    elseif cfg.stage === :probe_x_maxdim
+        run_stage_probe_x_maxdim(cfg)
     else
-        error("unknown ITE_STAGE = $(cfg.stage) (use prep, metts, or aggregate)")
+        error("unknown ITE_STAGE = $(cfg.stage) (use prep, metts, aggregate, or probe_x_maxdim)")
     end
 end
 

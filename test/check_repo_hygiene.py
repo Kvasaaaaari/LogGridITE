@@ -207,6 +207,8 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                 has_chains = chains_dir.is_dir() and any(chains_dir.glob("*.csv"))
                 has_probe = bool(
                     list(p.glob("probe_maxdim_*.csv"))
+                    or list(p.glob("probe_x_maxdim_*.csv"))
+                    or list(p.glob("probe_hot_qn_*.csv"))
                     or list(p.glob("compare_geometry_stepper_*.csv"))
                 )
                 if not has_summary and (has_chains or not has_probe):

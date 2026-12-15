@@ -127,6 +127,11 @@ def test_cluster_results_accepts_metts_campaign_spec(tmp_path: Path) -> None:
     (prep_probe / "probe_maxdim_U8_b128.csv").write_text("maxdim,D\n200,0.059\n", encoding="utf-8")
     (prep_probe / "manifest-prep.txt").write_text("commit=abc\n", encoding="utf-8")
 
+    probex = tmp_path / "cluster_results" / "anderson-metts-u8-b128-probe-x"
+    probex.mkdir(parents=True)
+    (probex / "probe_x_maxdim_U8_b128_task1.csv").write_text("task_id,maxdim\n1,200\n", encoding="utf-8")
+    (probex / "manifest-probe_x_maxdim-1_1.txt").write_text("commit=abc\n", encoding="utf-8")
+
     unaggregated = tmp_path / "cluster_results" / "anderson-metts-u8-b128-unagg"
     (unaggregated / "chains").mkdir(parents=True)
     (unaggregated / "probe_maxdim_U8_b128.csv").write_text("maxdim,D\n200,0.059\n", encoding="utf-8")
