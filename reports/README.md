@@ -12,6 +12,7 @@ alongside the code.
 | [`paper-L100-ablations-2026-12-04.md`](paper-L100-ablations-2026-12-04.md) | 2026-12-04 | archived M3 `v1`/`v2` QN ablations, superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and `diag-r1`/`diag-r2` Spectral endpoint, interior & residual diagnostics (file renamed from `paper-L100-phase1-ablations-2026-12-04.md` on 2026-12-12) |
 | [`review-2026-12-12.md`](review-2026-12-12.md) | 2026-12-12 | static review of layout, milestone planning and documentation logic after the Condition B/C pruning; what was fixed and what is open |
 | [`review-m3b-2026-12-12.md`](review-m3b-2026-12-12.md) | 2026-12-12 | R-1 review of the M3b METTS / Anderson commits `576dda4..42bb033`: ED sector-labelling defect, uncapped QN shift, walltime margin, independent NumPy ED reference values |
+| [`local-bench-m4-xeon-2026-12-15.md`](local-bench-m4-xeon-2026-12-15.md) | 2026-12-15 | `ref/bench_local.jl` on Apple M4 (MacBook Air) vs. Xeon W-2245 (`th-ws-7010m27`): output equivalence, Xeon/M4 ratios, thread and QN/dense patterns, caveats, choice of local machine |
 
 No report is a source of truth for the code.  Where a report and an active
 document disagree, the active document wins; the map of active documents is

@@ -27,23 +27,40 @@ printed `E =` values (equivalence) and timings:
 julia --project=. ref/bench_local.jl 4 5
 ```
 
-Baseline, 2026-12-15, commit `a607bd4`: `th-ws-7010m27` (Xeon W-2245,
-cascadelake, 5 physical cores in the session's affinity mask), module
-`julia/1.13.1`, OpenBLAS, 5 timed runs after one warmup run.
+Two machines, 2026-12-15, OpenBLAS 0.3.30 (bundled), ITensors 0.9.32,
+ITensorMPS 0.4.2, `threads = 1`, 5 timed runs after one warmup run:
 
-| kernel | BLAS threads | median [s] |
-|---|---|---|
-| `using ImaginaryTimeEvo, ITensors, ITensorMPS` (cold process) | – | 5.1–5.3 |
-| dgemm $n = 2000$ | 1 / 4 | 0.150 / 0.043 |
-| `svdvals` $n = 1000$ | 1 | 0.258 |
-| DMRG $L = 16$ dense / QN | 1 | 0.293 / 0.481 |
-| DMRG $L = 16$ dense / QN | 4 | 0.365 / 0.496 |
-| trapezoid $10 \times \Delta\tau = 0.1$ dense / QN | 1 | 0.408 / 1.474 |
-| trapezoid $10 \times \Delta\tau = 0.1$ dense / QN | 4 | 0.410 / 1.496 |
-| `test/runtests.jl` end to end (210 tests) | default | 177.9 (single run) |
+- **Xeon**: `th-ws-7010m27` (Xeon W-2245, cascadelake, 5 physical cores in
+  the session's affinity mask), module `julia/1.13.1`, commit `a607bd4`,
+  default BLAS threads 5.
+- **M4**: MacBook Air, Apple M4, Julia 1.13.2, commit `7c8a589` (differs from
+  `a607bd4` only in `ref/` and `STATUS.md`), default BLAS threads 4.
 
-Energies printed: DMRG $E = -6.9117371456$ (dense and QN); trapezoid
-$E = -6.5058776916$ (dense), $-6.5058763578$ (QN).
+Medians in seconds; ratio = Xeon / M4 (> 1: M4 faster).  The Xeon medians are
+the 3-decimal values printed by the script, so the `dgemm` $n_\mathrm{BLAS} = 4$
+ratio carries about 1% rounding.
+
+| kernel | BLAS threads | Xeon | M4 | Xeon / M4 |
+|---|---|---|---|---|
+| `using ImaginaryTimeEvo, ITensors, ITensorMPS` (cold process) | – | 5.1–5.3 | not measured | – |
+| dgemm $n = 2000$ | 1 | 0.150 | 0.288 | 0.52 |
+| dgemm $n = 2000$ | 4 | 0.043 | 0.088 | 0.49 |
+| `svdvals` $n = 1000$ | 1 | 0.258 | 0.164 | 1.57 |
+| DMRG $L = 16$ dense | 1 | 0.293 | 0.126 | 2.33 |
+| DMRG $L = 16$ QN | 1 | 0.481 | 0.206 | 2.33 |
+| DMRG $L = 16$ dense | 4 | 0.365 | 0.108 | 3.38 |
+| DMRG $L = 16$ QN | 4 | 0.496 | 0.208 | 2.38 |
+| trapezoid $10 \times \Delta\tau = 0.1$ dense | 1 | 0.408 | 0.160 | 2.55 |
+| trapezoid $10 \times \Delta\tau = 0.1$ QN | 1 | 1.474 | 0.621 | 2.37 |
+| trapezoid $10 \times \Delta\tau = 0.1$ dense | 4 | 0.410 | 0.157 | 2.61 |
+| trapezoid $10 \times \Delta\tau = 0.1$ QN | 4 | 1.496 | 0.628 | 2.38 |
+| `test/runtests.jl` wall time, incl. compilation (210 tests, single run) | default | 177.9 | 83.4 | 2.13 |
+
+Printed outputs are identical on both machines: DMRG $E = -6.9117371456$,
+$\chi = 43$ (dense and QN); trapezoid $E = -6.5058776916$ (dense),
+$-6.5058763578$ (QN), $\chi = 12$; `svdvals` $\sigma_\max = 63.097482$.
+Analysis and caveats:
+[`../reports/local-bench-m4-xeon-2026-12-15.md`](../reports/local-bench-m4-xeon-2026-12-15.md).
 
 ## Symmetry notes
 
