@@ -701,6 +701,55 @@ end
             @test ts_row.arm == "md32_n8" && ts_row.maxdim == 32 && ts_row.n_sub == 8
             @test !isnothing(res_pc.ts_paired)
             @test isfinite(res_pc.ts_paired.dD) && isfinite(res_pc.ts_paired.dE) && res_pc.ts_paired.infidelity >= 0.0
+
+            # R-24: Saturated maxdim (4, 8, 16) + step-12 Z-basis checkpoint (qn_z_to_x branch),
+            # cross-checked against an independent dense-vector overlap contraction.
+            ckpt_z_dir = joinpath(dir, "ckpts_z")
+            mkpath(ckpt_z_dir)
+            ckpt_z_file = joinpath(ckpt_z_dir, "chain_0001.jls")
+            run_metts_chain(
+                tb3_p.prob, 4.0, prop_ckpt, AlternatingXZBasis();
+                n_steps = 12, rng = Xoshiro(99), seed_mode = :cold_dmrg, ψ_gs = tb3_p.ψ_gs,
+                checkpoint_path = ckpt_z_file, checkpoint_every = 12,
+            )
+            probe_z_out = joinpath(dir, "probe_x_qn_z_sat")
+            cfg_probe_z = withenv(
+                "ITE_STAGE" => "probe_x_maxdim",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_TAU1" => "0.05",
+                "ITE_N" => "2",
+                "ITE_MAXDIM" => "4",
+                "ITE_CUTOFF" => "1e-11",
+                "ITE_REUSE_DMRG_CACHE" => "1",
+                "ITE_DMRG_CACHE_PATH" => cache_file,
+                "ITE_PROBE_CKPT_DIR" => ckpt_z_dir,
+                "ITE_PROBE_MAXDIMS" => "4,8,16",
+                "ITE_PROBE_N_ALT" => "0",
+                "ITE_CHAIN_ID" => "1",
+            ) do
+                drv._parse_config([probe_z_out])
+            end
+            res_pz = drv.run_stage_probe_x_maxdim(cfg_probe_z)
+            @test res_pz.provenance == "checkpoint:chain_0001.jls:step=12:qn_z_to_x"
+            @test res_pz.seed == "checkpoint_rng"
+            @test length(res_pz.rows) == 3
+            @test res_pz.rows[1].maxdim == 4 && res_pz.rows[1].peak_chi == 4
+            @test res_pz.rows[1].infidelity_vs_ref > 1e-5
+            @test res_pz.rows[3].maxdim == 16 && res_pz.rows[3].infidelity_vs_ref == 0.0
+
+            # Independent dense-vector overlap check on the exact same post-collapse X state
+            init_z = drv._prepare_post_x_state(tb3_p, cfg_probe_z, 1)
+            @test init_z.provenance == res_pz.provenance
+            ev4 = evolve_metts(tb3_p.prob, init_z.ϕ_x, 4.0, drv._make_propagator(merge(cfg_probe_z, (; maxdim = 4))))
+            ev16 = evolve_metts(tb3_p.prob, init_z.ϕ_x, 4.0, drv._make_propagator(merge(cfg_probe_z, (; maxdim = 16))))
+            sites_d = tb3_p.prob.sites_dense
+            v4 = vec(Array(prod(ev4.state), sites_d...))
+            v16 = vec(Array(prod(ev16.state), sites_d...))
+            ov_dense = abs(dot(v4, v16))^2 / (real(dot(v4, v4)) * real(dot(v16, v16)))
+            infid_dense = max(0.0, 1.0 - ov_dense)
+            @test isapprox(res_pz.rows[1].infidelity_vs_ref, infid_dense; rtol = 1e-7, atol = 1e-12)
         end
     end
 

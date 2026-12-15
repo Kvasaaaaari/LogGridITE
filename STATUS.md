@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21/R-22 `aggregate` gate landed and passes on $\beta = 128$); $\beta = 256$ production unblocked pending R-23/R-24 follow-ups; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed, pending pre-submit review); $\beta = 256$ production unblocked; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -151,12 +151,6 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
-- **R-24** `test/runtests.jl` covers `probe_x_maxdim` only with unsaturated arms
-  (infidelity trivially `0`) and the `direct_x` checkpoint branch; production
-  checkpoints at step 50 hold Z states (`qn_z_to_x` branch).  Claude checked both
-  locally (scratch script, $N_B = 3$, `maxdims = 4,8,16`, step-12 Z checkpoints):
-  `infidelity_4_16 = 1.0667e-3`, equal to an independent dense-vector overlap to
-  7 digits; provenance `qn_z_to_x`.  Add this as a regression test.  Owner: antigravity.
 
 ## 8. HPC profile (LMU `kng`)
 
