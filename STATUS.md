@@ -151,45 +151,6 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
-- **R-21** High-temperature `step = 1` QN pole straddling (`18670813`,
-  `docs/metts.md` §7.2): `31/32` `hot_random` (`even`) chains at $\beta = 128$
-  recorded `max_qn_shift_ratio ∈ [1.006, 1.825]` on `step = 1` with `qn_bis = 0`
-  (inferred: unclamped $\delta_s = E_{\mathrm{before}}$ straddled the trapezoid
-  denominator pole while still lowering $\langle H\rangle$, evading the
-  monotonicity guard; all `step >= 2` recorded lower-bound ratio $\le 0.347$).
-  **Dual post-step pole guard landed in `src/metts.jl` + `test/runtests.jl`**
-  (bisecting on $c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$
-  and failing loudly on depth-2 pole crossings $\ge 1$, verified locally up to
-  $L = 16, \beta = 256$).  On `kng` ($N_B = 29, \beta = 256$, [`docs/metts.md`](docs/metts.md) §7.4),
-  hot step-1 trajectories still exceeded `1` retrospectively (`18690468`: `4/4`
-  in `[1.0007, 1.3137]`, `qn_bis = 0` on `3/4`; Probe B `18715632`: `7/8` `> 1`,
-  `[0.8714, 1.9384]`, `qn_bis = 5` across `4/8`, `peak_chi = 200` on `8/8`).
-  Per **R-22** (user decision 2026-12-15), hot step-1 straddling is accepted as
-  a burn-in transient and **R-21 remains open** until the `aggregate`
-  post-burn-in `max_qn_shift_ratio > safe_shift_eta` gate lands and passes on
-  the $\beta = 128$ archive.
-- **R-22** (Claude pre-submit review of `2339551..2b5c46a`, 2026-12-15) R-21 guard and
-  diagnostic disagree (`COLLAB.md` §5.3 item 2).  The guard in `_trapezoid_substep`
-  tests $c(\delta s - E_{\mathrm{after}}) > \eta$ per substep; `max_qn_shift_ratio`
-  uses $E_{\mathrm{fin}}$.  Both lower-bound $c(\delta s - E_{\min}(\text{sector}))$
-  (the QN sector is conserved, so $E_{\mathrm{fin}} \ge E_{\min}$), so a logged ratio
-  $> 1$ proves the pole was inside the sector spectrum.  `18690468` ran commit
-  `e661bf3` with the guard in place (`_trapezoid_substep` unchanged through `2b5c46a`)
-  and logged ratios `1.0007–1.314` on `4/4` hot step-1 trajectories (`qn_bis = 0` on
-  `3/4`): the R-21 fix is not verified.  Probe B's hot check reuses the same seeds
-  (`base_seed + 10007·2k`) and code, so `ITE_PREP_HOT_CHECK=1` reproduces traj 1
-  (ratio `1.257`) and cannot close R-21.  **Decided (user, 2026-12-15): accept** straddling
-  as a hot-seed step-1 transient (inside `burn_in`; a first transition sets only the
-  chain start, not the stationary kernel) and close R-21 by an `aggregate` gate:
-  flag (non-zero exit or explicit `FAIL` line plus a count in `metts_summary.csv`)
-  any post-burn-in step with `max_qn_shift_ratio > safe_shift_eta` ($\beta = 128$:
-  max `0.347` over `1535` steps), with a regression test.  The per-substep
-  $E_{\mathrm{after}}$ guard stays as a cheap early bisection trigger; its docstring
-  and `docs/metts.md` §3.3 must call it a lower bound, not a proof of pole safety.
-  Not chosen: enforcing the retrospective criterion in code.  Probe B may run with
-  a new `ITE_BASE_SEED` and `ITE_PREP_HOT_CHECK=8` (step-1 ratios are expected to
-  exceed `1`; they document the transient, not a failure).  R-21 closes once the gate
-  lands and passes on the $\beta = 128$ archive.  Owner: antigravity.
 - **R-23** Probe A (`probe_x_maxdim`) design, before submission.  (1) The warmup
   fallback (`ITE_PROBE_WARMUP=3`, seed `base_seed + 7919·task`, warmup at `maxdim`,
   parent at `400`) repeats `18690467` (`post_x`, K = 12, archived in `544be17`)

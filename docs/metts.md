@@ -220,23 +220,33 @@ engine handles the two regimes separately (`_trapezoid_substep`,
    $\delta s = \max(0, E_{\mathrm{before}})$ (keeping $|R(E_{\min})| \ge 1$ so
    trapezoid's non-L-stable $|R(\infty)| = 1$ tail cannot amplify excited modes
    relative to $E_{\min}(\mathrm{sector})$) and apply a post-step **dual pole
-   guard**: a substep is bisected recursively up to depth 2 (`dt / 2` or
-   `h / 2`, capped at 32 bisections per METTS step) whenever **either**
-   (i) energy non-monotonicity $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$
-   occurs, **or** (ii) the post-step pole-proximity ratio
+   guard** as a cheap early bisection trigger: a substep is bisected
+   recursively up to depth 2 (`dt / 2` or `h / 2`, capped at 32 bisections per
+   METTS step) whenever **either** (i) energy non-monotonicity
+   $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$ occurs, **or** (ii) the
+   per-substep pole-proximity **lower bound**
    $c_{\mathrm{eff}}\max(0, \delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$
-   (catching downward denominator-pole straddling even when $\langle H\rangle$
-   decreases, **R-21**).  If an energy overshoot ($> 10^{-3}$) or proven pole
-   crossing ($c_{\mathrm{eff}}(\delta s - E_{\mathrm{after}}) \ge 1$) persists
-   at depth 2, or the bisection budget is exhausted, the step fails loudly with
-   an error instead of accepting a pole-corrupted state; because checkpoint
-   resume replays the saved RNG stream, recovering a chain that trips this guard
-   requires re-running with smaller `tau1`, finer `n` / `qn_substeps`, or
-   `ITE_QN_DYNAMIC_SHIFT=0`.  Each `evolve_metts` call records `qn_bisections`
-   and `max_qn_shift_ratio` ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{fin}})$),
-   which is a lower bound on the pole proximity
-   $c_{\mathrm{eff}}(\delta s - E_{\min}(\mathrm{sector}))$ since
-   $E_{\mathrm{fin}} \ge E_{\min}(\mathrm{sector})$.
+   triggers.  Because $E_{\mathrm{after}} \ge E_{\mathrm{fin}} \ge
+   E_{\min}(\mathrm{sector})$, this per-substep check is strictly a **lower
+   bound** on true pole proximity $c_{\mathrm{eff}}(\delta s -
+   E_{\min}(\mathrm{sector}))$, **not** a proof of pole safety: high-energy
+   `hot_random` `step = 1` trajectories can still pass the per-substep check
+   while logging retrospective `max_qn_shift_ratio` $> 1$.  If an energy
+   overshoot ($> 10^{-3}$) or a depth-2 crossing
+   $c_{\mathrm{eff}}(\delta s - E_{\mathrm{after}}) \ge 1$ persists, or the
+   bisection budget is exhausted, the step fails loudly with an error; because
+   checkpoint resume replays the saved RNG stream, recovering a chain that
+   trips this guard requires re-running with smaller `tau1`, finer `n` /
+   `qn_substeps`, or `ITE_QN_DYNAMIC_SHIFT=0`.  Each `evolve_metts` call
+   records `qn_bisections` and `max_qn_shift_ratio`
+   ($\max c_{\mathrm{eff}}\max(0,\delta s - E_{\mathrm{fin}})$, likewise a
+   lower bound on $c_{\mathrm{eff}}(\delta s - E_{\min}(\mathrm{sector}))$).
+   Hot-seed `step = 1` straddling is accepted as a burn-in transient, while
+   stationary pole safety is audited by `run_stage_aggregate` (**R-22**), which
+   flags any post-burn-in (`step > burn_in`) step with
+   `max_qn_shift_ratio > safe_shift_eta` (recording `post_bi_max_qn_srat`,
+   `post_bi_qn_srat_violations`, and `qn_pole_gate` in `metts_summary.csv`,
+   printing an explicit `FAIL` line, and exiting non-zero).
 
 ---
 

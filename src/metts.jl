@@ -79,9 +79,15 @@ When `dynamic_shift = true`:
   the sector floor without letting high-energy modes overtake `E_min(sector)`
   under trapezoid's non-L-stable `|R(∞)| = 1` tail. A post-step dual guard
   bisects any substep exhibiting either energy non-monotonicity
-  (`E_after > E_before + 1e-3`) or pole-proximity exceedance
+  (`E_after > E_before + 1e-3`) or per-substep pole-proximity exceedance
   (`c * max(0, δs - E_after) > safe_shift_eta`), failing loudly at depth 2 if
-  an energy overshoot or proven pole crossing (`>= 1.0`) persists.
+  an energy overshoot or `>= 1.0` crossing persists. Because
+  `E_after >= E_fin >= E_min(sector)`, `c * max(0, δs - E_after)` is a **lower
+  bound** on true pole proximity `c * (δs - E_min(sector))` — a cheap early
+  bisection trigger, not a proof of pole safety. Hot-seed `step = 1`
+  trajectories may still log retrospective `max_qn_shift_ratio > 1` inside
+  burn-in; stationary pole safety is audited post-burn-in by the `aggregate`
+  gate (`max_qn_shift_ratio <= safe_shift_eta` for all `step > burn_in`).
 """
 Base.@kwdef struct TrapezoidPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
@@ -123,9 +129,12 @@ Shift & stability behavior:
   wide panels (`h * ΔE >> 1`) stalls intra-sector cooling. Therefore
   `qn_dynamic_shift = true` (default) tracks the sector Rayleigh quotient
   `δs = max(0.0, E_before)` together with `qn_substeps = 2` and a post-step
-  dual guard (energy monotonicity + pole-proximity
-  `c_eff * max(0, δs - E_after) <= safe_shift_eta`) to prevent coercivity
-  overshoots and denominator-pole straddling during rapid cooling.
+  dual guard (energy monotonicity + per-substep pole-proximity lower bound
+  `c_eff * max(0, δs - E_after) > safe_shift_eta`) as a cheap early bisection
+  trigger against coercivity overshoots and denominator-pole straddling during
+  rapid cooling (because `E_after >= E_fin >= E_min(sector)`, passing the
+  per-substep guard is not a proof of pole safety; stationary runs audit
+  retrospective `max_qn_shift_ratio <= safe_shift_eta` post-burn-in).
 """
 Base.@kwdef struct SpectralPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
@@ -620,9 +629,10 @@ function _trapezoid_substep(
     )
     # Post-step dual QN pole guard (adds one ⟨H⟩ evaluation per QN substep):
     # 1. Energy monotonicity: exact ITE cannot raise energy (ΔE > 1e-3 signals overshoot).
-    # 2. Pole proximity: since E_after >= E_min(sector), c*(δs - E_after) > safe_shift_eta
-    #    proves the shift approached or straddled the trapezoid denominator pole even when
-    #    E_after decreased (R-21).
+    # 2. Pole proximity lower bound: since E_after >= E_fin >= E_min(sector),
+    #    c*(δs - E_after) lower-bounds true pole proximity c*(δs - E_min(sector)).
+    #    Exceeding safe_shift_eta triggers early bisection (cheap guard, not a proof
+    #    of pole safety; stationary pole safety is audited post-burn-in in aggregate).
     if use_qn && prop.dynamic_shift
         E_after = real(inner(res.state', H, res.state))
         shift_ratio = c * max(0.0, δs - E_after)

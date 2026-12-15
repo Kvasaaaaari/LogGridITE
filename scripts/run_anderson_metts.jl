@@ -723,6 +723,8 @@ function run_stage_metts(cfg)
 end
 
 function run_stage_aggregate(cfg)
+    (isfinite(cfg.safe_eta) && 0.0 < cfg.safe_eta < 1.0) ||
+        throw(ArgumentError("ITE_SAFE_SHIFT_ETA must lie in (0, 1) (got $(cfg.safe_eta))"))
     bath = _load_bath_from_cfg(cfg)
     cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
     D0 = NaN
@@ -744,6 +746,8 @@ function run_stage_aggregate(cfg)
     n_incomplete = 0
     total_qn_bis = 0
     max_qn_srat = 0.0
+    post_bi_max_qn_srat = 0.0
+    post_bi_qn_srat_violations = 0
 
     for f in files
         obs = Float64[]
@@ -753,16 +757,29 @@ function run_stage_aggregate(cfg)
             (isempty(s) || startswith(s, "#") || (lineno == 1 && startswith(s, "step,"))) && continue
             parts = split(s, ',')
             length(parts) >= 8 || continue
+            step_v = tryparse(Int, parts[1])
             obs_v = tryparse(Float64, parts[2])
             chi_v = tryparse(Int, parts[4])
             ev_v = tryparse(Float64, parts[7])
             col_v = tryparse(Float64, parts[8])
-            any(isnothing, (obs_v, chi_v, ev_v, col_v)) && continue
+            any(isnothing, (step_v, obs_v, chi_v, ev_v, col_v)) && continue
             if length(parts) >= 10
                 pb = tryparse(Int, parts[9])
                 pr = tryparse(Float64, parts[10])
                 !isnothing(pb) && (total_qn_bis += pb)
-                !isnothing(pr) && (max_qn_srat = max(max_qn_srat, pr))
+                if !isnothing(pr)
+                    if !isfinite(pr)
+                        step_v > cfg.burn_in && (post_bi_qn_srat_violations += 1)
+                    else
+                        max_qn_srat = max(max_qn_srat, pr)
+                        if step_v > cfg.burn_in
+                            post_bi_max_qn_srat = max(post_bi_max_qn_srat, pr)
+                            if pr > cfg.safe_eta
+                                post_bi_qn_srat_violations += 1
+                            end
+                        end
+                    end
+                end
             end
             push!(obs, obs_v)
             push!(all_chis, chi_v)
@@ -785,6 +802,8 @@ function run_stage_aggregate(cfg)
     t_mean = isempty(steady_times) ? NaN : mean(steady_times)
     rel_drop = isfinite(D0) && D0 > 0 ? 1.0 - agg.mean / D0 : NaN
     rel_drop_ci95 = isfinite(D0) && D0 > 0 ? agg.ci95 / D0 : NaN
+    qn_pole_gate_passed = (post_bi_qn_srat_violations == 0)
+    qn_pole_gate_label = qn_pole_gate_passed ? "PASS" : "FAIL"
 
     @printf(
         "STAGE aggregate | chains=%d (incomplete=%d) | samples=%d (burn_in=%d) | D(T)=%.8e ± %.3e (95%% CI)\n",
@@ -799,23 +818,36 @@ function run_stage_aggregate(cfg)
         t_med, t_mean, isempty(all_chis) ? 0 : maximum(all_chis), cfg.maxdim, 100.0 * sat_rate,
         total_qn_bis, max_qn_srat
     )
+    @printf(
+        "  post-burn-in QN pole gate (safe_shift_eta=%.3f): %s (post_bi_max_qn_srat=%.4f, violations=%d)\n",
+        cfg.safe_eta, qn_pole_gate_label, post_bi_max_qn_srat, post_bi_qn_srat_violations
+    )
 
     summary_path = joinpath(cfg.outdir, "metts_summary.csv")
     open(summary_path, "w") do io
-        println(io, "geometry,stepper,N_B,U,beta,maxdim,cutoff,n_chains,n_incomplete,burn_in,n_samples,E0,D0,D_mean,D_se,D_ci95,D_se_interchain,D_se_pooled,one_minus_D_over_D0,one_minus_D_ci95,tau_int_mean,tau_int_max,n_eff_total,split_rhat,time_med_s,time_mean_s,maxdim_sat_rate")
+        println(io, "geometry,stepper,N_B,U,beta,maxdim,cutoff,n_chains,n_incomplete,burn_in,n_samples,E0,D0,D_mean,D_se,D_ci95,D_se_interchain,D_se_pooled,one_minus_D_over_D0,one_minus_D_ci95,tau_int_mean,tau_int_max,n_eff_total,split_rhat,time_med_s,time_mean_s,maxdim_sat_rate,safe_shift_eta,post_bi_max_qn_srat,post_bi_qn_srat_violations,qn_pole_gate")
         @printf(
             io,
-            "%s,%s,%d,%.6g,%.6g,%d,%.3e,%d,%d,%d,%d,%.12f,%.12e,%.12e,%.6e,%.6e,%.6e,%.6e,%.12e,%.6e,%.4f,%.4f,%.2f,%.5f,%.4f,%.4f,%.6f\n",
+            "%s,%s,%d,%.6g,%.6g,%d,%.3e,%d,%d,%d,%d,%.12f,%.12e,%.12e,%.6e,%.6e,%.6e,%.6e,%.12e,%.6e,%.4f,%.4f,%.2f,%.5f,%.4f,%.4f,%.6f,%.4f,%.6f,%d,%s\n",
             string(cfg.geometry), string(cfg.stepper), bath.N_B, cfg.U, cfg.β,
             cfg.maxdim, cfg.cutoff, agg.n_chains, n_incomplete, cfg.burn_in,
             agg.n_samples_total, E0, D0, agg.mean, agg.se, agg.ci95,
             agg.se_interchain, agg.se_pooled, rel_drop, rel_drop_ci95,
             agg.tau_int_mean, agg.tau_int_max, agg.n_eff_total, agg.rhat,
-            t_med, t_mean, sat_rate
+            t_med, t_mean, sat_rate, cfg.safe_eta, post_bi_max_qn_srat,
+            post_bi_qn_srat_violations, qn_pole_gate_label
         )
     end
     println("Wrote summary CSV: $summary_path")
-    return nothing
+    if !qn_pole_gate_passed
+        msg = @sprintf(
+            "FAIL: post-burn-in QN pole gate failed: %d post-burn-in step(s) exceeded safe_shift_eta=%.3f (post_bi_max_qn_srat=%.4f, burn_in=%d)",
+            post_bi_qn_srat_violations, cfg.safe_eta, post_bi_max_qn_srat, cfg.burn_in
+        )
+        println(stderr, msg)
+        error(msg)
+    end
+    return (; summary_path, agg, post_bi_max_qn_srat, post_bi_qn_srat_violations, qn_pole_gate_passed)
 end
 
 function _prepare_post_x_state(bundle, cfg, task_id::Int, seed::Int, min_md::Int, ref_md::Int)

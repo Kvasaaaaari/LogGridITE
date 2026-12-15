@@ -671,4 +671,86 @@ end
             @test res_pc.rows[end].infidelity_vs_ref == 0.0 && res_pc.rows[end].dD_vs_ref == 0.0
         end
     end
+
+    @testset "R-22 aggregate post-burn-in QN pole-ratio gate" begin
+        drv = _AndersonProbeDriverTest
+        hdr = "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio"
+
+        mktempdir() do dir
+            # 1. Pass case: hot step-1 transient (srat = 1.85 > 0.6) inside burn_in = 2 is accepted;
+            #    all post-burn-in steps stay <= 0.35 <= safe_shift_eta = 0.6
+            pass_dir = joinpath(dir, "pass_run")
+            mkpath(joinpath(pass_dir, "chains"))
+            for cid in 1:2
+                open(joinpath(pass_dir, "chains", "chain_$(lpad(cid, 4, '0')).csv"), "w") do io
+                    println(io, hdr)
+                    for st in 1:6
+                        srat = (st == 1 && cid == 2) ? 1.85 : (isodd(st) ? 0.35 : 0.0)
+                        used_qn = isodd(st) ? 1 : 0
+                        obs = 0.059 + 1e-4 * cid + 1e-5 * st
+                        println(io, "$st,$obs,0.03,120,120,$used_qn,1.0,0.01,0,$srat")
+                    end
+                end
+            end
+            cfg_pass = withenv(
+                "ITE_STAGE" => "aggregate",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_STEPS_PER_CHAIN" => "6",
+                "ITE_BURN_IN" => "2",
+                "ITE_SAFE_SHIFT_ETA" => "0.6",
+            ) do
+                drv._parse_config([pass_dir])
+            end
+            res_pass = drv.run_stage_aggregate(cfg_pass)
+            @test res_pass.qn_pole_gate_passed
+            @test res_pass.post_bi_qn_srat_violations == 0
+            @test isapprox(res_pass.post_bi_max_qn_srat, 0.35; atol = 1e-12)
+            lines_pass = readlines(res_pass.summary_path)
+            @test length(lines_pass) == 2
+            cols_pass = split(lines_pass[1], ',')
+            vals_pass = split(lines_pass[2], ',')
+            row_pass = Dict(cols_pass .=> vals_pass)
+            @test row_pass["qn_pole_gate"] == "PASS"
+            @test parse(Int, row_pass["post_bi_qn_srat_violations"]) == 0
+            @test isapprox(parse(Float64, row_pass["post_bi_max_qn_srat"]), 0.35; atol = 1e-6)
+            @test isapprox(parse(Float64, row_pass["safe_shift_eta"]), 0.6; atol = 1e-6)
+
+            # 2. Fail case: one post-burn-in step exceeds safe_shift_eta = 0.6 -> writes FAIL
+            #    + count to metts_summary.csv and throws an ErrorException (non-zero CLI exit)
+            fail_dir = joinpath(dir, "fail_run")
+            mkpath(joinpath(fail_dir, "chains"))
+            for cid in 1:2
+                open(joinpath(fail_dir, "chains", "chain_$(lpad(cid, 4, '0')).csv"), "w") do io
+                    println(io, hdr)
+                    for st in 1:6
+                        srat = (st == 5 && cid == 1) ? 0.75 : (isodd(st) ? 0.25 : 0.0)
+                        used_qn = isodd(st) ? 1 : 0
+                        obs = 0.059 + 1e-4 * cid + 1e-5 * st
+                        println(io, "$st,$obs,0.03,120,120,$used_qn,1.0,0.01,0,$srat")
+                    end
+                end
+            end
+            cfg_fail = withenv(
+                "ITE_STAGE" => "aggregate",
+                "ITE_NB" => "3",
+                "ITE_U" => "8",
+                "ITE_BETA" => "4",
+                "ITE_STEPS_PER_CHAIN" => "6",
+                "ITE_BURN_IN" => "2",
+                "ITE_SAFE_SHIFT_ETA" => "0.6",
+            ) do
+                drv._parse_config([fail_dir])
+            end
+            @test_throws ErrorException drv.run_stage_aggregate(cfg_fail)
+            fail_summary = joinpath(fail_dir, "metts_summary.csv")
+            @test isfile(fail_summary)
+            lines_fail = readlines(fail_summary)
+            row_fail = Dict(split(lines_fail[1], ',') .=> split(lines_fail[2], ','))
+            @test row_fail["qn_pole_gate"] == "FAIL"
+            @test parse(Int, row_fail["post_bi_qn_srat_violations"]) == 1
+            @test isapprox(parse(Float64, row_fail["post_bi_max_qn_srat"]), 0.75; atol = 1e-6)
+        end
+    end
 end
