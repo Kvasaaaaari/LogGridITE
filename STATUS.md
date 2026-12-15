@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance diagnostic probes (§7.4): Probe A (`18715630_[1-8]` + `18690467`: `maxdim = 200` vs. `400` $\Delta D = +9.85\times 10^{-9} \pm 8.50\times 10^{-9}$, ruling out single-step MPS truncation as the `1.65e-5` $Z \leftrightarrow X$ gap) and Probe B (`18715632` + `18690468`: $\beta = 256$ `Dense-X` walltime grows `1.25–1.29×` over $\beta = 128$, steady `QN-Z` saturates `maxdim = 200`, hot step-1 `srat > 1` on `7/8`); $\beta = 256$ production pending R-21/R-22 `aggregate` gate and R-23/R-24 follow-ups; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21/R-22 `aggregate` gate landed and passes on $\beta = 128$); $\beta = 256$ production unblocked pending R-23/R-24 follow-ups; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -179,28 +179,6 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   locally (scratch script, $N_B = 3$, `maxdims = 4,8,16`, step-12 Z checkpoints):
   `infidelity_4_16 = 1.0667e-3`, equal to an independent dense-vector overlap to
   7 digits; provenance `qn_z_to_x`.  Add this as a regression test.  Owner: antigravity.
-- **R-25** (Claude Stage 2 review of `0506490`, 2026-12-15; non-blocking, numbers
-  reproduce).  (1) Scope of "ruling out" (§2 M3b, `docs/metts.md` §7.3 and §7.4
-  "Diagnostic" bullet): Probe A measures the shift of $D$ on one `Dense-X` step from
-  a fixed $X$ product state.  It does not measure the kernel effect: truncation also
-  changes the next $Z$-collapse distribution, by at most the trace distance
-  $\sqrt{1-F} = 4.8\times 10^{-4}$ (mean; max $6.1\times 10^{-4}$).  Times the
-  single-sample $D_Z$ range `1.58e-3` (`18670813` chains, `step > 10`), that is
-  $\lesssim 10^{-6}$ per transition, about `15×` (not `1671×`) below `1.65e-5`.  It
-  also leaves out `QN-Z` truncation (`3.91%` saturated at $\beta = 128$).  The
-  conclusion stands; reword as "single-step `Dense-X` observable shift" and add
-  `QN-Z` truncation to the remaining candidates.  (2) §7.4 Probe A table:
-  `400`/`200` wall ratio is `2.219×` (`1450.85/653.92`), not `2.218×`.  The "Sat
-  (`peak_chi = final_chi`)" header should read `peak_chi = maxdim`, because
-  `peak_chi = final_chi` also holds on the `5` unsaturated `400` rows.  (3) §7.4
-  Probe B table: `18715632` step times are panel sums (evolution only) and
-  `18690468`/`18662807` are step totals.  The gap is `< 0.3%` (Probe A
-  `wall_s − Σpanels = 0.4–1.7 s`), so the ratios hold; label the column.
-  (4) `manifest*.txt` `params=` does not record `ITE_BASE_SEED`.  The "fresh seed"
-  for `18715632` can only be inferred (traj 1 `E_init = 9.458` vs. `10.220` in
-  `18690468`).  Add `base_seed=` to the `sbatch` params line.  (5) The §2 M3b cell
-  now repeats §7.4 numbers (§4: link, don't restate); trim it to a pointer the next
-  time it is touched.  Owner: antigravity.
 
 ## 8. HPC profile (LMU `kng`)
 
