@@ -15,6 +15,35 @@ part of the production path.  Production code lives in
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
 | `test_custom_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
 | [`custom_linsolver.md`](custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
+| `bench_local.jl` | steady-state timing of dgemm, SVD, DMRG and trapezoid steps at $L = 16$ (dense and QN, 1 and $n$ BLAS threads) for choosing a local machine |
+| `radau_iia_bench.jl` | prototype and benchmark of $p$-stage Radau IIA collocation (Legendre modal basis) vs. Gauss–Legendre collocation; `julia --project=. ref/radau_iia_bench.jl [stage1\|stage2\|all]` |
+
+## Local machine benchmark
+
+Run from the repository root on each candidate machine and compare the
+printed `E =` values (equivalence) and timings:
+
+```bash
+julia --project=. ref/bench_local.jl 4 5
+```
+
+Baseline, 2026-12-15, commit `a607bd4`: `th-ws-7010m27` (Xeon W-2245,
+cascadelake, 5 physical cores in the session's affinity mask), module
+`julia/1.13.1`, OpenBLAS, 5 timed runs after one warmup run.
+
+| kernel | BLAS threads | median [s] |
+|---|---|---|
+| `using ImaginaryTimeEvo, ITensors, ITensorMPS` (cold process) | – | 5.1–5.3 |
+| dgemm $n = 2000$ | 1 / 4 | 0.150 / 0.043 |
+| `svdvals` $n = 1000$ | 1 | 0.258 |
+| DMRG $L = 16$ dense / QN | 1 | 0.293 / 0.481 |
+| DMRG $L = 16$ dense / QN | 4 | 0.365 / 0.496 |
+| trapezoid $10 \times \Delta\tau = 0.1$ dense / QN | 1 | 0.408 / 1.474 |
+| trapezoid $10 \times \Delta\tau = 0.1$ dense / QN | 4 | 0.410 / 1.496 |
+| `test/runtests.jl` end to end (210 tests) | default | 177.9 (single run) |
+
+Energies printed: DMRG $E = -6.9117371456$ (dense and QN); trapezoid
+$E = -6.5058776916$ (dense), $-6.5058763578$ (QN).
 
 ## Symmetry notes
 

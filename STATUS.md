@@ -131,8 +131,6 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 - **R-8** Mark each `cluster_results/` campaign `canonical` or `superseded`
   in its manifest; unify the `paper-L100-` / `paper-itensor-L100-` prefixes
   for new campaigns.
-- **R-9** Index `ref/radau_iia_bench.jl` in `ref/README.md` (minor,
-  pre-existing).
 - **R-10** Run provenance: archived campaigns `18623170` (Radau, `commit=dd0e376 dirty=13`) and `18658232–18658234` (Anderson METTS $\beta=32$, `commit=42bb0335 dirty=13`) cannot be reproduced from the commit alone.
   Proposal: commit before every submission, update the cluster checkout only
   with `git pull` (no rsync overlay), and let the `sbatch` scripts refuse
