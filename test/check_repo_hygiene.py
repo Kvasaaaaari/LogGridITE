@@ -214,6 +214,7 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                     or list(p.glob("probe_x_maxdim_*.csv"))
                     or list(p.glob("probe_hot_qn_*.csv"))
                     or list(p.glob("compare_geometry_stepper_*.csv"))
+                    or list(p.glob("solver_diag_*.csv"))  # ref/probe_solver_diag.jl
                 )
                 if not has_summary and (has_chains or not has_probe):
                     errors.append(f"cluster_results/{p.name} missing metts_summary.csv")

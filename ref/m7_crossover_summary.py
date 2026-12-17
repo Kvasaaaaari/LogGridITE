@@ -27,8 +27,10 @@ Prints  markdown tables: minimal substeps n* per panel reaching max_err <= eps, 
 With --export, writes the merged CSVs m7_crossover_{scan,time,pilot_runs,pilot_perstep}.csv
 to the given directory (outputs/ is gitignored; test/fig/data/ is tracked, CSV only).
 With --time-jobs, prints instead one line per (config, method) that reached eps,
-"<env> <model> <horizon> <tier> <method> <n*>", for jobs/run_time.sh; uncapped PBUG hits
-get a second line for the threaded variant (pbug_mtF, JULIA_NUM_THREADS=4).
+"<env> <model> <horizon> <tier> <method> <n*>", for ref/m7_crossover_time.sh; uncapped PBUG
+hits get a second line for the threaded variant (pbugF_mt, JULIA_NUM_THREADS=4), and a
+finished pbugF scan without a hit is listed at its largest n (serial and threaded: the PBUG
+multi-core column, not at eps).
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ EPS = {"e3": 1e-3, "e5": 1e-5}
 HARNESS_NMAX = 64  # M7_NMAX default in ref/m7_crossover.jl; no scan used a larger value
 ORDER = [
     "trap", "trap_sw4", "trap_c15", "spec4", "spec6", "spec6_sw4", "spec6_c15", "tdvp2",
-    "tdvp1", "tdvp1F", "tdvp1t", "tdvp1tF", "bug", "bugF", "pbug", "pbugF", "pbug_mt",
+    "tdvp1", "tdvp1F", "tdvp1t", "tdvp1tF", "bug", "bugF", "pbug", "pbugF", "pbugF_mt",
 ]
 
 
@@ -226,11 +228,20 @@ def export(dest: Path, name: str, rows: list[dict]) -> None:
 
 def print_time_jobs(best: dict) -> None:
     for key in sorted(best, key=lambda k: (k[0], k[1], k[2], method_key(k[3]))):
-        hit, _ = best[key]
-        # untruncated 1TDVP runs at near-full rank (chi ~ 246 of 256 at L = 16): not timed
-        if hit is None or key[3] in ("tdvp1", "tdvp1F"):
-            continue
+        hit, rs = best[key]
         model, horizon, tier, method = key
+        # PBUG multi-core column: uncapped PBUG reaches eps nowhere at n <= 64 (report §6.3),
+        # so a finished pbugF scan without a hit is timed at its largest n, serial and on
+        # 4 threads; the timing table marks these points "not at eps" (their max_err is
+        # in time_runs.csv).
+        if hit is None and method == "pbugF" and rs[0]["status"] == "finished":
+            n = rs[-1]["n"]
+            print(f"- {model} {horizon} {tier} pbugF {n}")
+            print(f"JULIA_NUM_THREADS=4 {model} {horizon} {tier} pbugF_mt {n}")
+            continue
+        # untruncated 1TDVP runs at near-full rank (chi ~ 246 of 256 at L = 16): not timed
+        if hit is None or method in ("tdvp1", "tdvp1F"):
+            continue
         env = "M7_CUTOFF=1e-15" if method.endswith("_c15") else "-"
         base = method.removesuffix("_c15")
         print(f"{env} {model} {horizon} {tier} {base} {hit['n']}")
