@@ -62,6 +62,7 @@ JULIA_STDLIBS = {
 }
 
 FORBIDDEN_SRC_NAME_PARTS = ("custom", "test", "old", "tmp", "backup", "experimental")
+SCRIPTS_LAUNCHERS = {"jrun"}
 
 FORBIDDEN_SRC_SOLVER_PATTERNS = (
     (re.compile(r"^\s*function\s+gmres_solve\b", re.MULTILINE), "hand-rolled gmres_solve in src/"),
@@ -125,12 +126,13 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                     f"src/{p.name} uses forbidden non-production token(s) {sorted(bad)} (put in ref/ or test/)"
                 )
 
-    # scripts/: snake_case.(jl|py) executable drivers
+    # scripts/: snake_case.(jl|py) executable drivers, plus the jrun launcher
+    # (semaphore-gated julia, enforced by .claude/hooks/jrun_guard.py)
     scripts_dir = root / "scripts"
     if scripts_dir.exists():
         scripts_re = re.compile(r"^[a-z0-9_]+\.(?:jl|py)$")
         for p in scripts_dir.iterdir():
-            if p.is_file() and not scripts_re.match(p.name):
+            if p.is_file() and p.name not in SCRIPTS_LAUNCHERS and not scripts_re.match(p.name):
                 errors.append(f"scripts/ filename violates snake_case.(jl|py): {p.name}")
 
     # test/mps_bench/*.jl: <method>_<model>.jl or <model>_common.jl
@@ -197,7 +199,9 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                 continue
             is_lp_dir = bool(re.match(r"^[a-z0-9-]+-L\d+-P\d+-[a-z0-9-]+$", p.name))
             is_metts_dir = bool(re.match(r"^[a-z0-9-]+-metts-[a-z0-9-]+$", p.name))
-            if not (is_lp_dir or is_metts_dir):
+            # m7-*: cost-audit runs of ref/m7_crossover.jl (pilot/scan/time *_runs.csv)
+            is_m7_dir = bool(re.match(r"^m7-[a-z0-9-]+$", p.name))
+            if not (is_lp_dir or is_metts_dir or is_m7_dir):
                 errors.append(f"cluster_results/ dir violates naming spec: {p.name}")
             if is_lp_dir and not (p / "compare_meta.csv").is_file():
                 errors.append(f"cluster_results/{p.name} missing compare_meta.csv")
@@ -213,6 +217,8 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                 )
                 if not has_summary and (has_chains or not has_probe):
                     errors.append(f"cluster_results/{p.name} missing metts_summary.csv")
+            if is_m7_dir and not list(p.glob("*_runs.csv")):
+                errors.append(f"cluster_results/{p.name} missing *_runs.csv")
             if not list(p.glob("manifest*.txt")):
                 errors.append(f"cluster_results/{p.name} missing manifest*.txt")
 

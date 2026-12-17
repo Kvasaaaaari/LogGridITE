@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Run julia behind a machine-wide GNU parallel semaphore (id julia-local), so at most
+# JRUN_SLOTS (default 3) julia processes started this way run at once, each with the
+# GC heap-size hint JRUN_HEAP (default 2G). Threads and BLAS settings come from the
+# caller's environment. Usage: scripts/jrun --project=. ref/m7_crossover.jl ...
+# --quote passes arguments verbatim (sem would otherwise re-parse them in $SHELL).
+# Background/batch julia in Claude Code sessions must use this (.claude/hooks/jrun_guard.py).
+exec sem --will-cite --quote --id julia-local -j "${JRUN_SLOTS:-3}" --fg julia --heap-size-hint="${JRUN_HEAP:-2G}" "$@"
