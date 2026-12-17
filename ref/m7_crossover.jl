@@ -47,12 +47,21 @@
 #
 # batch: one process runs the pilot/scan lines of <jobfile> in order,
 #   "[KEY=VAL ...] pilot|scan <args as above>", '#' comments allowed; KEY=VAL is set
-#   for that job only.  Each job's output is appended to <outdir>/log.txt.  A job is
+#   for that job only (JULIA_NUM_THREADS / OPENBLAS_NUM_THREADS / MKL_NUM_THREADS are
+#   fixed at process start, so a line setting them is skipped and marked failed).  Each job's output is appended to <outdir>/log.txt.  A job is
 #   claimed by creating <jobfile>.claims/<line> (atomic mkdir), so several processes
 #   on the same <jobfile> share the list as a work queue in file order; <line>/done
 #   marks a finished job, <line>/failed one that threw (the batch goes on).  A process
 #   that is killed leaves its job claimed without done: remove that claim to rerun it.
 #   Start batch processes through scripts/jrun (.claude/hooks/jrun_guard.py).
+#
+# time: rows go to <outdir>/time_runs.csv.part and are renamed to time_runs.csv after
+#   the last rep (ref/m7_crossover_time.sh treats a time_runs.csv as complete).
+#
+# Run CSV columns after `commit` (since R-34/R-35): `numops` (KrylovKit's count; `nmatvec`
+# is the operator calls actually made, see src/solver_diagnostics.jl) and `cutoff` (the
+# truncation cutoff used, M7_CUTOFF or the tier default).  Older files end at `commit`,
+# and their `nmatvec` is KrylovKit's numops.
 #
 # peak_rss_mib is Sys.maxrss() when the row is written: the peak of the whole process
 # so far, so in batch mode it includes earlier jobs of the same process.
@@ -179,7 +188,10 @@ function reference(m, τmax, P; cache_dir)
         push!(refs, copy(v))
     end
     mkpath(cache_dir)
-    serialize(path, refs)
+    # atomic: parallel batch processes may build the same reference
+    tmp = "$(path).tmp.$(getpid())"
+    serialize(tmp, refs)
+    mv(tmp, path; force = true)
     return refs
 end
 
@@ -263,13 +275,15 @@ function variance(H_s, ψ)
     return real(inner(H_s, ψ, H_s, ψ)) / nn - e^2
 end
 
+# `panels`: the panels to run, in order (default all; the timing warm-up runs a subset).
 function run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = nothing, label = "", kd = nothing,
-        npanels = P)
+        panels = 1:P)
     edges = panel_edges(τmax, P)
     Λ = m.Emax - m.E0
     ψ = copy(m.ψ0)
     wall = 0.0
     nmatvec = 0
+    numops = 0
     mK_max = 0
     mK_sum = 0.0
     nloc = 0
@@ -283,7 +297,7 @@ function run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = nothi
     errs = Float64[]
     rows = NamedTuple[]
     failed = ""
-    for k in 1:npanels
+    for k in panels
         dt = (edges[k + 1] - edges[k]) / n
         for s in 1:n
             t0 = time_ns()
@@ -298,6 +312,7 @@ function run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = nothi
             wall += w
             S = st.S
             nmatvec += S.nmatvec
+            numops += S.numops
             mK_max = max(mK_max, S.mK_max)
             mK_sum += S.mK_mean * S.n_local
             nloc += S.n_local
@@ -313,6 +328,7 @@ function run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = nothi
                     label, method, k, s, edges[k] + s * dt, dt, dt * Λ, S.n_local, S.mK_max, S.mK_mean,
                     S.frac_at_ceiling, S.final_sweep_max_rel_local_res, st.global_res,
                     maxlinkdim(ψ), st.chi_aux, w, S.t_env, S.t_matvec, S.t_gmres_other, S.t_factor)
+                flush(perstep_io)
             end
             if !all(isfinite, (norm(ψ),))
                 failed = "nonfinite"
@@ -330,7 +346,7 @@ function run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = nothi
         real(dot(v, A(v))) + m.E0
     end
     return (;
-        wall, nmatvec, mK_max, mK_mean = nloc > 0 ? mK_sum / nloc : 0.0,
+        wall, nmatvec, numops, mK_max, mK_mean = nloc > 0 ? mK_sum / nloc : 0.0,
         frac_ceiling = nloc > 0 ? n_ceiling / nloc : 0.0, fin_res_max, gres_max,
         max_err = isempty(errs) ? NaN : (isempty(failed) ? maximum(errs) : Inf),
         final_err = isempty(errs) ? NaN : errs[end],
@@ -339,7 +355,7 @@ function run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = nothi
     )
 end
 
-const RUN_HEADER = "model,horizon,tier,method,n,rep,wall_s,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_max_rel_local_res,max_global_res,max_err,final_err,E_relerr,var_H,chi_max,chi_aux_max,dtLambda_max,t_env,t_matvec,t_gmres_other,t_factor,t_expand,peak_rss_mib,failed,commit"
+const RUN_HEADER = "model,horizon,tier,method,n,rep,wall_s,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_max_rel_local_res,max_global_res,max_err,final_err,E_relerr,var_H,chi_max,chi_aux_max,dtLambda_max,t_env,t_matvec,t_gmres_other,t_factor,t_expand,peak_rss_mib,failed,commit,numops,cutoff"
 
 function provenance()
     root = dirname(@__DIR__)
@@ -373,22 +389,33 @@ function write_manifest(outdir, args)
             "julia=$(VERSION)", "threads=$(Threads.nthreads())", "blas=$(BLAS.get_num_threads())",
             "heap_size_hint=$(hint == 0 ? "none" : string(hint))",
             "depot=$(first(DEPOT_PATH))", "jrun_slots=$(get(ENV, "JRUN_SLOTS", "-"))",
+            "M7_CUTOFF=$(get(ENV, "M7_CUTOFF", "-"))", "M7_NMIN=$(get(ENV, "M7_NMIN", "-"))",
+            "M7_NMAX=$(get(ENV, "M7_NMAX", "-"))",
             "pid=$(getpid())", "argv=$(join(args, ' '))"], " "))
     end
 end
 
-function write_run(io, model, horizon, tier, method, n, rep, r; rss = NaN)
-    @printf(io, "%s,%s,%s,%s,%d,%d,%.6f,%d,%d,%.4f,%.6f,%.3e,%.3e,%.6e,%.6e,%.6e,%.6e,%d,%d,%.4e,%.6f,%.6f,%.6f,%.6f,%.6f,%.1f,%s,%s\n",
+function write_run(io, model, horizon, tier, method, n, rep, r; rss = NaN, cutoff)
+    @printf(io, "%s,%s,%s,%s,%d,%d,%.6f,%d,%d,%.4f,%.6f,%.3e,%.3e,%.6e,%.6e,%.6e,%.6e,%d,%d,%.4e,%.6f,%.6f,%.6f,%.6f,%.6f,%.1f,%s,%s,%d,%.0e\n",
         model, horizon, tier, method, n, rep, r.wall, r.nmatvec, r.mK_max, r.mK_mean, r.frac_ceiling,
         r.fin_res_max, r.gres_max, r.max_err, r.final_err, r.E_relerr, r.var, r.chi_max, r.chi_aux_max,
-        r.dtΛ_max, r.t_split..., r.t_expand, rss, replace(r.failed, "," => ";"), COMMIT_TAG)
+        r.dtΛ_max, r.t_split..., r.t_expand, rss, replace(r.failed, "," => ";"), COMMIT_TAG,
+        r.numops, cutoff)
     flush(io)
 end
 
+# Append to `path`, writing `header` to a new file.  An existing file must carry the
+# same header: rows of a changed layout are never appended under an old header
+# (before R-34/R-35 the run CSVs ended at `commit`, and `nmatvec` was KrylovKit's
+# numops; see src/solver_diagnostics.jl).
 function open_csv(path, header)
-    exists = isfile(path)
-    io = open(path, "a")
-    exists || println(io, header)
+    if isfile(path) && filesize(path) > 0
+        old = readline(path)
+        old == header || error("$path has a different header; move it away or use a new outdir:\n  $old")
+        return open(path, "a")
+    end
+    io = open(path, "w")
+    println(io, header)
     return io
 end
 
@@ -423,6 +450,17 @@ function run_batch(jobfile)
         k === nothing && error("line $i of $jobfile has no mode: $line")
         envs = [(kv = split(w, '='; limit = 2); String(kv[1]) => String(kv[2])) for w in words[1:(k - 1)]]
         args = String.(words[k:end])
+        # thread counts are fixed at process start: a JULIA_NUM_THREADS=k line in a batch
+        # would silently run on Threads.nthreads() threads
+        fixed = [kv for kv in envs if kv[1] in ("JULIA_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")]
+        if !isempty(fixed)
+            @printf("[%s] SKIP %d: %s cannot change a running process (threads=%d, blas=%d); run that line as its own process\n",
+                Libc.strftime("%H:%M:%S", time()), i, join(("$k=$v" for (k, v) in fixed), " "),
+                Threads.nthreads(), BLAS.get_num_threads())
+            flush(stdout)
+            touch(joinpath(claim, "failed"))
+            continue
+        end
         outdir = args[1] == "pilot" ? args[4] : args[1] == "scan" ? args[5] :
             error("batch runs pilot and scan lines only: $line")
         mkpath(outdir)
@@ -475,7 +513,7 @@ function run_job(args)
             for method in split(get(ENV, "M7_PILOT_METHODS", "trap,spec6"), ",")
                 lab = "$(model)_$(horizon)_n$(n)_$(label)"
                 r = run_trajectory(method, m, refs, τmax, P, n, cutoff; perstep_io = io, label = lab, kd)
-                write_run(run_io, model, horizon, tier, "$(method)_$(label)", n, 0, r; rss = peak_rss_mib())
+                write_run(run_io, model, horizon, tier, "$(method)_$(label)", n, 0, r; rss = peak_rss_mib(), cutoff)
                 @printf("%-14s n=%d max_err=%.3e frac_ceiling=%.3f mK_max=%d gres_max=%.2e nmatvec=%d wall=%.2f\n",
                     "$(method)_$(label)", n, r.max_err, r.frac_ceiling, r.mK_max, r.gres_max, r.nmatvec, r.wall)
             end
@@ -508,7 +546,7 @@ function run_job(args)
                     prev[(method, n)] <= eps_target ? break : continue
                 end
                 r = run_trajectory(method, m, refs, τmax, P, n, cutoff)
-                write_run(io, model, horizon, tier, method, n, 0, r; rss = peak_rss_mib())
+                write_run(io, model, horizon, tier, method, n, 0, r; rss = peak_rss_mib(), cutoff)
                 @printf("%-7s n=%2d max_err=%.3e final_err=%.3e var=%.2e chi=%d aux=%d nmatvec=%d wall=%.2f %s\n",
                     method, n, r.max_err, r.final_err, r.var, r.chi_max, r.chi_aux_max, r.nmatvec, r.wall, r.failed)
                 flush(stdout)
@@ -523,19 +561,28 @@ function run_job(args)
         n, reps = parse(Int, args[7]), parse(Int, args[8])
         _, cutoff = tier_cutoff(tier)
         refs = reference(m, τmax, P; cache_dir = get(ENV, "M7_CACHE", joinpath(outdir, "cache")))
-        # warm-up (JIT / TTFX excluded): first two panels at n = 1 compile every code path
+        # warm-up (JIT / TTFX excluded): panels 1, 2 and P at n = 1.  Panels 1-2 start
+        # from the product state (spectral :euler / :damped initial guess, :hw endpoint);
+        # panel P then has the largest step from an entangled state, which compiles the
+        # stiff paths (:rhs initial guess, `_modal_endpoint` at c*Λ > 100).
         t0 = time_ns()
-        run_trajectory(method, m, refs, τmax, P, 1, cutoff; npanels = 2)
-        @printf("warm-up (TTFX + two n=1 panels): %.2f s\n", (time_ns() - t0) / 1e9)
-        io = open_csv(joinpath(outdir, "time_runs.csv"), RUN_HEADER)
+        run_trajectory(method, m, refs, τmax, P, 1, cutoff; panels = (1, 2, P))
+        @printf("warm-up (TTFX + n=1 panels 1, 2, %d): %.2f s\n", P, (time_ns() - t0) / 1e9)
+        # rows go to time_runs.csv.part, renamed to time_runs.csv after the last rep, so an
+        # interrupted job (e.g. a SLURM timeout) never leaves a time_runs.csv with fewer reps
+        part = joinpath(outdir, "time_runs.csv.part")
+        io = open(part, "w")
+        println(io, RUN_HEADER)
         for rep in 1:reps
             GC.gc()
             r = run_trajectory(method, m, refs, τmax, P, n, cutoff)
             rss = peak_rss_mib()
-            write_run(io, model, horizon, tier, method, n, rep, r; rss)
+            write_run(io, model, horizon, tier, method, n, rep, r; rss, cutoff)
             @printf("%-7s n=%d rep=%d wall=%.3f max_err=%.3e rss=%.0f MiB\n", method, n, rep, r.wall, r.max_err, rss)
+            flush(stdout)
         end
         close(io)
+        mv(part, joinpath(outdir, "time_runs.csv"); force = true)
     else
         throw(ArgumentError("unknown mode $mode"))
     end
