@@ -94,6 +94,7 @@ function _evolve!(
         push!(log.bond, 0)
         push!(log.numiter, info.numiter)
         push!(log.numops, info.numops)
+        push!(log.ncalls, info.numops)  # exponentiate: KrylovKit counts every call
         push!(log.m_K, info.numops)
         push!(log.normres, Float64(info.normres))
         push!(log.normb, Float64(norm(C)))
@@ -253,7 +254,7 @@ function parallel_bug_step(
             Cbar[k] = _evolve!(logs[k], Lold[k], H[k], R[k + 1], C0[k], h; krylovdim, tol)
         end
     end
-    for lg in logs, f in (:kind, :nsite, :call, :sweep, :bond, :numiter, :numops, :m_K, :normres, :normb,
+    for lg in logs, f in (:kind, :nsite, :call, :sweep, :bond, :numiter, :numops, :ncalls, :m_K, :normres, :normb,
                           :converged, :localdim, :t_env, :t_matvec, :t_local, :t_factor)
         append!(getfield(log, f), getfield(lg, f))
     end

@@ -307,8 +307,12 @@ end
             @test all(lg.m_K .<= kd)
             @test all(lg.nsite .== 2)
             @test lg.sweep == repeat([1, 2]; inner = 2 * (L - 1))
-            @test d.summary.nmatvec == sum(lg.numops)
-            # m_K = numops - 2 for one GMRES cycle (see src/solver_diagnostics.jl)
+            @test d.summary.nmatvec == sum(lg.ncalls)
+            @test d.summary.numops == sum(lg.numops)
+            # KrylovKit's numops omits the scalar-type probe call and the restarts
+            # (one cycle here), so ncalls = numops + 1 and m_K = numops - 2
+            # (see src/solver_diagnostics.jl)
+            @test lg.ncalls == lg.numops .+ max.(lg.numiter, 1)
             @test all((lg.numiter .== 0) .| (lg.m_K .== lg.numops .- 2))
             # global residual vs dense (exact here: maxdim exceeds the full rank)
             c = Δτ / 2
@@ -321,6 +325,21 @@ end
         r_cap = trapezoid_step(H_s, ψ1, 4.0; maxdim = 64, cutoff = 1e-12, krylovdim = 2, spectral_width = Λ, diagnostics = true)
         @test r_cap.info.diag.summary.frac_at_ceiling > 0
         @test r_cap.info.diag.summary.mK_max == 2
+        # with restarts (R-34): KrylovKit does not count the operator application of
+        # each restart, so m_K = numops + numiter - 3 and the ceiling is krylovdim * maxiter
+        r_cap2 = trapezoid_step(
+            H_s, ψ1, 4.0; maxdim = 64, cutoff = 1e-12, krylovdim = 2, gmres_maxiter = 2,
+            gmres_tol = 1e-14, spectral_width = Λ, diagnostics = true
+        )
+        lg2, S2 = r_cap2.info.diag.log, r_cap2.info.diag.summary
+        @test lg2.maxiter == 2
+        @test any(.!lg2.converged .& (lg2.numiter .== 2))
+        @test lg2.ncalls == lg2.numops .+ max.(lg2.numiter, 1)
+        @test all((lg2.numiter .== 0) .| (lg2.m_K .== lg2.numops .+ lg2.numiter .- 3))
+        @test all(lg2.m_K .<= 2 * 2)
+        @test S2.mK_max == 4
+        @test S2.frac_at_ceiling > 0
+        @test S2.frac_at_ceiling == count(.!lg2.converged .& (lg2.m_K .>= 4)) / S2.n_local
 
         # spectral: coupled and Schur, with 2-site + 1-site sweeps (three linsolve calls)
         for solver in (:coupled, :schur)
@@ -335,6 +354,11 @@ end
             @test sort(unique(d.log.nsite)) == [1, 2]
             @test all(d.log.m_K .<= 20)
             @test d.global_rel_residual < 1e-5
+            # final sweep of every linsolve call (every Schur block, R-34)
+            lastsw = Dict(c => maximum(d.log.sweep[d.log.call .== c]) for c in unique(d.log.call))
+            fin = [sw == lastsw[c] for (c, sw) in zip(d.log.call, d.log.sweep)]
+            rel = d.log.normres ./ d.log.normb
+            @test d.summary.final_sweep_max_rel_local_res == maximum(rel[fin .& (d.log.kind .=== :linsolve)])
             if solver === :coupled
                 @test d.global_rel_residual == stage_rel_residual(s1.stage.M, s1.stage.Ψ, s1.stage.rhs)
                 @test unique(d.log.call) == [1, 2, 3]

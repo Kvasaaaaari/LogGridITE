@@ -95,7 +95,7 @@ function replay_dense_trapezoid(prob, ϕ, β, prop; io = nothing, arm = "")
     normalize!(ψ)
     Λ = prob.spectral_width
     wall = 0.0
-    tot = (; nmatvec = Ref(0), nloc = Ref(0), nceil = Ref(0.0), mK_max = Ref(0))
+    tot = (; nmatvec = Ref(0), numops = Ref(0), nloc = Ref(0), nceil = Ref(0.0), mK_max = Ref(0))
     gres_max = 0.0
     for (panel_idx, rng_p) in enumerate(grid.panel_ranges)
         for (sub, k) in enumerate(rng_p)
@@ -123,22 +123,23 @@ function replay_dense_trapezoid(prob, ϕ, β, prop; io = nothing, arm = "")
             ψ = res.state
             S = d.summary
             tot.nmatvec[] += S.nmatvec
+            tot.numops[] += S.numops
             tot.nloc[] += S.n_local
             tot.nceil[] += S.frac_at_ceiling * S.n_local
             tot.mK_max[] = max(tot.mK_max[], S.mK_max)
             gres_max = max(gres_max, d.global_rel_residual)
             if !isnothing(io)
-                @printf(io, "%s,%d,%d,%.10e,%.6e,%.6e,%.6e,%d,%d,%d,%.4f,%.4f,%.4f,%.3e,%.3e,%.3e,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+                @printf(io, "%s,%d,%d,%.10e,%.6e,%.6e,%.6e,%d,%d,%d,%.4f,%.4f,%.4f,%.3e,%.3e,%.3e,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d\n",
                     arm, panel_idx, sub, grid.edges[panel_idx] + sub * dt, dt, c * Λ, δs,
                     S.n_local, S.nmatvec, S.mK_max, S.mK_mean, S.frac_at_ceiling,
                     S.final_sweep_frac_at_ceiling, S.max_rel_local_res,
                     S.final_sweep_max_rel_local_res, d.global_rel_residual, maxlinkdim(ψ),
-                    w, d.t_rhs, S.t_env, S.t_matvec, S.t_gmres_other, S.t_factor)
+                    w, d.t_rhs, S.t_env, S.t_matvec, S.t_gmres_other, S.t_factor, S.numops)
                 flush(io)
             end
         end
     end
-    return (; state = ψ, wall, nmatvec = tot.nmatvec[], n_local = tot.nloc[],
+    return (; state = ψ, wall, nmatvec = tot.nmatvec[], numops = tot.numops[], n_local = tot.nloc[],
         frac_ceiling = tot.nloc[] > 0 ? tot.nceil[] / tot.nloc[] : 0.0,
         mK_max = tot.mK_max[], gres_max, E = real(inner(ψ', H, ψ)))
 end
@@ -170,7 +171,9 @@ function main_probe()
     sub_csv = joinpath(cfg.outdir, "solver_diag_$(prefix)_substeps.csv")
     run_csv = joinpath(cfg.outdir, "solver_diag_$(prefix)_runs.csv")
     io = open(sub_csv, "w")
-    println(io, "arm,panel,substep,tau,dt,c_Lambda,shift,n_local,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_frac_ceiling,max_rel_local_res,final_sweep_max_rel_local_res,global_rel_residual,chi,wall_s,t_rhs,t_env,t_matvec,t_gmres_other,t_factor")
+    println(io, "arm,panel,substep,tau,dt,c_Lambda,shift,n_local,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_frac_ceiling,max_rel_local_res,final_sweep_max_rel_local_res,global_rel_residual,chi,wall_s,t_rhs,t_env,t_matvec,t_gmres_other,t_factor,numops")
+    # nmatvec: operator calls made; numops: KrylovKit's count (no restarts, no scalar-type
+    # probe call; src/solver_diagnostics.jl)
     # first arm = production budget; the rest = ITE_PROBE_KDS x ITE_PROBE_MAXITERS x ITE_PROBE_NSWEEPS
     arms = [(prop0.krylovdim, prop0.gmres_maxiter, prop0.nsweeps)]
     for kd in kds, mi in mis, ns in nsws
@@ -194,13 +197,13 @@ function main_probe()
     # reference arm = largest local budget (kd * maxiter, then kd, then nsweeps)
     ref = results[argmax([(x.kd * x.mi, x.kd, x.ns) for x in results])]
     open(run_csv, "w") do rio
-        println(rio, "arm,krylovdim,gmres_maxiter,nsweeps,wall_s,nmatvec,n_local,frac_ceiling,mK_max,max_global_res,E_rel,double_occ,chi_end,infidelity_vs_ref,ref_arm,provenance,peak_rss_mib")
+        println(rio, "arm,krylovdim,gmres_maxiter,nsweeps,wall_s,nmatvec,n_local,frac_ceiling,mK_max,max_global_res,E_rel,double_occ,chi_end,infidelity_vs_ref,ref_arm,provenance,peak_rss_mib,numops")
         for x in results
             inf = _state_infidelity(x.r.state, ref.r.state)
-            @printf(rio, "%s,%d,%d,%d,%.4f,%d,%d,%.6f,%d,%.3e,%.12e,%.12e,%d,%.6e,%s,%s,%.1f\n",
+            @printf(rio, "%s,%d,%d,%d,%.4f,%d,%d,%.6f,%d,%.3e,%.12e,%.12e,%d,%.6e,%s,%s,%.1f,%d\n",
                 x.arm, x.kd, x.mi, x.ns, x.r.wall, x.r.nmatvec, x.r.n_local, x.r.frac_ceiling,
                 x.r.mK_max, x.r.gres_max, x.r.E, x.D, maxlinkdim(x.r.state), inf, ref.arm,
-                init.provenance, _peak_rss_mib())
+                init.provenance, _peak_rss_mib(), x.r.numops)
         end
     end
     println("Saved $sub_csv")

@@ -200,7 +200,7 @@ named tuple containing `nsweeps` and the final `maxlinkdim`.
 
 With `diagnostics = true` the numerics are unchanged and `info` gains a field
 `diag` with the per-local-solve record `log`
-(`SolverDiagnostics.LocalSolveLog`: `numiter`, `numops`, `m_K`, local
+(`SolverDiagnostics.LocalSolveLog`: `numiter`, `numops`, `ncalls`, `m_K`, local
 residuals, walltime split), its `summary`
 (`SolverDiagnostics.summarize_local_solves`), the walltimes `t_rhs` (A1:
 `apply` + addition) and `t_linsolve` (A2), and the global relative residual

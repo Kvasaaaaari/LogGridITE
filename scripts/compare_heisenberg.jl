@@ -48,23 +48,25 @@ include(joinpath(@__DIR__, "..", "test", "mps_bench", "heisenberg_common.jl"))
 const TAU_KEY_DIGITS = 10
 tau_key(τ::Real) = round(Float64(τ); digits = TAU_KEY_DIGITS)
 
-const SOLVER_DIAG_HEADER = "panel,substep,tau,dt,dt_Lambda,n_local,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_frac_ceiling,max_rel_local_res,final_sweep_max_rel_local_res,global_rel_residual,chi,chi_stage,wall_s,t_rhs_or_setup,t_env,t_matvec,t_gmres_other,t_factor,t_residual"
+const SOLVER_DIAG_HEADER = "panel,substep,tau,dt,dt_Lambda,n_local,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_frac_ceiling,max_rel_local_res,final_sweep_max_rel_local_res,global_rel_residual,chi,chi_stage,wall_s,t_rhs_or_setup,t_env,t_matvec,t_gmres_other,t_factor,t_residual,numops"
 
 """
     solver_diag_row(j, k, τ, dt, Λ, d, χ, χ_stage, te)
 
 One `ITE_SOLVER_DIAG=1` CSV row from the `info.diag` field of
 `trapezoid_step` / `spectral_step` (`SolverDiagnostics`); `te` is the step
-walltime without the global-residual evaluation.
+walltime without the global-residual evaluation.  `nmatvec` counts the operator
+calls made, `numops` KrylovKit's count (which omits restarts and the scalar-type probe
+call; see `src/solver_diagnostics.jl`).
 """
 function solver_diag_row(j, k, τ, dt, Λ, d, χ, χ_stage, te)
     S = d.summary
     t_pre = hasproperty(d, :t_rhs) ? d.t_rhs : d.t_setup
-    return @sprintf("%d,%d,%.10e,%.10e,%.6e,%d,%d,%d,%.4f,%.6f,%.6f,%.3e,%.3e,%.3e,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f",
+    return @sprintf("%d,%d,%.10e,%.10e,%.6e,%d,%d,%d,%.4f,%.6f,%.6f,%.3e,%.3e,%.3e,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d",
         j, k, τ, dt, dt * Λ, S.n_local, S.nmatvec, S.mK_max, S.mK_mean, S.frac_at_ceiling,
         S.final_sweep_frac_at_ceiling, S.max_rel_local_res, S.final_sweep_max_rel_local_res,
         d.global_rel_residual, χ, χ_stage, te, t_pre, S.t_env, S.t_matvec, S.t_gmres_other,
-        S.t_factor, d.t_residual)
+        S.t_factor, d.t_residual, S.numops)
 end
 
 function write_solver_diag_csv(path::AbstractString, lines::Vector{String})

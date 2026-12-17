@@ -25,17 +25,26 @@
 # accessors, `ITensorMPS.operator` and `ITensorMPS.constant_term`, which are
 # the ones `ITensorMPS.linsolve_updater` itself calls (ITensorMPS 0.4).
 #
-# Krylov-vector count (KrylovKit 0.10 `linsolve/gmres.jl`): GMRES applies
-# the operator once for the initial residual, once per Krylov vector of every
-# cycle (a restart re-applies it to the new first vector), and once for the
-# final explicit residual, so
-#   m_K = numops - 2          (numiter >= 1; summed over restart cycles),
-#   m_K = 0                   (numiter == 0: converged before any iteration).
-# A restart that follows a failed explicit-residual check (estimated residual
-# below `tol`, explicit one above) adds one more operator application, so
-# with `maxiter > 1` this count can exceed the vector count by that many.
-# A solve hit the ceiling when it is not converged and built
-# `krylovdim * maxiter` vectors.
+# Operator-call and Krylov-vector counts (KrylovKit 0.10): `KrylovKit.info.numops`
+# undercounts the operator applications of a GMRES `linsolve` in two ways.
+#   (i)  `linsolve(f, b, x0, a0, a1; kwargs...)` calls `apply_scalartype`,
+#        which applies `f` once to `x0` when `Base.promote_op` cannot infer the
+#        scalar type (it cannot for ITensors: `promote_op(inner, ITensor,
+#        ITensor) == Any`); `ITensorMPS.linsolve_updater` pays the same call,
+#        so this is a real cost of every local solve, not one of the wrapper.
+#   (ii) `linsolve/gmres.jl` counts the initial residual (1), the first
+#        Arnoldi vector (1), every `expand!` (1 each) and every explicit
+#        residual (1 each), but not the operator application of
+#        `initialize!(iter, fact)` on each restart.
+# The wrapper therefore counts the calls itself (`ncalls`, which also enters
+# `t_matvec`), and the number of Krylov vectors built over all cycles is
+#   m_K = numops + numiter - 3   (numiter >= 1),   m_K = 0   (numiter == 0),
+# i.e. numops minus the initial and one explicit residual, plus the
+# `numiter - 1` uncounted restarts.  A restart that follows a failed
+# explicit-residual check (estimated residual below `tol`, explicit one
+# above) adds one more explicit residual, so in that rare case m_K exceeds
+# the vector count by one per such restart.  A solve is at the ceiling when
+# it is not converged and built `krylovdim * maxiter` vectors.
 # ---------------------------------------------------------------------------
 module SolverDiagnostics
 
@@ -61,6 +70,10 @@ seconds.  `kind[k]` is `:linsolve` or `:exponentiate`; `nsite[k]` is the
 number of sites of the local problem (0 for the TDVP backward bond step);
 `call[k]` counts the `linsolve`/`tdvp` calls sharing the log, and `sweep[k]`,
 `bond[k]` are taken from the ITensorMPS observer (0 when not observed).
+`numops[k]` is KrylovKit's count; `ncalls[k]` the operator applications
+actually made (see the file header: `ncalls = numops + max(numiter, 1)` for
+a GMRES solve with the scalar-type probe call, `ncalls = numops` for
+`exponentiate`).
 """
 mutable struct LocalSolveLog
     krylovdim::Int
@@ -72,6 +85,7 @@ mutable struct LocalSolveLog
     bond::Vector{Int}
     numiter::Vector{Int}
     numops::Vector{Int}
+    ncalls::Vector{Int}
     m_K::Vector{Int}
     normres::Vector{Float64}
     normb::Vector{Float64}
@@ -89,7 +103,7 @@ end
 
 function LocalSolveLog(; krylovdim::Int, maxiter::Int)
     return LocalSolveLog(
-        krylovdim, maxiter, Symbol[], Int[], Int[], Int[], Int[], Int[], Int[], Int[],
+        krylovdim, maxiter, Symbol[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[],
         Float64[], Float64[], Bool[], Int[], Float64[], Float64[], Float64[], Float64[],
         time_ns(), time_ns(), false, 0
     )
@@ -131,7 +145,7 @@ end
 
 function _record!(
         log::LocalSolveLog, kind::Symbol, nsite::Int, info, normb::Real, localdim::Int,
-        t_start::UInt64, t_end::UInt64, t_mv::UInt64
+        t_start::UInt64, t_end::UInt64, t_mv::UInt64, ncalls::Int
     )
     # A previous solve whose observer call was skipped (e.g. the backward bond
     # step of 1-site TDVP, which shares one observer call with the forward
@@ -141,7 +155,7 @@ function _record!(
     _close_pending!(log, t_start)
     numiter = info.numiter
     numops = info.numops
-    m_K = kind === :linsolve ? (numiter == 0 ? 0 : max(numops - 2, 0)) : numops
+    m_K = kind === :linsolve ? (numiter == 0 ? 0 : max(numops + numiter - 3, 0)) : numops
     push!(log.kind, kind)
     push!(log.nsite, nsite)
     push!(log.call, max(log.ncall, 1))
@@ -149,6 +163,7 @@ function _record!(
     push!(log.bond, 0)
     push!(log.numiter, numiter)
     push!(log.numops, numops)
+    push!(log.ncalls, ncalls)
     push!(log.m_K, m_K)
     push!(log.normres, Float64(info.normres))
     push!(log.normb, Float64(normb))
@@ -163,11 +178,14 @@ function _record!(
     return log
 end
 
-function _timed(A, acc::Base.RefValue{UInt64})
+# Wrap an operator so that its walltime accumulates in `acc` and its calls in
+# `ncall` (every call, including those KrylovKit does not count).
+function _timed(A, acc::Base.RefValue{UInt64}, ncall::Base.RefValue{Int})
     return function (v)
         t0 = time_ns()
         y = A(v)
         acc[] += time_ns() - t0
+        ncall[] += 1
         return y
     end
 end
@@ -178,11 +196,15 @@ function _linsolve_updater(log::LocalSolveLog)
         A = ITensorMPS.operator(problem)
         b = ITensorMPS.constant_term(problem)
         acc = Ref(UInt64(0))
+        ncall = Ref(0)
         x, info = KrylovKit.linsolve(
-            _timed(A, acc), b, init, coefficients[1], coefficients[2]; kwargs...
+            _timed(A, acc, ncall), b, init, coefficients[1], coefficients[2]; kwargs...
         )
         t_end = time_ns()
-        _record!(log, :linsolve, _nsite(problem), info, norm(b), dim(init), t_start, t_end, acc[])
+        _record!(
+            log, :linsolve, _nsite(problem), info, norm(b), dim(init), t_start, t_end, acc[],
+            ncall[]
+        )
         return x, (; info)
     end
 end
@@ -200,13 +222,14 @@ function instrumented_exponentiate_updater(log::LocalSolveLog)
     return function (operator, init; internal_kwargs, kwargs...)
         t_start = time_ns()
         acc = Ref(UInt64(0))
+        ncall = Ref(0)
         state, info = KrylovKit.exponentiate(
-            _timed(operator, acc), internal_kwargs.time_step, init; kwargs...
+            _timed(operator, acc, ncall), internal_kwargs.time_step, init; kwargs...
         )
         t_end = time_ns()
         _record!(
             log, :exponentiate, ITensorMPS.nsite(operator), info, norm(init), dim(init),
-            t_start, t_end, acc[]
+            t_start, t_end, acc[], ncall[]
         )
         return state, (; info)
     end
@@ -254,14 +277,17 @@ end
 
 Aggregate a [`LocalSolveLog`](@ref):
 
-- `n_local`, `nmatvec` (total operator applications), `mK_max`, `mK_mean`;
+- `n_local`, `nmatvec` (operator applications actually made, `sum(ncalls)`),
+  `numops` (KrylovKit's count, `sum(numops)`; smaller than `nmatvec` for
+  GMRES, see the file header), `mK_max`, `mK_mean`;
 - `frac_at_ceiling`: fraction of solves that stopped unconverged after
   `krylovdim * maxiter` Krylov vectors (the silent cap of R-26);
 - `frac_unconverged`, `max_rel_local_res`, `mean_rel_local_res`
   (`‖r_loc‖ / ‖b_eff‖`);
 - `final_sweep_max_rel_local_res`, `final_sweep_frac_at_ceiling`: the same
-  over the last sweep of the last call only (early sweeps start far from the
-  solution, so their local residuals are larger by construction);
+  over the last sweep of every call sharing the log (e.g. every Schur block
+  of a `spectral_step(...; solver = :schur)` panel; early sweeps start far
+  from the solution, so their local residuals are larger by construction);
 - `t_env`, `t_matvec`, `t_gmres_other` (`t_local - t_matvec`), `t_factor`
   (seconds, summed).
 """
@@ -269,7 +295,7 @@ function summarize_local_solves(log::LocalSolveLog)
     n = length(log.numops)
     if n == 0
         return (;
-            n_local = 0, nmatvec = 0, mK_max = 0, mK_mean = 0.0, frac_at_ceiling = 0.0,
+            n_local = 0, nmatvec = 0, numops = 0, mK_max = 0, mK_mean = 0.0, frac_at_ceiling = 0.0,
             frac_unconverged = 0.0, max_rel_local_res = 0.0, mean_rel_local_res = 0.0,
             final_sweep_max_rel_local_res = 0.0, final_sweep_frac_at_ceiling = 0.0,
             t_env = 0.0, t_matvec = 0.0, t_gmres_other = 0.0, t_factor = 0.0,
@@ -282,14 +308,16 @@ function summarize_local_solves(log::LocalSolveLog)
             for (k, c, m) in zip(log.kind, log.converged, log.m_K)
     ]
     lin = log.kind .=== :linsolve
-    last_call = maximum(log.call)
-    in_last = log.call .== last_call
-    last_sweep = maximum(log.sweep[in_last])
-    fin = in_last .& (log.sweep .== last_sweep)
+    last_sweep = Dict{Int, Int}()
+    for (c, sw) in zip(log.call, log.sweep)
+        last_sweep[c] = max(get(last_sweep, c, sw), sw)
+    end
+    fin = [sw == last_sweep[c] for (c, sw) in zip(log.call, log.sweep)]
     fin_lin = fin .& lin
     return (;
         n_local = n,
-        nmatvec = sum(log.numops),
+        nmatvec = sum(log.ncalls),
+        numops = sum(log.numops),
         mK_max = maximum(log.m_K),
         mK_mean = mean(log.m_K),
         frac_at_ceiling = count(at_ceiling) / n,
