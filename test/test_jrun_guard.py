@@ -79,6 +79,30 @@ BLOCKED = [
     ("bash -s <<-EOF\n\tjulia x.jl\n\tEOF", True, "starts julia directly"),
     # cutting a body out must not hide commands after its terminator
     ("cat > f <<'EOF'\nx\nEOF\nnohup julia x.jl &", False, "starts julia directly"),
+    # R-36: a quoted `#` is not a comment
+    ('echo "# hi" && nohup julia x.jl &', False, "starts julia directly"),
+    ("grep -v '#' jobs.txt | xargs -P 8 scripts/jrun x.jl", False, "more than JRUN_SLOTS=3"),
+    # R-36: `time` with options is a wrapper, not a keyword
+    ("time -p nohup julia x.jl", False, "starts julia directly"),
+    ("time -p julia x.jl &", False, "starts julia directly"),
+    ("time -p xargs -P 8 scripts/jrun x.jl", False, "more than JRUN_SLOTS=3"),
+    # R-36: a `<<` in a comment or in quotes is not a here-document
+    ("# cat <<EOF\nnohup julia x.jl &\nEOF", False, "starts julia directly"),
+    ('echo "use <<EOF"\nnohup julia x.jl &\nEOF', False, "starts julia directly"),
+    # R-36: shells reading stdin with operands or option values; here-strings
+    ("bash -s arg1 <<'EOF'\nnohup julia x.jl &\nEOF", False, "starts julia directly"),
+    ("bash -o pipefail <<'EOF'\nnohup julia x.jl &\nEOF", False, "starts julia directly"),
+    ("bash <<< 'nohup julia x.jl &'", True, "starts julia directly"),
+    ("bash <<< 'nohup julia x.jl &'", False, "starts julia directly"),
+    # R-36: wrapper options with non-numeric values
+    ("env -u FOO nohup julia x.jl", False, "starts julia directly"),
+    ("sudo -u root xargs -P 8 scripts/jrun x.jl", False, "more than JRUN_SLOTS=3"),
+    # R-36: quoted parallel/sem templates and command substitutions
+    ("parallel -j 2 'julia {}' ::: a b", False, "under `parallel`"),
+    ("sem -j 3 'julia x.jl'", False, "under `sem`"),
+    ("`julia x.jl` &", False, "starts julia directly"),
+    ("echo $(nohup julia x.jl)", False, "starts julia directly"),
+    ("x=$(julia -e 1) &", False, "starts julia directly"),
 ]
 
 ALLOWED = [
@@ -110,6 +134,17 @@ ALLOWED = [
     ('python3 -c "print(1 << 2)"', True),
     ("bash commented.sh", True),
     ("nohup bash commented.sh > log 2>&1 &", False),
+    # R-36: background status is per pipeline / and-or list, not command-wide
+    ("find . -name '*.tmp' | xargs rm -f && julia --project=. test/runtests.jl", False),
+    ("sleep 1 & julia --project=. -e 1", False),
+    ("nohup scripts/jrun x.jl > log 2>&1 & julia --project=. test/runtests.jl", False),
+    # R-36: parallel/sem options end at the command template; --dry-run runs nothing
+    ("sem --id x scripts/jrun x.jl -P 8", False),
+    ("parallel --dry-run echo ::: 1 2 3 4", False),
+    ("parallel -j 2 scripts/jrun x.jl ::: a b", False),
+    # quoted text is data
+    ("echo 'nohup julia x.jl &'", False),
+    ("echo \"`date`\" && julia --project=. -e 1", False),
 ]
 
 
