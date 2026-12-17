@@ -9,19 +9,24 @@
 # usage (repository root):
 #   uv run python ref/m7_crossover_summary.py --time-jobs > <jobfile>
 #   ref/m7_crossover_time.sh <jobfile> [reps]
-# <jobfile> lines: "<env|-> <model> <horizon> <tier> <method> <n>"; outputs go to
-# outputs/m7_crossover/time/<model>_<horizon>_<tier>_<method>[_<env>]/ (skipped if present).
+# <jobfile> lines: "<env|-> <model> <horizon> <tier> <method> <n>" (<env> one KEY=VAL,
+# e.g. JULIA_NUM_THREADS=4 for a *_mt method); outputs go to
+# $M7_OUT/time/<model>_<horizon>_<tier>_<method>[_<env>]/ (skipped if present;
+# M7_OUT defaults to outputs/m7_crossover, M7_CACHE to $M7_OUT/cache).
 [ -f "$1" ] || { echo "usage: $0 <jobfile> [reps]" >&2; exit 1; }
 jobfile="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 cd "$(dirname "$0")/.." || exit 1
 reps=${2:-3}
 if [ -n "${SLURM_JOB_ID:-}" ]; then launch=julia; else launch=scripts/jrun; fi
+root=${M7_OUT:-outputs/m7_crossover}
+cache=${M7_CACHE:-$root/cache}
 while read -r env model horizon tier method n; do
-  out=outputs/m7_crossover/time/${model}_${horizon}_${tier}_${method}
+  case "$env" in ''|'#'*) continue;; esac
+  out=$root/time/${model}_${horizon}_${tier}_${method}
   [ "$env" != "-" ] && out=${out}_$(echo "$env" | tr '=' '_')
   mkdir -p "$out"
   if [ -s "$out/time_runs.csv" ]; then echo "exists $out"; continue; fi
-  ( export JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 M7_CACHE=outputs/m7_crossover/cache
+  ( export JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 M7_CACHE="$cache"
     [ "$env" != "-" ] && export "$env"
     "$launch" --project=. ref/m7_crossover.jl time "$model" "$horizon" "$tier" "$out" "$method" "$n" "$reps" < /dev/null > "$out/log.txt" 2>&1 )
   echo "done $env $model $horizon $tier $method n=$n"

@@ -8,7 +8,8 @@
 #    upload, unpack in /content/ite, write the commit id to /content/ite/COMMIT.
 # 2. hpc/colab_remote.sh setup, then hpc/colab_remote.sh run out/<tag> '<command>'
 #    through `colab exec --timeout 0` (no idle limit); output is streamed here.
-# 3. Download out/<tag>.tar.gz and unpack it to cluster_results/<tag>/ (no *.jls).
+# 3. Download out/<tag>.tar.gz and unpack it to cluster_results/<tag>/ (no *.jls;
+#    the run log to cluster_results/logs/<tag>.log).
 # 4. Always, also on failure: colab usage; colab stop -s <tag>; colab sessions.
 #
 # Inside <command>, start julia through scripts/jrun (JRUN_SLOTS sized from the
@@ -67,5 +68,9 @@ remote run "COLAB_JOB=$tag hpc/colab_remote.sh run out/$tag $(printf '%q' "$cmd"
 colab download -s "$tag" "/content/ite/out/$tag.tar.gz" "$work/out.tar.gz"
 mkdir -p "cluster_results/$tag"
 tar xzf "$work/out.tar.gz" --exclude='*.jls' -C "cluster_results/$tag"
+# STATUS.md §8 archive rules: the run log holds nothing that is not in the CSVs
+# and manifests, so it goes to the gitignored cluster_results/logs/.
+mkdir -p cluster_results/logs
+[ -f "cluster_results/$tag/log.txt" ] && mv "cluster_results/$tag/log.txt" "cluster_results/logs/$tag.log"
 echo "== cluster_results/$tag:"
 ls -la "cluster_results/$tag"

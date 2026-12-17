@@ -235,7 +235,7 @@ def print_time_jobs(best: dict) -> None:
         base = method.removesuffix("_c15")
         print(f"{env} {model} {horizon} {tier} {base} {hit['n']}")
         if base == "pbugF":
-            print(f"JULIA_NUM_THREADS=4 {model} {horizon} {tier} pbug_mtF {hit['n']}")
+            print(f"JULIA_NUM_THREADS=4 {model} {horizon} {tier} pbugF_mt {hit['n']}")
 
 
 def main(argv: list[str]) -> None:

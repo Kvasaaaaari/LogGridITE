@@ -67,8 +67,99 @@ def base(word: str) -> str:
     return word.rstrip("/").rsplit("/", 1)[-1]
 
 
+HEREDOC_RE = re.compile(
+    r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([A-Za-z_][\w.-]*))"
+)
+
+
+def split_heredocs(cmd: str) -> tuple[str, list[tuple[str, str]]]:
+    """Cut here-document bodies out of a command.
+
+    Returns the command without the bodies and (line, body) pairs, where line is the
+    line holding the `<<` operator.  A body is cut only if its terminator line exists,
+    so a `<<` inside quotes cannot swallow the rest of the command.
+    """
+    lines = cmd.split("\n")
+    out: list[str] = []
+    bodies: list[tuple[str, str]] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        for m in HEREDOC_RE.finditer(line):
+            delim = m.group(2) if m.group(2) is not None else m.group(3)
+            if delim is None:
+                delim = m.group(4)
+            strip_tabs = m.group(1) == "-"
+            end = next(
+                (k for k in range(i, len(lines))
+                 if (lines[k].lstrip("\t") if strip_tabs else lines[k]) == delim),
+                None,
+            )
+            if end is None:
+                continue
+            bodies.append((line, "\n".join(lines[i:end])))
+            i = end + 1
+    return "\n".join(out), bodies
+
+
+def strip_comments(cmd: str) -> str:
+    """Drop `#` comments (a `#` that starts a word, outside quotes) up to the line end.
+
+    Done before lexing so an apostrophe in a comment cannot unbalance the quotes.
+    """
+    out: list[str] = []
+    quote = ""
+    i, n = 0, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and quote == '"' and i + 1 < n:
+                out.append(cmd[i + 1])
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c == "\\" and i + 1 < n:
+            out.append(c + cmd[i + 1])
+            i += 1
+        elif c in "'\"":
+            quote = c
+            out.append(c)
+        elif c == "#" and (i == 0 or cmd[i - 1] in " \t\n;&|()"):
+            while i < n and cmd[i] != "\n":
+                i += 1
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def runs_shell(line: str) -> bool:
+    """True if a shell on this line reads its script from stdin (`bash <<EOF`, `cat <<EOF | sh`)."""
+    try:
+        segments, _ = split_segments(tokenize(HEREDOC_RE.sub(" ", line)))
+    except ValueError:
+        return True  # cannot tell: look at the body
+    for seg in segments:
+        i = 0
+        while i < len(seg) and (ASSIGN_RE.match(seg[i]) or seg[i] in KEYWORDS):
+            i += 1
+        if i == len(seg):
+            continue
+        for j in command_positions(seg, i):
+            if base(seg[j]) in SHELLS:
+                rest = seg[j + 1:]
+                if not any(a.startswith("-") and not a.startswith("--") and "c" in a[1:] for a in rest) \
+                        and not any(not a.startswith("-") for a in rest):
+                    return True
+    return False
+
+
 def tokenize(cmd: str) -> list[str]:
-    cmd = cmd.replace("\\\n", " ")
+    cmd = strip_comments(cmd.replace("\\\n", " "))
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
@@ -215,11 +306,20 @@ class Analyzer:
 
     def command(self, cmd: str) -> Result:
         res = Result()
+        cmd, bodies = split_heredocs(cmd)
         segments, has_amp = split_segments(tokenize(cmd))
         if has_amp:
             res.bg.append("`&`")
         for seg in segments:
             res.merge(self.segment(seg))
+        # A here-document is data, unless a shell on its line runs it as a script.
+        for line, body in bodies:
+            if runs_shell(line):
+                inner = Analyzer(self.cwd, self.depth + 1)
+                try:
+                    res.merge(inner.command(body))
+                except ValueError:
+                    res.merge(fallback(body))
         return res
 
     def segment(self, words: list[str]) -> Result:
@@ -311,8 +411,13 @@ class Analyzer:
 
 
 def fallback(cmd: str) -> Result:
-    """Regex check for text shlex cannot parse (unbalanced quotes, heredocs)."""
+    """Regex check for text shlex cannot parse (unbalanced quotes)."""
     res = Result()
+    cmd, bodies = split_heredocs(cmd)
+    for line, body in bodies:
+        if runs_shell(line):
+            res.merge(fallback(body))
+    cmd = re.sub(r"(^|[\s;&|()])#[^\n]*", r"\1", cmd)
     if re.search(r"(^|[\s;|&(])(nohup|xargs|parallel|sem|setsid|disown)\b", cmd):
         res.bg.append("a batch command (unparsed)")
     if re.search(r"(?<![&>|<])&(?![&>])", cmd):

@@ -50,7 +50,7 @@ run)
         echo "dirty = 0 (git archive of the commit)"
         echo "julia = $(julia --version)"
         echo "threads = julia ${JULIA_NUM_THREADS}, blas ${OPENBLAS_NUM_THREADS}"
-        echo "jrun_slots = ${JRUN_SLOTS:-3}"
+        echo "jrun_slots = ${JRUN_SLOTS:-3} outside the command (a JRUN_SLOTS= inside it wins; see manifest-m7.txt)"
         echo "depot = ${JULIA_DEPOT_PATH:-$HOME/.julia}"
         [ -f setup_times.txt ] && echo "setup = $(cat setup_times.txt)"
         echo "start = $(date -u +%FT%TZ)"

@@ -217,7 +217,7 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                 )
                 if not has_summary and (has_chains or not has_probe):
                     errors.append(f"cluster_results/{p.name} missing metts_summary.csv")
-            if is_m7_dir and not list(p.glob("*_runs.csv")):
+            if is_m7_dir and not list(p.rglob("*_runs.csv")):
                 errors.append(f"cluster_results/{p.name} missing *_runs.csv")
             if not list(p.glob("manifest*.txt")):
                 errors.append(f"cluster_results/{p.name} missing manifest*.txt")

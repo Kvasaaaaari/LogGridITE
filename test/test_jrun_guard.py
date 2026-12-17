@@ -42,6 +42,13 @@ def scripts(tmp_path: Path) -> Path:
         "#!/bin/bash\ncommand -v sem > /dev/null || apt-get install -y parallel time\n"
         "julia --project=. -e 'using Pkg; Pkg.instantiate()'\n"
     )
+    # An apostrophe in a comment must not push the parser into the regex fallback,
+    # and `sem` in a comment is not a fan-out.
+    (tmp_path / "commented.sh").write_text(
+        "#!/bin/bash\n# don't wrap this in sem: inside Slurm it's plain julia\n"
+        "if [ -n \"${SLURM_JOB_ID:-}\" ]; then launch=julia; else launch=scripts/jrun; fi\n"
+        "$launch x.jl\n"
+    )
     return tmp_path
 
 
@@ -66,6 +73,12 @@ BLOCKED = [
     ("bash setup.sh", True, "starts julia directly"),
     ("time nohup julia x.jl", False, "starts julia directly"),
     ("nice -n 5 xargs -P 8 scripts/jrun x.jl", False, "more than JRUN_SLOTS=3"),
+    # a here-document run by a shell is a script
+    ("bash <<'EOF'\nnohup julia x.jl &\nEOF", False, "starts julia directly"),
+    ("cat <<EOF | sh\njulia x.jl\nEOF", True, "starts julia directly"),
+    ("bash -s <<-EOF\n\tjulia x.jl\n\tEOF", True, "starts julia directly"),
+    # cutting a body out must not hide commands after its terminator
+    ("cat > f <<'EOF'\nx\nEOF\nnohup julia x.jl &", False, "starts julia directly"),
 ]
 
 ALLOWED = [
@@ -89,6 +102,14 @@ ALLOWED = [
     ("sudo apt-get install -y parallel", True),
     ("brew install parallel; grep -c xargs notes.txt", True),
     ("bash setup.sh", False),
+    # here-document bodies are data for cat/python/git, not commands
+    ("cat > list.txt <<'EOF'\ndirect.sh\nsetup.sh\nEOF\nxargs git add -- < list.txt", True),
+    ("python3 - <<'EOF'\nimport os  # it's data\nprint('julia x.jl &')\nEOF", True),
+    ("git commit -F - <<EOF\nRun julia x.jl & under nohup\nEOF", True),
+    # a quoted `<<` without a terminator line is not a here-document
+    ('python3 -c "print(1 << 2)"', True),
+    ("bash commented.sh", True),
+    ("nohup bash commented.sh > log 2>&1 &", False),
 ]
 
 

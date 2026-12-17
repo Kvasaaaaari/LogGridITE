@@ -12,10 +12,12 @@
 #   tdvp1t   tdvp1 + truncate!(maxdim, cutoff) after every step
 #   bug      rank-adaptive BUG + expand   ref/bug_mps.jl  (global Krylov expansion every step)
 #   bug1x    rank-adaptive BUG, expand only while maxlinkdim(ψ) == 1 (product start)
-#   pbug     parallel BUG + expand        ref/bug_mps.jl  (serial; `pbug_mt` threaded)
+#   pbug     parallel BUG + expand        ref/bug_mps.jl  (serial; `<pbug variant>_mt` threaded)
 #   pbug1x   parallel BUG, expand only while maxlinkdim(ψ) == 1
 #   <m>F     any of tdvp1/tdvp1t/bug/pbug/bug1x/pbug1x with the uncapped expansion
 #            (Krylov reference vectors at maxdim = MAXDIM instead of maxlinkdim(ψ) + 1)
+#   <m>_mt   pbug, pbugF, pbug1x, pbug1xF with the L local evolutions on
+#            Threads.nthreads() threads (PBUG multi-core column; set JULIA_NUM_THREADS)
 #
 # on the logarithmic panel grid of Zima et al. (panel_edges(τmax, P), n uniform
 # substeps per panel), for
@@ -199,8 +201,11 @@ function _expand(H_s, ψ, cutoff; full::Bool = false)
 end
 
 function step!(method::AbstractString, m, ψ, dt, Λ, cutoff; kd = nothing)
+    threaded = occursin("_mt", method)          # pbugF_mt or the older pbug_mtF
+    threaded && (method = replace(method, "_mt" => ""))
     full = endswith(method, "F")
     full && (method = chop(method))
+    threaded && !(method in ("pbug", "pbug1x")) && throw(ArgumentError("_mt is for PBUG variants only"))
     if method in ("trap", "trap_sw4", "trap_sw1")
         nsw = method == "trap" ? 2 : method == "trap_sw4" ? 4 : 1
         r = trapezoid_step(m.H_s, ψ, dt; maxdim = MAXDIM, cutoff, nsweeps = nsw,
@@ -233,7 +238,7 @@ function step!(method::AbstractString, m, ψ, dt, Λ, cutoff; kd = nothing)
         end
         return ψn, (; S = summarize_local_solves(lg), global_res = NaN, t_excl = 0.0,
             chi_aux = maxlinkdim(ψe), t_expand)
-    elseif method in ("bug", "pbug", "pbug_mt", "bug1x", "pbug1x")
+    elseif method in ("bug", "pbug", "bug1x", "pbug1x")
         t0 = time_ns()
         once = endswith(method, "1x")
         ψe = (!once || maxlinkdim(ψ) == 1) ? _expand(m.H_s, ψ, cutoff; full) : ψ
@@ -241,7 +246,7 @@ function step!(method::AbstractString, m, ψ, dt, Λ, cutoff; kd = nothing)
         r = if method in ("bug", "bug1x")
             rank_adaptive_bug_step(m.H_s, ψe, dt; maxdim = MAXDIM, cutoff, EXP_KW...)
         else
-            parallel_bug_step(m.H_s, ψe, dt; maxdim = MAXDIM, cutoff, threaded = method == "pbug_mt", EXP_KW...)
+            parallel_bug_step(m.H_s, ψe, dt; maxdim = MAXDIM, cutoff, threaded, EXP_KW...)
         end
         return r.state, (; S = summarize_local_solves(r.log), global_res = NaN, t_excl = 0.0,
             chi_aux = r.info.chi_aug, t_expand)
