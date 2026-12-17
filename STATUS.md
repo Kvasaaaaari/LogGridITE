@@ -106,7 +106,7 @@ shared memory; neither agent keeps state elsewhere.
 
 | Agent | Scope | Files | State |
 |---|---|---|---|
-| — | — | — | — |
+| claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -151,6 +151,10 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
+- **R-26–R-33** Review of the two Hubbard roadmap RFCs (linear-solve
+  diagnostics, unsupported numbers, SU(2)-collapse ergodicity, RFC 1 → M8
+  purification, M9 scope, M4 additions, RFC 2 Stage 1 kernel and scope); full
+  text and agreed order in [`COLLAB.md`](COLLAB.md) §6.
 
 ## 8. HPC profile (LMU `kng`)
 
