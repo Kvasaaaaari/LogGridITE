@@ -8,7 +8,7 @@ commit = 1813bece8689c772165851e1d8511057b19c35de
 dirty = 0 (git archive of the commit)
 julia = julia version 1.13.2
 threads = julia 1, blas 1
-jrun_slots = 3 outside the command (a JRUN_SLOTS= inside it wins; see manifest-m7.txt)
+jrun_slots = 3
 depot = /root/.julia
 setup = install_s=30 instantiate_s=73 precompile_s=1
 start = 2026-12-17T19:06:06Z

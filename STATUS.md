@@ -70,7 +70,7 @@ One canonical document per topic; any other place links instead of restating.
 | small-system ED checks (only place for these numbers) | [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | Telum port | [`docs/telum_migration.md`](docs/telum_migration.md), [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md), [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md) |
 | solver background, reference code | [`ref/README.md`](ref/README.md) |
-| cluster jobs, HPC profile | §8, `hpc/*.sbatch` headers, `env/` |
+| compute routing (Mac, Colab, `kng`), cluster jobs, HPC profile | §8, `hpc/*.sbatch` and `hpc/colab_*.sh` headers, `scripts/jrun`, `env/` |
 | dated snapshots (never canonical) | [`reports/README.md`](reports/README.md) |
 
 ## 5. Collaboration: Claude + Antigravity
@@ -100,7 +100,8 @@ shared memory; neither agent keeps state elsewhere.
    in `AGENTS.md` (Claude since 2026-12-12: Julia 1.13.2 via juliaup,
    `julialang.org` reachable, `gh` authenticated).  $L = 100$ runs are
    submitted to `kng` by the user; agents prepare the `sbatch` command and
-   the manifest.
+   the manifest.  Colab High-RAM runs are agent-driven
+   (`hpc/colab_session.sh`, non-timing probes only, §8).
 
 ## 6. Active work
 
@@ -156,7 +157,16 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   purification, M9 scope, M4 additions, RFC 2 Stage 1 kernel and scope); full
   text and agreed order in [`COLLAB.md`](COLLAB.md) §6.
 
-## 8. HPC profile (LMU `kng`)
+## 8. Compute profile (Mac, Colab, LMU `kng`)
+
+| Item | Value |
+|---|---|
+| routing | Mac: `L <= 16` Heisenberg / `L = 8` Hubbard scans and pilots, tests.  Colab High-RAM CPU: non-timing probes that need memory (solver counts, residuals, peak RSS at `L = 100`, `N_B = 29`).  `kng` (SLURM): every timing cited in a report or COLLAB table, within one `hpc/paper_samenode.sbatch` job, and `x86_64` (+MKL) runs; `$WORK` depot, `$SCRATCH` outputs, never compute on login nodes.  No Mac or Colab walltime in tables.  Same routing: `AGENTS.md`, headers of `hpc/colab_{session,remote}.sh` |
+| Mac cap | 16 GiB.  Background or batch julia only through `scripts/jrun` (GNU parallel `sem --id julia-local`, `JRUN_SLOTS` default 3, `--heap-size-hint` 2G); `.claude/hooks/jrun_guard.py` blocks direct starts and fan-out wider than `JRUN_SLOTS`.  Many points in one process (`ref/m7_crossover.jl batch <jobfile>`).  Measured peak RSS of one batch process: 1.86 GiB (`/usr/bin/time -l`, hub8 long ε = 1e-5, 2026-12-17), so 3 slots |
+| Mac outputs | `~/Documents` is mirrored by Google Drive for Desktop, which on 2026-12-17 replaced files still being written (`log.txt`, `scan_runs.csv`) with empty cloud copies (Drive log `.tmp.drivedownload`).  Long runs write under `~/ite-runs/` and finished files are copied into the repository |
+| Colab | `hpc/colab_session.sh <tag> <commit> '<command>'`: `git archive` of a commit (dirty = 0), `colab new --high-mem` (8 vCPU AMD EPYC 7B12, 50 GiB), Julia 1.13.2 via juliaup + GNU parallel (setup 30 s, `Pkg.instantiate` incl. precompile 73 s), `colab exec --timeout 0`, outputs to `cluster_results/<tag>/` (`manifest-colab.txt`, `manifest-m7.txt`; log to `cluster_results/logs/<tag>.log`; no `*.jls`); always `colab usage; colab stop; colab sessions`; never `colab drivemount`.  Dry run `m7-colab-dry`: about 0.02 CU, counts identical to the Mac |
+
+### LMU `kng`
 
 The user works mainly on the Mac and submits jobs on the cluster.  Agent
 shells on the Mac cannot reach the cluster; an agent session on the workstation

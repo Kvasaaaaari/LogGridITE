@@ -17,6 +17,13 @@ part of the production path.  Production code lives in
 | [`custom_linsolver.md`](custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
 | `bench_local.jl` | steady-state timing of dgemm, SVD, DMRG and trapezoid steps at $L = 16$ (dense and QN, 1 and $n$ BLAS threads) for choosing a local machine |
 | `radau_iia_bench.jl` | prototype and benchmark of $p$-stage Radau IIA collocation (Legendre modal basis) vs. Gauss–Legendre collocation; `julia --project=. ref/radau_iia_bench.jl [stage1\|stage2\|all]` |
+| `bug_mps.jl` | rank-adaptive BUG (caterpillar TTN) and parallel BUG steps on MPS, with `SolverDiagnostics.LocalSolveLog` records; reference for the pre-M7 cost audit ([`../reports/m7-cost-audit-2026-12-17.md`](../reports/m7-cost-audit-2026-12-17.md) §2.3, §6.2–6.4) |
+| `m7_crossover.jl` | pre-M7 equal-accuracy harness: trapezoid, spectral, TDVP, BUG/PBUG on the log grid against exact $L = 16$ / $L = 8$ references; modes `pilot`, `scan`, `time`, `batch` (header) |
+| `m7_crossover_summary.py` | tables of the cost-audit report from `m7_crossover.jl` outputs, CSV export to `test/fig/data/m7_crossover_*.csv`, timed-job list (`--time-jobs`) |
+| `m7_crossover_time.sh` | sequential timed reps of a job list (plain julia inside SLURM, `scripts/jrun` otherwise); run by the `m7time` stage of `hpc/paper_samenode.sbatch` |
+| `m7_crossover_time_jobs.txt` | the timed points of the cost-audit report §5.2 (`--time-jobs` output with a header) |
+| `probe_solver_diag.jl` | replay of a METTS Dense-X trapezoid trajectory with solver diagnostics over `krylovdim` × `gmres_maxiter` × `nsweeps` arms (stage `probe_solver_diag` of `hpc/anderson_metts.sbatch`; report §7 a) |
+| `tdvp_backstep_probe.jl` | one 2TDVP step of growing $\Delta\tau$ on $L = 8$ Heisenberg: the backward one-site substep amplifies the upper spectrum in imaginary time (report §6.1) |
 
 ## Local machine benchmark
 
