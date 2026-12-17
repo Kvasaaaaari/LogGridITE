@@ -291,6 +291,73 @@ end
         @test_throws ArgumentError spectral_step(H_s, ψ0, h; p = 4, collocation = :radau_iia, endpoint = :auto)
     end
 
+    @testset "Solver diagnostics (R-26)" begin
+        # ψ1: an entangled state, so the stiff step below has a non-trivial solve
+        ψ1 = trapezoid_step(H_s, ψ0, 0.2; maxdim = 64, cutoff = 1e-12).state
+        ψ1v = mps_to_vector(ψ1)
+        for (Δτ, kd) in ((0.2, 10), (4.0, 2))
+            kw = (; maxdim = 64, cutoff = 1e-12, nsweeps = 2, krylovdim = kd, spectral_width = Λ)
+            r0 = trapezoid_step(H_s, ψ1, Δτ; kw...)
+            r1 = trapezoid_step(H_s, ψ1, Δτ; kw..., diagnostics = true)
+            @test norm(r1.state - r0.state) == 0.0          # numerics unchanged
+            @test !haskey(r0.info, :diag)
+            d = r1.info.diag
+            lg = d.log
+            @test d.summary.n_local == 2 * 2 * (L - 1)       # 2 sweeps x (forward + backward)
+            @test all(lg.m_K .<= kd)
+            @test all(lg.nsite .== 2)
+            @test lg.sweep == repeat([1, 2]; inner = 2 * (L - 1))
+            @test d.summary.nmatvec == sum(lg.numops)
+            # m_K = numops - 2 for one GMRES cycle (see src/solver_diagnostics.jl)
+            @test all((lg.numiter .== 0) .| (lg.m_K .== lg.numops .- 2))
+            # global residual vs dense (exact here: maxdim exceeds the full rank)
+            c = Δτ / 2
+            A = I + c * (Hd - E0 * I)
+            dense_res = norm(A * mps_to_vector(r1.state) - mps_to_vector(r1.rhs)) / norm(mps_to_vector(r1.rhs))
+            @test abs(d.global_rel_residual - dense_res) <= 1e-7 + 1e-3 * dense_res
+            @test d.t_rhs >= 0 && d.t_linsolve >= d.summary.t_matvec
+        end
+        # silent Krylov cap: krylovdim = 2 on the stiff step must hit the ceiling
+        r_cap = trapezoid_step(H_s, ψ1, 4.0; maxdim = 64, cutoff = 1e-12, krylovdim = 2, spectral_width = Λ, diagnostics = true)
+        @test r_cap.info.diag.summary.frac_at_ceiling > 0
+        @test r_cap.info.diag.summary.mK_max == 2
+
+        # spectral: coupled and Schur, with 2-site + 1-site sweeps (three linsolve calls)
+        for solver in (:coupled, :schur)
+            kw = (;
+                p = 4, maxdim = 128, cutoff = 1e-12, spectral_width = Λ, solver, endpoint = :hw_auto,
+                nsweeps = 2, nsweeps_1site = 1, tol_sweep1 = 1e-4, gmres_tol = 1e-8,
+            )
+            s0 = spectral_step(H_s, ψ1, 2.0; kw...)
+            s1 = spectral_step(H_s, ψ1, 2.0; kw..., diagnostics = true, return_stage = solver === :coupled)
+            @test norm(s1.state - s0.state) == 0.0
+            d = s1.info.diag
+            @test sort(unique(d.log.nsite)) == [1, 2]
+            @test all(d.log.m_K .<= 20)
+            @test d.global_rel_residual < 1e-5
+            if solver === :coupled
+                @test d.global_rel_residual == stage_rel_residual(s1.stage.M, s1.stage.Ψ, s1.stage.rhs)
+                @test unique(d.log.call) == [1, 2, 3]
+            end
+        end
+
+        # TDVP: instrumented exponentiate updater leaves the state unchanged
+        tkw = (; nsteps = 1, maxdim = 64, cutoff = 1e-12, updater_kwargs = (; krylovdim = 30, tol = 1e-12, ishermitian = true))
+        for nsite in (1, 2)
+            lg = LocalSolveLog(; krylovdim = 30, maxiter = 1)
+            t1 = tdvp(H_s, -0.3, ψ1; nsite, tkw..., updater = instrumented_exponentiate_updater(lg), (observer!) = timing_observer(lg))
+            t0 = tdvp(H_s, -0.3, ψ1; nsite, tkw...)
+            @test norm(t1 - t0) == 0.0
+            S = summarize_local_solves(lg)
+            # one symmetric sweep: 2-site has 2(L-1) forward + 2(L-2) backward 1-site steps;
+            # 1-site has 2L forward site steps + 2(L-1) backward bond steps
+            @test S.n_local == (nsite == 2 ? 2 * (L - 1) + 2 * (L - 2) : 2 * L + 2 * (L - 1))
+            @test count(==(nsite - 1), lg.nsite) == (nsite == 2 ? 2 * (L - 2) : 2 * (L - 1))
+            @test all(lg.sweep .== 1)
+        end
+        @test linear_rel_residual(H_s, ψ1, ψ1, 1.0, 0.0) < 1e-7
+    end
+
     @testset "Logarithmic grids & pole guards" begin
         edges_p = panel_edges(1024.0, 16)
         @test length(edges_p) == 17

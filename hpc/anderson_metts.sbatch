@@ -37,6 +37,17 @@
 #     sbatch --partition=cluster --array=1-8 --cpus-per-task=1 --mem=12G --time=03:00:00 \
 #     --job-name=aim-probex-U8-b128 hpc/anderson_metts.sbatch
 #
+#   # 5b. Solver-diagnostics probe — does the beta=128 Dense-X trapezoid hit the
+#   #     krylovdim = 10 / nsweeps = 1 GMRES ceiling on late panels? (ref/probe_solver_diag.jl;
+#   #     replays the probe_x_maxdim post-collapse X state with diagnostics = true):
+#   OUT="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-solver-diag" \
+#     ITE_STAGE=probe_solver_diag ITE_U=8 ITE_BETA=128 ITE_MAXDIM=200 ITE_REUSE_DMRG_CACHE=1 \
+#     ITE_DMRG_CACHE_PATH="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls" \
+#     ITE_PROBE_CKPT_DIR="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/checkpoints" \
+#     ITE_PROBE_KDS=10,20,40 ITE_PROBE_MAXITERS=1 ITE_PROBE_NSWEEPS=1,2 \
+#     sbatch --partition=cluster --array=1-2 --cpus-per-task=1 --mem=8G --time=06:00:00 \
+#     --job-name=aim-sdiag-U8-b128 hpc/anderson_metts.sbatch
+#
 #   # 6. Probe B — beta=256 R-21 verification & walltime/saturation gate:
 #   ITE_STAGE=prep ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_REUSE_DMRG_CACHE=1 \
 #     ITE_DMRG_CACHE_PATH="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls" \
@@ -95,14 +106,17 @@ ITE_PREP_MAXDIM_NSWEEPS_CHECK="${ITE_PREP_MAXDIM_NSWEEPS_CHECK:-}"
 ITE_PROBE_CKPT_DIR="${ITE_PROBE_CKPT_DIR:-}"
 ITE_PROBE_MAXDIMS="${ITE_PROBE_MAXDIMS:-200,300,400}"
 ITE_PROBE_N_ALT="${ITE_PROBE_N_ALT:-8}"
+ITE_PROBE_KDS="${ITE_PROBE_KDS:-10,20,40}"
+ITE_PROBE_NSWEEPS="${ITE_PROBE_NSWEEPS:-}"
+ITE_PROBE_MAXITERS="${ITE_PROBE_MAXITERS:-1}"
 ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_PRECOMPILE="${ITE_PRECOMPILE:-0}"
 ITE_WALLTIME_MARGIN_S="${ITE_WALLTIME_MARGIN_S:-600}"
 
 case "$ITE_STAGE" in
-    prep|metts|aggregate|probe_x_maxdim) ;;
+    prep|metts|aggregate|probe_x_maxdim|probe_solver_diag) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use prep, metts, aggregate, or probe_x_maxdim)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use prep, metts, aggregate, probe_x_maxdim, or probe_solver_diag)" >&2
         exit 1
         ;;
 esac
@@ -154,7 +168,8 @@ export ITE_PREP_PROBE_STEPS ITE_PREP_PANEL_LOG ITE_REUSE_DMRG_CACHE ITE_DMRG_CAC
 export ITE_PREP_HOT_CHECK ITE_PREP_COMPARE
 export ITE_PREP_MAXDIM_PROBE ITE_PREP_MAXDIM_MODE ITE_PREP_MAXDIM_NTRAJ
 export ITE_PREP_MAXDIM_WARMUP ITE_PREP_MAXDIM_NSWEEPS_CHECK ITE_WALLTIME_MARGIN_S
-export ITE_PROBE_CKPT_DIR ITE_PROBE_MAXDIMS ITE_PROBE_N_ALT
+export ITE_PROBE_CKPT_DIR ITE_PROBE_MAXDIMS ITE_PROBE_N_ALT ITE_PROBE_KDS ITE_PROBE_MAXITERS
+[ -n "$ITE_PROBE_NSWEEPS" ] && export ITE_PROBE_NSWEEPS
 [ -n "$ITE_NSWEEPS" ] && export ITE_NSWEEPS
 [ -n "$ITE_DYNAMIC_SHIFT" ] && export ITE_DYNAMIC_SHIFT
 
@@ -174,9 +189,11 @@ if [ "$ITE_STAGE" = "aggregate" ] || [ "${SLURM_ARRAY_TASK_ID:-1}" = "1" ]; then
         echo "julia=$(julia --version)"
         echo "threads=$JULIA_NUM_THREADS blas=$OPENBLAS_NUM_THREADS mkl=$MKL_NUM_THREADS threaded_blocksparse=$ITE_THREADED_BLOCKSPARSE precompile_auto=${JULIA_PKG_PRECOMPILE_AUTO:-default}"
         echo "depot=$JULIA_DEPOT_PATH"
-        echo "params=geometry=$ITE_GEOMETRY stepper=$ITE_STEPPER basis=$ITE_BASIS seed=$ITE_SEED_MODE base_seed=$ITE_BASE_SEED NB=$ITE_NB U=$ITE_U beta=$ITE_BETA tau1=$ITE_TAU1 n=$ITE_N p=$ITE_SPECTRAL_P nsweeps=${ITE_NSWEEPS:-default} maxdim=$ITE_MAXDIM cutoff=$ITE_CUTOFF dmrg_nsweeps=$ITE_DMRG_NSWEEPS dmrg_cutoff=$ITE_DMRG_CUTOFF tol=$ITE_GMRES_TOL hybrid_qn=$ITE_HYBRID_QN dynamic_shift=${ITE_DYNAMIC_SHIFT:-default} qn_dynamic_shift=$ITE_QN_DYNAMIC_SHIFT qn_substeps=$ITE_QN_SUBSTEPS steps=$ITE_STEPS_PER_CHAIN burn_in=$ITE_BURN_IN reuse_cache=$ITE_REUSE_DMRG_CACHE cache_path=${ITE_DMRG_CACHE_PATH:-default} hot_check=$ITE_PREP_HOT_CHECK panel_log=$ITE_PREP_PANEL_LOG probe_maxdims=$ITE_PROBE_MAXDIMS probe_n_alt=$ITE_PROBE_N_ALT probe_ckpt_dir=${ITE_PROBE_CKPT_DIR:-none} maxdim_probe=${ITE_PREP_MAXDIM_PROBE:-none} maxdim_mode=$ITE_PREP_MAXDIM_MODE maxdim_ntraj=$ITE_PREP_MAXDIM_NTRAJ maxdim_warmup=$ITE_PREP_MAXDIM_WARMUP nsweeps_check=${ITE_PREP_MAXDIM_NSWEEPS_CHECK:-none}"
+        echo "params=geometry=$ITE_GEOMETRY stepper=$ITE_STEPPER basis=$ITE_BASIS seed=$ITE_SEED_MODE base_seed=$ITE_BASE_SEED NB=$ITE_NB U=$ITE_U beta=$ITE_BETA tau1=$ITE_TAU1 n=$ITE_N p=$ITE_SPECTRAL_P nsweeps=${ITE_NSWEEPS:-default} maxdim=$ITE_MAXDIM cutoff=$ITE_CUTOFF dmrg_nsweeps=$ITE_DMRG_NSWEEPS dmrg_cutoff=$ITE_DMRG_CUTOFF tol=$ITE_GMRES_TOL hybrid_qn=$ITE_HYBRID_QN dynamic_shift=${ITE_DYNAMIC_SHIFT:-default} qn_dynamic_shift=$ITE_QN_DYNAMIC_SHIFT qn_substeps=$ITE_QN_SUBSTEPS steps=$ITE_STEPS_PER_CHAIN burn_in=$ITE_BURN_IN reuse_cache=$ITE_REUSE_DMRG_CACHE cache_path=${ITE_DMRG_CACHE_PATH:-default} hot_check=$ITE_PREP_HOT_CHECK panel_log=$ITE_PREP_PANEL_LOG probe_maxdims=$ITE_PROBE_MAXDIMS probe_n_alt=$ITE_PROBE_N_ALT probe_kds=$ITE_PROBE_KDS probe_maxiters=$ITE_PROBE_MAXITERS probe_nsweeps=${ITE_PROBE_NSWEEPS:-default} probe_ckpt_dir=${ITE_PROBE_CKPT_DIR:-none} maxdim_probe=${ITE_PREP_MAXDIM_PROBE:-none} maxdim_mode=$ITE_PREP_MAXDIM_MODE maxdim_ntraj=$ITE_PREP_MAXDIM_NTRAJ maxdim_warmup=$ITE_PREP_MAXDIM_WARMUP nsweeps_check=${ITE_PREP_MAXDIM_NSWEEPS_CHECK:-none}"
     } | tee "$MANIFEST_FILE"
     cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 fi
 
-julia --project=. scripts/run_anderson_metts.jl "$OUT"
+ENTRY=scripts/run_anderson_metts.jl
+[ "$ITE_STAGE" = "probe_solver_diag" ] && ENTRY=ref/probe_solver_diag.jl
+julia --project=. "$ENTRY" "$OUT"

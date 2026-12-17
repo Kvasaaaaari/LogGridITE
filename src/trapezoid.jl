@@ -45,6 +45,8 @@ using ITensors
 using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
+using ..SolverDiagnostics: LocalSolveLog, instrumented_linsolve, summarize_local_solves,
+                           linear_rel_residual
 
 export trapezoid_rhs, trapezoid_step
 
@@ -163,7 +165,7 @@ end
                    nsweeps=1, krylovdim=10, gmres_maxiter=1, gmres_tol=1e-12,
                    alg="densitymatrix", add_alg=nothing,
                    init_guess=:auto, spectral_width=nothing,
-                   normalize_state=false, outputlevel=0)
+                   normalize_state=false, diagnostics=false, outputlevel=0)
 
 Advance the MPS `ψ` by one implicit trapezoid step of positive imaginary time `Δτ > 0`,
 
@@ -196,6 +198,16 @@ Returns a named tuple `(; state, rhs, info)` with the new MPS `state`, the
 right-hand side `rhs` (useful for residual checks) and a small `info`
 named tuple containing `nsweeps` and the final `maxlinkdim`.
 
+With `diagnostics = true` the numerics are unchanged and `info` gains a field
+`diag` with the per-local-solve record `log`
+(`SolverDiagnostics.LocalSolveLog`: `numiter`, `numops`, `m_K`, local
+residuals, walltime split), its `summary`
+(`SolverDiagnostics.summarize_local_solves`), the walltimes `t_rhs` (A1:
+`apply` + addition) and `t_linsolve` (A2), and the global relative residual
+`global_rel_residual = ‖(a0 I + a1 H)x - b‖ / ‖b‖` of the returned (not yet
+normalized) solution, computed by `SolverDiagnostics.linear_rel_residual` in
+`t_residual` seconds.
+
 See also [`trapezoid_rhs`](@ref) and `ITensorMPS.linsolve`.
 """
 function trapezoid_step(
@@ -213,6 +225,7 @@ function trapezoid_step(
         spectral_width::Union{Nothing, Real} = nothing,
         normalize_state::Bool = false,
         check_hpd_shift::Bool = false,
+        diagnostics::Bool = false,
         outputlevel::Int = 0
     )
     (isfinite(Δτ) && Δτ > 0) || throw(ArgumentError("Δτ must be finite and positive"))
@@ -237,7 +250,9 @@ function trapezoid_step(
         @printf("trapezoid step: Δτ = %.6g, shift = %.6g\n", Δτ, shift)
     end
 
+    t_rhs0 = time_ns()
     b, Hψ_norm = _trapezoid_rhs_with_norm(H, ψ, Δτ; shift, maxdim, cutoff, alg, add_alg)
+    t_rhs = (time_ns() - t_rhs0) / 1e9
 
     x0 = if init_guess === :state
         copy(ψ)
@@ -263,29 +278,42 @@ function trapezoid_step(
     # two-site DMRG sweeps, b projected into the basis of x, and KrylovKit
     # GMRES local solves.  `verbosity = 0` suppresses KrylovKit's warnings
     # when a local GMRES cycle reaches its Krylov dimension before `tol`.
-    x = ITensorMPS.linsolve(
-        H, b, x0, 1 - c * shift, c;
-        nsweeps,
-        maxdim,
-        cutoff,
-        updater_kwargs = (;
-            krylovdim,
-            maxiter = gmres_maxiter,
-            tol = gmres_tol,
-            verbosity = 0,
-        ),
-        outputlevel
+    a0 = 1 - c * shift
+    updater_kwargs = (;
+        krylovdim,
+        maxiter = gmres_maxiter,
+        tol = gmres_tol,
+        verbosity = 0,
     )
+    diag = nothing
+    if diagnostics
+        log = LocalSolveLog(; krylovdim, maxiter = gmres_maxiter)
+        x, t_linsolve = instrumented_linsolve(
+            log, H, b, x0, a0, c; nsweeps, maxdim, cutoff, updater_kwargs, outputlevel
+        )
+        t_res0 = time_ns()
+        global_rel_residual = linear_rel_residual(H, x, b, a0, c)
+        t_residual = (time_ns() - t_res0) / 1e9
+        diag = (;
+            log, summary = summarize_local_solves(log), t_rhs, t_linsolve,
+            global_rel_residual, t_residual,
+        )
+    else
+        x = ITensorMPS.linsolve(
+            H, b, x0, a0, c; nsweeps, maxdim, cutoff, updater_kwargs, outputlevel
+        )
+    end
 
     if normalize_state
         normalize!(x)
     end
 
     χ_fin = maxlinkdim(x)
+    info = (; nsweeps, maxlinkdim = χ_fin, state_maxlinkdim = χ_fin, shift = Float64(shift))
     return (;
         state = x,
         rhs = b,
-        info = (; nsweeps, maxlinkdim = χ_fin, state_maxlinkdim = χ_fin, shift = Float64(shift))
+        info = diagnostics ? merge(info, (; diag)) : info,
     )
 end
 

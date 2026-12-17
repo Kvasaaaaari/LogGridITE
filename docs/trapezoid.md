@@ -409,18 +409,29 @@ One call of `trapezoid_step` performs three operations `[PAPER, App. B]`,
 With $\chi$ fixed, one step costs
 
 $$
-O\!\left(L\,m_K\,D\,\chi^3d^2\right)
+O\!\left(L\,D^2 d\chi^3 + L\,D^3 d^2\chi^2 + L\,d^3\chi^3\right)
++ O\!\left(N_{\mathrm{sw}}\,L\,\big[m_K\,(D\chi^3d^2 + D^2\chi^2d^3) + d^3\chi^3\big]\right)
 \tag{10}
 $$
 
-`[RECON]`: one application of the projected operator per bond is
-$O(D\chi^3d^2)$, the local GMRES does at most $m_K$ of them, and a sweep does
-$O(L)$ bonds.  The paper's empirical statement is stronger than this count:
-the solve cost is approximately *independent of $\Delta\tau$* `[PAPER, App.
-B]` — not measured in this repository.  Combined with (9) the step count is
-$nP=O(\log\tau_{\max})$, giving the $O(\log\tau_{\max})$ total cost quoted in
-the paper's introduction, versus $O(\tau_{\max})$ for a fixed-step explicit or
-TDVP evolution `[PAPER, introduction]`.
+`[RECON]`: the first term is A1, the `densitymatrix` application
+$\hat H|\psi\rangle$ that forms $b$ ($\approx 7$ two-site matvecs per site at
+$d = 2$, $D = 5$, so not negligible); the second is A2, $N_{\mathrm{sw}}$
+two-site sweeps in which ITensorMPS applies the projected operator
+sequentially (left environment, two MPO tensors, right environment;
+$O(D\chi^3d^2 + D^2\chi^2d^3)$ per application), the local GMRES does $m_K$
+applications and every bond ends in a two-site SVD.  The paper's empirical
+statement is stronger than this count: the solve cost is approximately
+*independent of $\Delta\tau$* `[PAPER, App. B]`.  Measured in this repository
+(`trapezoid_step(...; diagnostics = true)`, L = 16 Heisenberg and L = 8
+Hubbard, [`reports/m7-cost-audit-2026-12-17.md`](../reports/m7-cost-audit-2026-12-17.md)
+§4) it is not: the unconstrained $m_K$ grows with $\Delta\tau\,\Lambda$
+(sublinearly), and with the default `krylovdim = 10` and one GMRES cycle the
+local solves hit that ceiling on late panels; a second sweep restores the
+local residual.  Combined with (9) the step count is $nP=O(\log\tau_{\max})$,
+giving the $O(\log\tau_{\max})$ total cost quoted in the paper's
+introduction (up to the slow growth of $m_K$), versus $O(\tau_{\max})$ for a
+fixed-step explicit or TDVP evolution `[PAPER, introduction]`.
 
 ---
 
@@ -457,7 +468,7 @@ TDVP evolution `[PAPER, introduction]`.
 
 ```julia
 using ITensors, ITensorMPS
-include("src/trapezoid.jl"); using .Trapezoid
+include("src/solver_diagnostics.jl"); include("src/trapezoid.jl"); using .Trapezoid
 
 sites = siteinds("S=1/2", 10)          # the chain of test/mps_bench/heisenberg_common.jl
 os = OpSum()
