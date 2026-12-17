@@ -108,6 +108,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
+| claude | Pre-M7 cost audit: solver diagnostics, BUG/PBUG reference, equal-accuracy crossover; local julia cap (`scripts/jrun` + Bash hook) | `src/solver_diagnostics.jl`, `src/{trapezoid,spectral,ImaginaryTimeEvo}.jl`, `test/runtests.jl`, `ref/{bug_mps,m7_crossover,probe_solver_diag,tdvp_backstep_probe}.jl`, `ref/m7_crossover_summary.py`, `ref/m7_crossover_time.sh`, `scripts/compare_heisenberg.jl`, `scripts/jrun`, `hpc/{anderson_metts,paper_samenode}.sbatch`, `hpc/colab_{session,remote}.sh`, `cluster_results/m7-colab-dry/`, `AGENTS.md` routing lines, `STATUS.md` §8, `.claude/settings.json`, `.claude/hooks/jrun_guard.py`, `test/test_jrun_guard.py`, `test/check_repo_hygiene.py`, `test/fig/data/m7_crossover_*.csv`, `reports/m7-cost-audit-2026-12-17.md`, `ref/m7_crossover_time_jobs.txt`, `reports/README.md`, `docs/{spectral,trapezoid,algorithm_overview}.md`, `COLLAB.md` §7 | in progress 2026-12-17; on branch `claude/m7-cost-audit` (not merged); Mac runs done (E4, 45 jobs; outputs copied from `~/ite-runs/m7_crossover/`); Antigravity's pre-M7 review of `b1665d1..f19dba9` (REVISE, R-34–R-42, via the user) fixed after `f19dba9`; the `kng` jobs (timing `m7time`, 40 points; solver-diagnostic probes, report §5.2, §7) run from one worktree of the branch tip, not yet submitted |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -125,7 +126,11 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `f19dba9` (pre-M7 review of
+`b1665d1..f19dba9`, 2026-12-17, delivered through the user: REVISE, R-34–R-42,
+fixed on `claude/m7-cost-audit` after `f19dba9`; at `f19dba9`:
+`check_repo_hygiene.py` 0 issues, `pytest` 66/66, `ruff` clean,
+`julia --project=. test/runtests.jl` 313/313).
 
 ## 7. Open review items and follow-ups
 

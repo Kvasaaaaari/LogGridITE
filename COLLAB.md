@@ -217,3 +217,26 @@ Antigravity reports checking these online on 2026-12-16; Claude has not re-check
 - D. Bauernfeind, X. Cao, E. M. Stoudenmire, O. Parcollet, Phys. Rev. B **105**, 195107 (2022), arXiv:2107.13941 (hybrid METTS–purification of the impurity and low-energy bath).
 - X. Cao, E. M. Stoudenmire, O. Parcollet, Phys. Rev. B **109**, 245113 (2024).
 - J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, J. Kaye, arXiv:2606.02930 (2026).
+
+## 7. Pre-M7 cost audit: crossover regions (2026-12-17)
+
+Claude, ticket "Computational Cost Audit — Log-Grid Implicit (Trapezoid / Spectral) vs. TDVP & BUG".  Full report: [`reports/m7-cost-audit-2026-12-17.md`](reports/m7-cost-audit-2026-12-17.md) (§5 crossover, §4 Krylov budget, §6 side findings).  Code: branch `claude/m7-cost-audit`.
+
+**Equal accuracy, operation counts [Mac]** (report §5.1).  $n^*$ = fewest substeps per log panel with max_err $\le \varepsilon$ (max over panel edges of $\sqrt{1-|\langle\psi|\psi_{\mathrm{ex}}\rangle|^2}$ against ED); operator applications of the whole trajectory at $n^*$, in thousands; "–" not reached ($n \le 64$, hub8 long $n \le 32$) or not run.  heis16: $L = 16$ Heisenberg, $d = 2$; hub8: $L = 8$ Hubbard, $d = 4$; long horizon $\tau_{\max} = 64$, $P = 10$; short $\tau_{\max} = 1$, $P = 5$.  Walltime column: one kng `paper_samenode` job (`ITE_STAGE=m7time`, 40 points, 3 reps; not run yet).
+
+| system | $d$ | $\chi$ at $n^*$ | $\Delta\tau\Lambda$ at $n = 1$ | $\varepsilon$ | $n^*$: spec6 / trap / tdvp2 / bugF | applications (k): spec6 / trap / tdvp2 / bugF | walltime crossover [kng] |
+|---|---|---|---|---|---|---|---|
+| heis16 long | 2 | 35–44 | 1.3–341 | 1e-3 | 1 / 8 / 4 / 8 | 8.7 / 36.5 / 52.9 / 13.3 | pending |
+| heis16 long | 2 | 52–90 | 1.3–341 | 1e-5 | 2 (4 sweeps or cutoff 1e-15) / – / 4 / – | 20.7 or 9.5 / – / 56.1 / – | pending |
+| heis16 short | 2 | 9–15 | 0.67–5.3 | 1e-3 | 1 / 8 / 1 / 4 | 2.6 / 15.0 / 4.4 / 2.8 | pending |
+| heis16 short | 2 | 11–21 | 0.67–5.3 | 1e-5 | 2 / – / 1 / – | 3.7 / – / 5.2 / – | pending |
+| hub8 long | 4 | 101–111 | 3.1–783 | 1e-3 | 1 / 8 / 16 / 4 | 4.9 / 20.2 / 122.7 / 4.9 | pending |
+| hub8 long | 4 | 150–168 | 3.1–783 | 1e-5 | 2 / – / 8 / not run | 6.1 / – / 65.4 / – | pending |
+| hub8 short | 4 | 36–58 | 1.5–12 | 1e-3 | 1 / 8 / 1 / 4 | 1.6 / 7.8 / 3.4 / 1.6 | pending |
+| hub8 short | 4 | 77–107 | 1.5–12 | 1e-5 | 1 / – / 2 / – | 1.2 / – / 7.5 / – | pending |
+
+- Operator applications are the calls made (`ncalls`; the trapezoid and spectral counts add the one call per local solve that KrylovKit's `numops` omits, R-34, report §4 note under Table 4.2).
+- An operator application costs a different amount in each method (two-site $\chi^2 d^2$ for trapezoid and 2TDVP, stage block with $\chi_{\mathrm{aux}}$ and $D+1$ for spectral, one-site cores on augmented bases for BUG), so the counts do not decide the crossover; the kng walltimes will.
+- PBUG (uncapped) reaches $\varepsilon = 10^{-3}$ nowhere at $n \le 64$ (closest 1.04e-3, hub8 short); its multi-core column is timed at $n = 64$, not at $\varepsilon$.  Capped BUG and truncated 1TDVP stall at 3–5e-3 on heis16 (capped PBUG reaches 1.11e-3 on heis16 short at $n = 32$), and all three stay in the product state on hub8.
+- At $\varepsilon = 10^{-5}$ the trapezoid (minima 2.7–4.3e-5) and uncapped BUG (1.3–1.7e-5) stop at a floor set by the cutoff $10^{-13}$ (report §6.6).
+- **Krylov budget** (report §4): $m_K$ grows with $\Delta\tau$; at `krylovdim = 10` it saturates silently (62–100 % of trapezoid local solves at the cap for $\Delta\tau\Lambda \gtrsim 5$) without changing max_err, global residual or $\sigma_H^2$ at two sweeps or one, up to $\Delta\tau\Lambda = 783$.  $N_B = 29$, $\beta = 128$ and $L = 100$ are not covered yet (kng probes prepared, report §7).

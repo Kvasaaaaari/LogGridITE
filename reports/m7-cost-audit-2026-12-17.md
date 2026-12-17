@@ -2,8 +2,10 @@
 
 Date: 2026-12-17.  Agent: claude.  Scope: the pre-M7 verification ticket
 "Computational Cost Audit — Log-Grid Implicit (Trapezoid / Spectral) vs. TDVP
-& BUG".  Code: branch `claude/m7-cost-audit` (`e289a3d` = `b1665d1` + four commits);
-the report itself is still edited in the working tree.
+& BUG".  Code: branch `claude/m7-cost-audit` (`b1665d1` + the audit commits; the Mac
+runs used `e289a3d`, and the R-34–R-42 fixes of Antigravity's review of
+`b1665d1..f19dba9` follow `f19dba9`).  The kng jobs of §5.2 and §7 run from
+one worktree of the branch tip (§7).
 
 **Run status and platforms (2026-12-17).**  The local runs were stopped on
 the user's instruction after the Mac ran out of memory.  Interrupted runs are
@@ -19,9 +21,9 @@ $n_{\max}$ are read from `outputs/_interrupted/m7_crossover/` (inventory:
 `INVENTORY.md` there) and carry status *stopped* in the summary tables (§9).
 hub8 short, `tdvp1t`, every `*_sw4` arm but heis16 long spec6, the cutoff
 floor checks, the `bugF`/`pbugF` arms of heis16 short and hub8 (the heis16
-long uncapped-expansion numbers come from the `*_oldexpand` scans), 9 of the
-12 heis16 `nsweeps = 1` pilot runs and the hub8 one did not run or finish
-before the stop.  They ran afterwards on the Mac (E4, 20:23–20:53, and three
+long uncapped-expansion numbers come from the `*_oldexpand` scans) and 9 of
+the 12 `nsweeps = 1` pilot runs (heis16 $n = 4$ and all six hub8 runs) did
+not run or finish before the stop.  They ran afterwards on the Mac (E4, 20:23–20:53, and three
 cutoff-$10^{-15}$ single points, E4b): 45 jobs, none failed, from a clean
 detached worktree of `e289a3d` through `scripts/jrun`, three
 `ref/m7_crossover.jl batch` processes on one shared job list.  Peak RSS per
@@ -51,7 +53,10 @@ Platform tags: **[Mac]** Apple M4 runs of this audit (operation counts,
 residuals, errors, ranks and, for E4 rows, peak RSS); **[Colab]** Colab
 High-RAM CPU (non-timing probes; so far the dry run `cluster_results/m7-colab-dry/`:
 heis16 short trapezoid $n = 1$ at `krylovdim` 10/20/40, whose `nmatvec`,
-$\max\epsilon$ and global residual equal the Mac rows to all printed digits);
+$\max\epsilon$ and global residual equal the Mac rows to all printed digits;
+run at `1813bec`, whose `hpc/colab_remote.sh` writes `jrun_slots` from the
+environment outside the command, 3, while the command set `JRUN_SLOTS=1`, as
+`manifest-m7.txt` records);
 **[kng]** LMU `kng`
 cluster (every timing of §5 and of the COLLAB table, from one
 `hpc/paper_samenode.sbatch` job, not yet run; earlier results quoted from
@@ -74,8 +79,10 @@ errors and RSS.
 1. **Theory [theory] (§2).**  With the sequential contraction order of
    ITensorMPS the two-site matvec costs $2Dd^2\chi^3 + 2D^2d^3\chi^2$; the
    $O(\chi^3 d^4)$ figure belongs to a pre-merged two-site MPO contracted
-   environment-first, an order the code does not use, which is $d^2/2$
-   times the sequential $\chi^3$ term (1.8× at $d = 2$, 6.6× at $d = 4$).
+   environment-first, an order the code does not use: its $Dd^4\chi^3$ term
+   is $d^2/2$ times the sequential $\chi^3$ term (2.0× at $d = 2$, 8.0× at
+   $d = 4$), and with all its terms it costs 2.4× / 7.3× the sequential
+   matvec at $\chi = 108$ (§2.2).
    `docs/spectral.md` §5.2 is corrected (it also omitted the two-site SVD,
    $\approx 13\,d^3\chi^3$).  No repository document calls coupled spectral
    "zero inflation"; the prior comparison note did, wrongly: its stage bond
@@ -92,19 +99,22 @@ errors and RSS.
    and at `krylovdim = 10` it saturates silently: for
    $\Delta\tau\Lambda \gtrsim 5$, 62–100 % of the trapezoid local solves stop
    unconverged at 10 vectors.  With two sweeps, and with one, this changes
-   neither max_err nor the global residual nor $\sigma_H^2$ on heis16 and
-   hub8 up to $\Delta\tau\Lambda = 783$; `krylovdim = 40` costs 1.0–1.7× the
-   operator applications for the same error.  Not covered: the $N_B = 29$,
+   neither max_err nor the global residual on heis16 and hub8 up to
+   $\Delta\tau\Lambda = 783$, except spectral $n = 1$ on the long horizon
+   (hub8 max_err 6.756e-5 at kd = 10 vs. 6.543e-5, heis16 global residual
+   2.30e-3 vs. 2.19e-3), and $\sigma_H^2$ stays within 0.4 %;
+   `krylovdim = 40` costs 1.0–1.6× the operator applications for the same
+   error.  Not covered: the $N_B = 29$,
    $\beta = 128$ late panels and $L = 100$ (kng probes, §7).
 4. **Equal accuracy [Mac counts] (§5.1).**  At $\varepsilon = 10^{-3}$
    spectral needs one substep per panel on all four systems, the trapezoid
    eight, 2TDVP one to sixteen (on the long horizon set by the
    backward-substep instability, §6.1), uncapped BUG four to eight;
-   spectral $p = 6$ uses 4.1–6.0× fewer operator applications than the
+   spectral $p = 6$ uses 4.1–5.8× fewer operator applications than the
    trapezoid.  At $\varepsilon = 10^{-5}$ spectral needs one or two
    substeps (heis16 long: two with four sweeps or cutoff $10^{-15}$,
    otherwise a floor at 1.05e-5), 2TDVP one to eight, while the trapezoid
-   (minima 2.7e-5 to 4.4e-5) and uncapped BUG (1.3e-5 to 1.7e-5) stop at a
+   (minima 2.7e-5 to 4.3e-5) and uncapped BUG (1.3e-5 to 1.7e-5) stop at a
    cutoff-set floor.  Operator applications are not costs (local problem
    sizes differ, §2); the walltime crossover comes from the kng job.
 5. **BUG and PBUG [Mac] (§6.2–6.4, §6.7).**  With the library-default
@@ -112,8 +122,8 @@ errors and RSS.
    leaves the Néel product state on hub8; without the cap BUG falls
    3.5–5× per doubling of $n$ to 2.8e-4 (heis16 long, $n = 8$).  PBUG
    reaches $\varepsilon = 10^{-3}$ nowhere at $n \le 64$ (closest 1.04e-3,
-   hub8 short).  Repeated PBUG runs differ by up to ±9 % (BUG about 1 %);
-   four threads give results inside that spread.
+   hub8 short).  Repeated PBUG runs differ by up to ±7 % (BUG about 1 %);
+   four threads give results comparable to that spread (3 runs).
 6. **Error floor at $\varepsilon = 10^{-5}$ [Mac] (§6.6).**  Set mainly by
    the cutoff $10^{-13}$, not by the Krylov budget or the sweep count: at
    cutoff $10^{-15}$ the trapezoid keeps second order down to 1.02e-5
@@ -167,16 +177,22 @@ measurements quoted from `ref/mps_solvers_and_stiffness.md`.
 | BUG K-step core $(2\chi, d, \chi)$ | $6Dd\chi^3 + 2D^2d^2\chi^2$ | 1.42× | 0.66× |
 | two-sided augmented core $(2\chi, d, 2\chi)$ | $16Dd\chi^3 + 4D^2d^2\chi^2$ | 3.75× | 1.73× |
 | one-sided core $(a\chi, d, \chi)$, $a = 3, 4$ | $(a^2+a)Dd\chi^3 + aD^2d^2\chi^2$ | 2.81×, 4.66× | 1.30×, 2.14× |
-| two-sided core $(a\chi, d, a\chi)$, $a = 3, 4$ | $2a^3Dd\chi^3 + a^2D^2d^2\chi^2$ | 12.6×, 29.6× | 5.7×, 13.5× |
+| two-sided core $(a\chi, d, a\chi)$, $a = 3, 4$ | $2a^3Dd\chi^3 + a^2D^2d^2\chi^2$ | 12.5×, 29.6× | 5.7×, 13.5× |
 | spectral bulk two-site, $D+1$, $\chi_s = 145 / 161 / 200$ | $2(D{+}1)d^2\chi_s^3 + 2(D{+}1)^2d^3\chi_s^2$ | 2.88× / 3.91× / 7.39× | 2.76× / 3.71× / 6.91× |
 | two-site SVD $(d\chi)\times(d\chi)$ | $\approx 13\,d^3\chi^3$ | 2.38× | 3.55× |
 | BUG basis QR $[U \mid K]$, $(2\chi d)\times 2\chi$ | $\approx 8d\chi^3 - \tfrac{8}{3}\chi^3$ | 0.31× | 0.12× |
 | BUG truncation SVD $(2\chi d)\times 2\chi$ | $\approx 16d\chi^3 + 88\chi^3$ | 2.75× | 0.65× |
-| `apply(H, ψ; alg = "densitymatrix")`, per site | $\approx 4D^2d\chi^3 + 4D^3d^2\chi^2 + 13d^3\chi^3$ | 7.38× | 6.55× |
-| environment-first order with pre-merged $W_jW_{j+1}$ | $Dd^4\chi^3$ | 1.83× | 6.55× |
+| `apply(H, ψ; alg = "densitymatrix")`, per site | $3D^2d\chi^3 + (Dd^2 + 4Dd + c_{\mathrm{eig}}d^3)\chi^3 + (2D^3d^2 + 2D^2d^2)\chi^2$ | 5.6× (5.4×) | 3.8× (3.5×) |
+| environment-first order with pre-merged $W_jW_{j+1}$ | $Dd^4\chi^3 + Dd^2\chi^3 + D^2d^4\chi^2$ | 2.37× | 7.32× |
 
 (Ratios are to the two-site matvec in the same column; computed with the
-formulas in this table.)
+formulas in this table.  `densitymatrix` row, from the contraction sequence
+of `ITensorMPS/src/mpo.jl` (`_contract_densitymatrix`, ITensorMPS 0.4):
+left environment $E_j$ ($2D^2d\chi^3 + 2D^3d^2\chi^2$), density matrix
+$\rho = E_{j-1}RR_c$ ($D^2d\chi^3 + Dd^2\chi^3$), Hermitian `eigen` of the
+$(d\chi)\times(d\chi)$ $\rho$ ($c_{\mathrm{eig}}d^3\chi^3$, $c_{\mathrm{eig}}
+\approx 2$–3; ratios for $c_{\mathrm{eig}} = 3$, in parentheses for 2) and
+the two right-environment updates ($4Dd\chi^3 + 2D^2d^2\chi^2$).)
 
 ### 2.3 Cost per time step or panel
 
@@ -217,8 +233,8 @@ Per step means one full time step of size $\Delta\tau$ on the whole chain.
   $N_{\mathrm{sw}}(L-1)\,[m_K\,\mathrm{mv}_2 + \mathrm{SVD}_2 + \mathrm{env}]$
   (`ITensorMPS.linsolve`, `nsite = 2`; projecting $b$ adds
   $O(d^2\chi^3)$ per bond).  At $L = 100$, $d = 2$, $D = 5$ the A1
-  `densitymatrix` apply alone is $\approx 7.4$ two-site matvecs per site,
-  i.e. comparable to one sweep at $m_K \approx 7$.
+  `densitymatrix` apply alone is $\approx 5.4$–5.6 two-site matvecs per site,
+  i.e. comparable to one sweep at $m_K \approx 5$–6.
 - **Coupled spectral, Option 1** (`src/spectral.jl`, order $2p$, $L+1$ sites):
   $N_{\mathrm{sw},2}\,(L)\,[m_K\,\mathrm{mv}_2(D{+}1, \chi_s) + \mathrm{SVD}_2(\chi_s) + \mathrm{env}]
   + N_{\mathrm{sw},1}\,(L{+}1)\,[m_K\,\mathrm{mv}_1(D{+}1, \chi_s) + \mathrm{QR} + \mathrm{env}]$
@@ -248,8 +264,10 @@ either form.
   $2Dd^2\chi^3 + 2D^2d^3\chi^2$.  No $d^4$ appears.
 - $Dd^4\chi^3$ is the cost of a different order: pre-merge $W_jW_{j+1}$
   (physical dimension $d^2$), contract it with an environment first, then
-  apply the result to $\Theta$.  That order is $d^2/2$ times the sequential
-  $\chi^3$ term: 1.8× at $d = 2$ and 6.6× at $d = 4$ (§2.2 last row).  The
+  apply the result to $\Theta$.  Its leading term is $d^2/2$ times the
+  sequential $\chi^3$ term, 2.0× at $d = 2$ and 8.0× at $d = 4$; with its own
+  subleading terms $Dd^2\chi^3 + D^2d^4\chi^2$ the whole order costs 2.37× /
+  7.32× the sequential two-site matvec at $\chi = 108$ (§2.2 last row).  The
   "spectral summary note" figure $O(\chi^3 d^4)$ is therefore an upper bound
   for a contraction order ITensorMPS does not use, not the cost of
   `spectral_step`.
@@ -298,7 +316,7 @@ each term by its sector factor):
 | `ProjMPO` environment cache (both sides) | $\approx L\,D\,\chi^2$ | 47 MB |
 | same, spectral at $\chi_s = 200$, $D+1$ | $(L{+}1)(D{+}1)\chi_s^2$ | 194 MB |
 | GMRES basis (`krylovdim` $k$) | $(k{+}1)\,d^2\chi^2$ | 4.1 MB ($k = 10$); spectral $k = 15$, $\chi_s = 200$: 20 MB |
-| Lanczos basis in `exponentiate` (`krylovdim` $k$) | $(k{+}1)\,d^2\chi^2$ (2TDVP) | 11.5 MB ($k = 30$) |
+| Lanczos basis in `exponentiate` (`krylovdim` $k$) | $(k{+}1)\,d^2\chi^2$ (2TDVP) | 11.6 MB ($k = 30$) |
 | intermediate $L\cdot\Theta$ in a two-site matvec | $D\,d^2\chi^2$ | 1.9 MB |
 | `densitymatrix` apply environments (trapezoid A1, global Krylov expansion) | $L\,D^2\chi^2$ | 233 MB |
 | BUG environments on augmented bases | $\approx 4\,L\,D\,\chi_e^2$ | 4× the `ProjMPO` cache at $\chi_e$ |
@@ -317,7 +335,7 @@ Krylov bases.
 | BUG "8χ³" SVD | The augmented-basis QR/SVD acts on a $(2\chi d)\times 2\chi$ matrix: $O(d\,(2\chi)^3) = 8d\chi^3$ — the factor $d$ is missing.  Against the two-site SVD $O(d^3\chi^3)$ the ratio is $8/d^2$: BUG's factorization is 2× costlier at $d = 2$ and 2× cheaper at $d = 4$ in leading order (with the R-SVD constants of §2.2: 1.15× and 0.18×). |
 | PBUG rank-χ S-step | Yes: all local problems use the old rank-$\chi$ (here $\chi_e$) bases; the augmented $2\chi$ object is assembled, not evolved.  Not implemented: step rejection; second-order pre-augmentation. |
 | Second-order PBUG 2χ → 3χ/4χ | Cost factor depends on whether the augmentation is one- or two-sided (§2.2 rows): 6×/10× or 27×/64× of the one-site matvec. |
-| Trapezoid "A1 `apply + add`" | A1 is not negligible: at $L = 100$, $d = 2$ the `densitymatrix` apply is $\approx 7.4$ two-site matvecs per site (§2.3). |
+| Trapezoid "A1 `apply + add`" | A1 is not negligible: at $L = 100$, $d = 2$ the `densitymatrix` apply is $\approx 5.4$–5.6 two-site matvecs per site (§2.3). |
 | Spectral $\chi_{\mathrm{stage}} = r_{\mathrm{mode}}\chi$ | Consistent with the repository documents and §2.5. |
 | Spectral GMRES vs. Hermitian Lanczos | The stage operator is non-Hermitian, so GMRES is required.  Trapezoid's operator is Hermitian (CG-eligible); not exploited. |
 | $O(\chi^3 d^4)$ vs. §5.2 | §2.4: $d^4$ arises only for a pre-merged two-site MPO with environment-first order; ITensorMPS's order gives $d^2\chi^3$ and $d^3\chi^2$; §5.2 corrected. |
@@ -332,9 +350,19 @@ ITensor/KrylovKit only, opt-in through `diagnostics = true` on
 TDVP/BUG harnesses):
 
 - **Per local solve** (`LocalSolveLog`): KrylovKit `numiter`, `numops`,
-  $m_K = \texttt{numops} - 2$ for GMRES (one operator application for the
-  initial residual and one for the final residual are not Krylov vectors;
-  $m_K = 0$ when `numiter = 0`), the absolute and relative local residual
+  the operator calls actually made (`ncalls`, counted by the timing wrapper)
+  and $m_K = \texttt{numops} + \texttt{numiter} - 3$ for GMRES ($m_K = 0$
+  when `numiter = 0`).  KrylovKit 0.10's `numops` misses two kinds of call:
+  the scalar-type probe `apply_scalartype` makes once per `linsolve` for
+  ITensor arguments (`promote_op(inner, ITensor, ITensor) == Any`; the
+  default `ITensorMPS.linsolve_updater` pays it too), and the operator
+  application of `initialize!` at each restart.  So
+  `ncalls = numops + max(numiter, 1)`, and of the `numops` calls one is the
+  initial residual and one the final explicit residual (a restart after a
+  failed explicit-residual check adds one more, so $m_K$ can exceed the vector
+  count by one per such restart).  `nmatvec` in the summary is `sum(ncalls)`
+  (R-34; before it was `sum(numops)`, see the note under Table 4.2).  Also
+  recorded: the absolute and relative local residual
   `normres / ‖b_loc‖`, `converged`, the local dimension, sweep and bond, and
   the walltime split: environment/projection time before the solve
   (`t_env`), time inside the operator (`t_matvec`), the remainder of the
@@ -343,7 +371,13 @@ TDVP/BUG harnesses):
   environment update, closed by an `ITensorMPS` observer).
 - **Ceiling flag:** a solve is "at the ceiling" when it is unconverged and
   $m_K \ge$ `krylovdim · maxiter`, i.e. KrylovKit stopped because the budget
-  ran out, silently under `verbosity = 0`.
+  ran out, silently under `verbosity = 0`.  With $m_K = \texttt{numops} - 2$
+  (the form before R-34) a solve with `maxiter` $\ge 2$ that ran all its
+  cycles counted `krylovdim · maxiter − (maxiter − 1)` vectors and was never
+  flagged; every Mac run of this report used `gmres_maxiter = 1`, where both
+  forms agree.  The final-sweep fields cover the last sweep of every
+  `linsolve` call sharing the log (every Schur block under
+  `solver = :schur`; before, only the last call).
 - **Per step:** `global_rel_residual` $= \|(a_0 I + a_1 H)x - b\|/\|b\|$ for
   trapezoid (exact inner-product expansion, `linear_rel_residual`; floor
   $\approx 10^{-8}$ from cancellation) and $\|\mathcal M\Psi - \Psi_0\|/\|\Psi_0\|$
@@ -356,8 +390,11 @@ TDVP/BUG harnesses):
   states with diagnostics on and off (trapezoid, spectral coupled and Schur,
   2TDVP, 1TDVP), the local-solve counts ($2\cdot N_{\mathrm{sw}}(L-1)$ for a
   two-site linsolve; $2(L-1) + 2(L-2)$ and $2L + 2(L-1)$ for 2TDVP and 1TDVP),
-  $m_K \le$ `krylovdim`, $m_K = \texttt{numops} - 2$, the global residual
-  against a dense residual, and that `krylovdim = 2` is flagged as ceiling.
+  $m_K \le$ `krylovdim`, `ncalls = numops + max(numiter, 1)`,
+  $m_K = \texttt{numops} + \texttt{numiter} - 3$, the global residual
+  against a dense residual, that `krylovdim = 2` is flagged as ceiling with
+  `gmres_maxiter` 1 and 2 ($m_K = 4$ at the ceiling for the latter), and the
+  final-sweep residual over all calls.
 - **Drivers:** `scripts/compare_heisenberg.jl` gains `ITE_SOLVER_DIAG=1`
   (writes `*_solverdiag.csv` next to each trapezoid/spectral CSV; the
   global-residual time is subtracted from the reported `t`);
@@ -409,17 +446,27 @@ kd = 10 / 20 / 40; "(all)" = the same value for the three.
 
 | run | operator applications (ratio kd 40 : kd 10) | ceiling | final-sweep max local res. | max global res. | max_err | $\sigma_H^2$ |
 |---|---|---|---|---|---|---|
-| heis16 long, trap, $n=1$ | 5388 / 7243 / 9048 (1.68×) | 0.49 / 0.28 / 0.06 | 5.7e-8 / 3.4e-9 / 1.7e-12 | 1.583e-3 (all) | 4.7776e-2 (all) | 6.652e-4 (all) |
-| heis16 long, trap, $n=4$ | 17855 / 21811 / 22933 (1.28×) | 0.28 / 0.11 / 0 | 2.7e-9 / 4.5e-11 / 1.0e-12 | 4.33e-4 (all) | 2.4308e-3 (all) | 3.633e-8 (all) |
-| heis16 long, spec6, $n=1$ | 6120 / 7718 / 8412 (1.37×) | 0.24 / 0.11 / 0.001 | 4.2e-7 / 2.1e-8 / 1.0e-9 | 2.30e-3 / 2.19e-3 / 2.19e-3 | 8.9748e-5 (all) | 1.835e-8 / 1.840e-8 / 1.840e-8 |
-| heis16 long, spec6, $n=4$ | 17158 / 18749 / 18839 (1.10×) | 0.09 / 0.007 / 0 | 1.2e-7 / 3.7e-9 / 1.0e-9 | 5.54e-4 (all) | 2.0506e-4 (all) | 1.833e-7 (all) |
-| heis16 short, trap, $n=1$ | 2327 / 2482 / 2482 (1.07×) | 0.17 / 0 / 0 | 2.2e-11 / 1.2e-12 / 1.2e-12 | 4.35e-5 (all) | 4.7668e-2 (all) | 0.240 (all) |
-| heis16 short, trap, $n=4$ | 7093 (all) (1.00×) | 0 (all) | 1.1e-12 (all) | 3.63e-5 (all) | 2.4280e-3 (all) | 0.287 (all) |
-| heis16 short, spec6, $n=1$ / $n=4$ | 2085 / 5721 (all) (1.00×) | 0 (all) | 9.8e-10 / 1.0e-9 (all) | 3.23e-5 / 4.68e-5 (all) | 7.2424e-5 / 2.1123e-4 (all) | 0.290 (all) |
-| hub8 long, trap, $n=1$ | 2916 / 3986 / 4858 (1.67×) | 0.71 / 0.38 / 0.15 | 1.9e-7 / 6.8e-9 / 4.2e-10 | 1.76e-3 (all) | 4.5094e-2 (all) | 6.470e-4 (all) |
-| hub8 long, trap, $n=4$ | 9913 / 12536 / 14533 (1.47×) | 0.44 / 0.21 / 0.02 | 3.0e-8 / 8.3e-10 / 2.1e-12 | 5.93e-4 (all) | 2.1544e-3 (all) | 1.546e-7 / 1.546e-7 / 1.550e-7 |
-| hub8 long, spec6, $n=1$ | 3512 / 4393 / 5203 (1.48×) | 0.30 / 0.16 / 0.03 | 1.6e-6 / 1.1e-7 / 2.2e-9 | 4.53e-3 (all) | 6.756e-5 / 6.543e-5 / 6.543e-5 | 1.570e-7 (all) |
-| hub8 long, spec6, $n=4$ | 9936 / 11689 / 12249 (1.23×) | 0.15 / 0.04 / 0 | 3.5e-7 / 2.3e-8 / 1.0e-9 | 1.10e-3 (all) | 1.4452e-4 (all) | 7.311e-7 / 7.339e-7 / 7.339e-7 |
+| heis16 long, trap, $n=1$ | 5988 / 7843 / 9648 (1.61×) | 0.49 / 0.28 / 0.06 | 5.7e-8 / 3.4e-9 / 1.7e-12 | 1.583e-3 (all) | 4.7776e-2 (all) | 6.652e-4 (all) |
+| heis16 long, trap, $n=4$ | 20255 / 24211 / 25333 (1.25×) | 0.28 / 0.11 / 0 | 2.7e-9 / 4.5e-11 / 1.0e-12 | 4.33e-4 (all) | 2.4308e-3 (all) | 3.633e-8 (all) |
+| heis16 long, spec6, $n=1$ | 7100 / 8698 / 9392 (1.32×) | 0.24 / 0.11 / 0.001 | 4.2e-7 / 2.1e-8 / 1.0e-9 | 2.30e-3 / 2.19e-3 / 2.19e-3 | 8.9748e-5 (all) | 1.835e-8 / 1.840e-8 / 1.840e-8 |
+| heis16 long, spec6, $n=4$ | 21078 / 22669 / 22759 (1.08×) | 0.09 / 0.007 / 0 | 1.2e-7 / 3.7e-9 / 1.0e-9 | 5.54e-4 (all) | 2.0506e-4 (all) | 1.833e-7 (all) |
+| heis16 short, trap, $n=1$ | 2627 / 2782 / 2782 (1.06×) | 0.17 / 0 / 0 | 2.2e-11 / 1.2e-12 / 1.2e-12 | 4.35e-5 (all) | 4.7668e-2 (all) | 0.240 (all) |
+| heis16 short, trap, $n=4$ | 8293 (all) (1.00×) | 0 (all) | 1.1e-12 (all) | 3.63e-5 (all) | 2.4280e-3 (all) | 0.287 (all) |
+| heis16 short, spec6, $n=1$ / $n=4$ | 2575 / 7681 (all) (1.00×) | 0 (all) | 9.8e-10 / 1.0e-9 (all) | 3.23e-5 / 4.68e-5 (all) | 7.2424e-5 / 2.1123e-4 (all) | 0.290 (all) |
+| hub8 long, trap, $n=1$ | 3196 / 4266 / 5138 (1.61×) | 0.71 / 0.38 / 0.15 | 1.9e-7 / 6.8e-9 / 4.2e-10 | 1.76e-3 (all) | 4.5094e-2 (all) | 6.470e-4 (all) |
+| hub8 long, trap, $n=4$ | 11033 / 13656 / 15653 (1.42×) | 0.44 / 0.21 / 0.02 | 3.0e-8 / 8.3e-10 / 2.1e-12 | 5.93e-4 (all) | 2.1544e-3 (all) | 1.546e-7 / 1.546e-7 / 1.550e-7 |
+| hub8 long, spec6, $n=1$ | 4012 / 4893 / 5703 (1.42×) | 0.30 / 0.16 / 0.03 | 1.6e-6 / 1.1e-7 / 2.2e-9 | 4.53e-3 (all) | 6.756e-5 / 6.543e-5 / 6.543e-5 | 1.570e-7 (all) |
+| hub8 long, spec6, $n=4$ | 11936 / 13689 / 14249 (1.19×) | 0.15 / 0.04 / 0 | 3.5e-7 / 2.3e-8 / 1.0e-9 | 1.10e-3 (all) | 1.4452e-4 (all) | 7.311e-7 / 7.339e-7 / 7.339e-7 |
+
+Operator applications here and in §5–§6 are the calls actually made
+(column `ncalls` of the exported CSVs, R-34).  The Mac CSVs were written
+before R-34, so their `nmatvec` is KrylovKit's `numops`, which for the
+trapezoid and spectral arms omits one call per local solve;
+`ref/m7_crossover_summary.py` adds the fixed number of local solves of the
+trajectory ($2N_{\mathrm{sw}}(L-1)$ per trapezoid substep, $6L + 2$ per
+spectral substep, checked against `n_local` of the per-step CSV and against a
+post-R-34 run).  TDVP and BUG counts are unchanged (`exponentiate` counts
+every call).
 
 On the short horizon the exact state at $\tau = 1$ is not an eigenstate, so
 $\sigma_H^2$ there is not a convergence measure (§8, item 5).
@@ -431,9 +478,11 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
   `krylovdim` 10 / 20 / 40, two sweeps ([Mac]; the `nsweeps = 1` runs are
   item 5).  **Not covered:** the $N_B = 29$, $\beta = 128$ METTS Dense-X
   late panels and $L = 100$ Spec $p = 6$ `hw_auto` / `fast-v2` from the
-  ticket.  Both are only prepared (§7); at $L = 100$, $\Delta\tau\Lambda$
-  reaches $\approx 8.8\times10^{3}$, beyond the 341 (heis16) and 783 (hub8)
-  covered here.
+  ticket.  Both are only prepared (§7); at $L = 100$ ($\Lambda = 68.88$) the
+  trapezoid at $n = 4$ reaches $\Delta\tau\Lambda \approx 8.8\times10^{3}$
+  (last panel $\Delta\tau = 128$) and spectral $p = 6$ `hw_auto` / `fast-v2`
+  $h\Lambda \approx 3.5\times10^{4}$ ($h = 512$), beyond the 341 (heis16)
+  and 783 (hub8) covered here.
 - (b) **Metric.**  "Same result" means equal max_err — max over the $P$
   panel edges of $\sqrt{1 - |\langle\psi|\psi_{\mathrm{ex}}\rangle|^2}$
   against the exact (ED) state vector — and equal max global relative
@@ -441,11 +490,13 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
   $\tau_{\max}$ agrees within 0.4 % (largest spread: hub8 spec6 $n = 4$,
   7.311e-7 vs. 7.339e-7).  Energy alone is not used.
 - (c) **Cost at equal error.**  Total operator applications at kd = 40
-  over kd = 10 (Table 4.2): heis16 long 1.68× / 1.28× (trap $n = 1$ / 4)
-  and 1.37× / 1.10× (spec6); hub8 long 1.67× / 1.47× and 1.48× / 1.23×;
-  heis16 short 1.00–1.07×.  The one case with a different max_err is hub8
+  over kd = 10 (Table 4.2): heis16 long 1.61× / 1.25× (trap $n = 1$ / 4)
+  and 1.32× / 1.08× (spec6); hub8 long 1.61× / 1.42× and 1.42× / 1.19×;
+  heis16 short 1.00–1.06×.  The one case with a different max_err is hub8
   spec6 $n = 1$ (6.756e-5 at kd = 10, 6.543e-5 at kd = 40; same global
-  residual and $\sigma_H^2$).
+  residual and $\sigma_H^2$); the one with a different global residual is
+  heis16 long spec6 $n = 1$ (2.30e-3 at kd = 10, 2.19e-3 at kd = 20 and 40;
+  same max_err).
 
 **Answer to the ticket question.**
 
@@ -467,11 +518,12 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
    exception, hub8 spec6 $n = 1$: 3 % larger at kd = 10).  The last sweep
    starts from the previous sweep's solution, so its local residuals are small
    even at kd = 10 (5.7e-8 vs. 1.7e-12 at kd = 40, heis16 trap $n = 1$).  The
-   global residual is the same for every kd.  It is set by truncation, not by
-   the Krylov budget: the same trapezoid run at cutoff $10^{-13}$ (e5 tier)
+   global residual is the same for every kd except heis16 long spec6 $n = 1$
+   (2.30e-3 at kd = 10 vs. 2.19e-3).  It is set by truncation, not by the
+   Krylov budget: the same trapezoid run at cutoff $10^{-13}$ (e5 tier)
    has max global residual 5.5e-5 instead of 1.58e-3, a factor 29 for a
    1000× smaller cutoff (≈ $\sqrt{1000}$).
-4. **Raising kd costs more for the same error:** 1.10–1.68× the operator
+4. **Raising kd costs more for the same error:** 1.08–1.61× the operator
    applications on the long horizon (item (c)).  At `nsweeps = 2`,
    `krylovdim = 10` is the cheapest of the three settings in operator
    applications for the same max_err; whether that holds in walltime (the
@@ -516,39 +568,46 @@ relative to the $\chi^3$ terms at $L = 100$.
 Cell: $n^*$ (fewest substeps per panel with max_err $\le \varepsilon$) ·
 operator applications of the whole trajectory at $n^*$ · largest state bond
 $\chi_{\max}$ · largest $\Delta\tau\Lambda$.  "> $n$ ($e$)": not reached up to
-that $n$, max_err $e$ there; † scan stopped before its $n_{\max}$; – not
-run.  heis16: $d = 2$, $\Lambda = 10.66$; hub8: $d = 4$, $\Lambda = 24.47$.
+that $n$, max_err $e$ there; † scan stopped before its $n_{\max}$; ‡ scan
+status unknown (its log has no $n$ range and its last $n$ is below the
+harness default 64; probably stopped); – not run.  Operator applications are
+the calls made (`ncalls`, note under Table 4.2).  heis16: $d = 2$, $\Lambda = 10.66$; hub8: $d = 4$, $\Lambda = 24.47$.
 Source: `ref/m7_crossover_summary.py` (table "minimal n per panel"), merged
 rows in `test/fig/data/m7_crossover_scan.csv`.  Solver settings: §8 item 3.
 
 | system | horizon | $\varepsilon$ | trap | spec4 | spec6 | tdvp2 | bugF | pbugF |
 |---|---|---|---|---|---|---|---|---|
-| heis16 | long | 1e-03 | 8 · 31.7k · χ 35 · 42.6 | 1 · 7.4k · χ 43 · 341 | 1 · 7.7k · χ 44 · 341 | 4 · 52.9k · χ 40 · 85.3 | 8 · 13.3k · χ 36 · 42.6 | > 64 (3.3e-03) |
-| heis16 | long | 1e-05 | > 64 (4.4e-05) | > 32 (2.7e-05)† | > 32 (2.7e-05)† | 4 · 56.1k · χ 52 · 85.3 | > 32 (1.6e-05)† | > 16 (1.0e-02)† |
-| heis16 | short | 1e-03 | 8 · 12.6k · χ 10 · 0.666 | 1 · 2.0k · χ 14 · 5.33 | 1 · 2.1k · χ 15 · 5.33 | 1 · 4.4k · χ 9 · 5.33 | 4 · 2.8k · χ 9 · 1.33 | > 64 (1.5e-03) |
-| heis16 | short | 1e-05 | > 64 (5.9e-05) | 2 · 2.7k · χ 20 · 2.67 | 2 · 2.7k · χ 21 · 2.67 | 1 · 5.2k · χ 11 · 5.33 | > 64 (3.0e-05) | – |
-| hub8 | long | 1e-03 | 8 · 18.0k · χ 109 · 97.9 | 1 · 4.4k · χ 112 · 783 | 1 · 4.4k · χ 111 · 783 | 16 · 122.7k · χ 101 · 48.9 | 4 · 4.9k · χ 103 · 196 | – |
-| hub8 | long | 1e-05 | > 32 (3.5e-05) | 2 · 4.8k · χ 167 · 392 | 2 · 5.1k · χ 168 · 392 | 8 · 65.4k · χ 150 · 97.9 | – | – |
-| hub8 | short | 1e-03 | 8 · 6.7k · χ 36 · 1.53 | 1 · 1.3k · χ 57 · 12.2 | 1 · 1.4k · χ 58 · 12.2 | 1 · 3.4k · χ 41 · 12.2 | 4 · 1.6k · χ 41 · 3.06 | > 64 (1.0e-03) |
-| hub8 | short | 1e-05 | > 64 (5.0e-05) | 1 · 0.9k · χ 110 · 12.2 | 1 · 1.0k · χ 107 · 12.2 | 2 · 7.5k · χ 77 · 6.12 | > 64 (2.6e-05) | – |
+| heis16 | long | 1e-03 | 8 · 36.5k · χ 35 · 42.6 | 1 · 8.4k · χ 43 · 341 | 1 · 8.7k · χ 44 · 341 | 4 · 52.9k · χ 40 · 85.3 | 8 · 13.3k · χ 36 · 42.6 | > 64 (3.3e-03) |
+| heis16 | long | 1e-05 | > 64 (4.4e-05) | > 32 (2.7e-05)† | > 32 (2.7e-05)† | 4 · 56.1k · χ 52 · 85.3 | > 32 (1.6e-05)‡ | > 16 (1.0e-02)‡ |
+| heis16 | short | 1e-03 | 8 · 15.0k · χ 10 · 0.666 | 1 · 2.5k · χ 14 · 5.33 | 1 · 2.6k · χ 15 · 5.33 | 1 · 4.4k · χ 9 · 5.33 | 4 · 2.8k · χ 9 · 1.33 | > 64 (1.5e-03) |
+| heis16 | short | 1e-05 | > 64 (5.9e-05) | 2 · 3.6k · χ 20 · 2.67 | 2 · 3.7k · χ 21 · 2.67 | 1 · 5.2k · χ 11 · 5.33 | > 64 (3.0e-05) | – |
+| hub8 | long | 1e-03 | 8 · 20.2k · χ 109 · 97.9 | 1 · 4.9k · χ 112 · 783 | 1 · 4.9k · χ 111 · 783 | 16 · 122.7k · χ 101 · 48.9 | 4 · 4.9k · χ 103 · 196 | – |
+| hub8 | long | 1e-05 | > 32 (3.5e-05) | 2 · 5.8k · χ 167 · 392 | 2 · 6.1k · χ 168 · 392 | 8 · 65.4k · χ 150 · 97.9 | – | – |
+| hub8 | short | 1e-03 | 8 · 7.8k · χ 36 · 1.53 | 1 · 1.5k · χ 57 · 12.2 | 1 · 1.6k · χ 58 · 12.2 | 1 · 3.4k · χ 41 · 12.2 | 4 · 1.6k · χ 41 · 3.06 | > 64 (1.0e-03) |
+| hub8 | short | 1e-05 | > 64 (5.0e-05) | 1 · 1.2k · χ 110 · 12.2 | 1 · 1.2k · χ 107 · 12.2 | 2 · 7.5k · χ 77 · 6.12 | > 64 (2.6e-05) | – |
 
 Arms outside the table: spec6 with four two-site sweeps reaches
-$\varepsilon = 10^{-5}$ on heis16 long at $n^* = 2$ (17.5k), and on hub8
-long and short with the same $n^*$ as two sweeps (9.9k, 1.8k); spec6 at
-cutoff $10^{-15}$ reaches it on heis16 long at $n^* = 2$ (7.5k, $\chi$ 90);
+$\varepsilon = 10^{-5}$ on heis16 long at $n^* = 2$ (20.7k), and on hub8
+long and short with the same $n^*$ as two sweeps (11.5k, 2.2k); spec6 at
+cutoff $10^{-15}$ reaches it on heis16 long at $n^* = 2$ (9.5k, $\chi$ 90);
 untruncated 1TDVP with the uncapped expansion (`tdvp1F`) at $n^* = 8$ in
-both tiers (117k, $\chi = 246$ of the full 256; not timed); capped BUG,
-capped PBUG, `tdvp1t` and the trapezoid at cutoff $10^{-15}$ (1.02e-5 at
-$n = 64$) reach $\varepsilon$ nowhere (§6.2–6.6).  hub8 long $\varepsilon =
-10^{-5}$ scans ran to $n_{\max} = 32$.
+both tiers (117k, $\chi = 246$ of the full 256; not timed).  Reaching
+$\varepsilon$ nowhere: capped BUG, capped PBUG, `tdvp1t`, the trapezoid with
+four sweeps (`trap_sw4`, the two-sweep max_err to three digits, §6.6) or at
+cutoff $10^{-15}$ (1.02e-5 at $n = 64$), and BUG / PBUG with expansion only
+while $\chi = 1$ (`bug1x`, `pbug1x`, heis16 short $\varepsilon$ tier
+$10^{-3}$: 4.2e-2 and 4.3e-2, §6.4) (§6.2–6.6).  hub8 long
+$\varepsilon = 10^{-5}$ scans ran to $n_{\max} = 32$.
 
 Reading, counts only:
 
 - $\varepsilon = 10^{-3}$: spectral needs one substep per panel in every
   configuration, for $\Delta\tau\Lambda$ up to 783; the trapezoid needs
   eight (largest $\Delta\tau\Lambda$ 0.67–98).  Spectral $p = 6$ uses
-  4.1–6.0× fewer operator applications than the trapezoid, 2.1–28× fewer
-  than 2TDVP and 1.1–1.7× fewer than uncapped BUG.
+  4.1–5.8× fewer operator applications than the trapezoid and 1.7–25× fewer
+  than 2TDVP; against uncapped BUG the counts are within 0.98–1.5×
+  (spectral fewer on heis16 long, 8.7k vs. 13.3k; about equal on hub8;
+  BUG fewer on hub8 short, 1567 vs. 1602).
 - $\varepsilon = 10^{-5}$: spectral reaches it in every configuration but
   heis16 long with default settings; the trapezoid and BUG reach it nowhere
   at cutoff $10^{-13}$ (§6.6); 2TDVP needs 4–8 substeps on the long
@@ -576,7 +635,8 @@ and BLAS 1 except the `*_mt` lines):
   these points are not at $\varepsilon$ and are reported with their
   max_err.
 
-Each point: warm-up (compilation and two $n = 1$ panels) excluded, then 3
+Each point: warm-up (compilation and the $n = 1$ panels 1, 2 and $P$, so
+that the stiff paths of the last panel are compiled too) excluded, then 3
 reps; the table will give min / median / max walltime and the walltime split
 of §3, with max_err, `nmatvec`, global residual, $\sigma_H^2$ and peak RSS of
 the same rows.  `--time=06:00:00` and `--mem=8G`: from the operation counts
@@ -584,7 +644,10 @@ and the seconds per operator application of clean Mac runs (E4 rows, 3–4
 processes on 10 cores) ×2.5 for the Rome nodes and margin, the job needs
 3–5 h; peak RSS per process is 2.3 GiB or less.  These Mac seconds only size
 the allocation and appear in no table.  A job that runs out of time can be
-resubmitted: points with a `time_runs.csv` are skipped.
+resubmitted: the reps of a point go to `time_runs.csv.part`, renamed to
+`time_runs.csv` after the last rep, so points whose `time_runs.csv` holds
+all reps are skipped and an incomplete point is removed and rerun; a failed
+point is reported, the other points still run, and the stage then exits 1.
 
 Smoke test [Mac] (`~/ite-runs/m7_crossover/timesmoke/`, not archived): three
 lines of the list through `ref/m7_crossover_time.sh` with 1 rep each, from
@@ -593,7 +656,9 @@ the worktree of `e289a3d` (cutoff override `M7_CUTOFF=1e-15`, 4-thread
 `commit = e289a3db7af5`.  The `pbugF_mt` row ($n = 64$, 4 threads) has
 max_err 1.041830e-3, the serial scan value to all printed digits; the
 cutoff-$10^{-15}$ spec6 row has 3.094e-7 against 3.161e-7 in its scan (2 %,
-`nmatvec` 7491 vs. 7504, the spread of §6.7).  The ITensors `warn_order`
+9451 vs. 9464 operator applications, the spread of §6.7).  (Run before R-35:
+the time rows of the job carry a `cutoff` column and the summary labels a
+cutoff override `<method>_c<k>`, here `spec6_c15`.)  The ITensors `warn_order`
 messages in the heis16 logs come from the comparison with the exact state
 (`full_vector`), which is outside the timed region.
 
@@ -616,7 +681,7 @@ $e^{+\Delta\tau H_{\mathrm{eff}}/2}$, which in imaginary time amplifies the
 upper end of the local spectrum.  New numbers from this audit [Mac]:
 
 - `ref/tdvp_backstep_probe.jl` ($L = 8$ Heisenberg, one 2TDVP step from a
-  state warmed to $\tau = 4$): $E - E_0$ after the step is 1.04e-3
+  state warmed to $\tau = 0.2$, 20 steps of 0.01): $E - E_0$ after the step is 1.04e-3
   ($\Delta\tau = 8$), 9.07e-5 (16), 5.11 (32); the exact value decreases
   monotonically in $\Delta\tau$.
 - heis16 long horizon: tdvp2 max_err = 1.0 at $n = 1$ and $n = 2$
@@ -670,8 +735,8 @@ measured on kng (§5); the Mac shares are not used (run-status note).
   $10^{-3}$).  No PBUG variant reaches $\varepsilon = 10^{-3}$ at
   $n \le 64$ in any configuration scanned, so the PBUG multi-core column of
   §5.2 is timed at $n = 64$, not at $\varepsilon$.
-- [Mac] Four threads give results inside the run-to-run spread of serial
-  PBUG (§6.7).
+- [Mac] Four threads give results comparable to the run-to-run spread of
+  serial PBUG (§6.7).
 
 `ref/bug_mps.jl` PBUG is first order, serial unless `threaded = true`, with
 no step rejection; these numbers describe this implementation, not PBUG in
@@ -752,9 +817,9 @@ Short horizon, same tier [Mac]:
   visible yet.
 - Spectral $p = 4$ and $p = 6$ agree to three digits for $n \ge 2$, have
   their minimum 1.05e-5 at $n = 2$, and the error grows with $n$ (2.75e-5
-  at $n = 32$).  With four two-site sweeps instead of two, spec6 reaches
-  3.53e-6 at $n = 2$, so at $n = 2$ the default sweep count, not the cutoff,
-  sets the 1.05e-5.
+  at $n = 32$).  At $n = 2$ both the sweep count and the cutoff enter: four
+  two-site sweeps instead of two give 3.53e-6 at cutoff $10^{-13}$, and two
+  sweeps at cutoff $10^{-15}$ give 3.16e-7 (cutoff check below).
 - The floor rows are not limited by the Krylov budget.  Trapezoid
   ($\texttt{krylovdim} = 10$): ceiling fraction 0.008 / 0.000 at
   $n = 32$ / 64 on the long horizon and 0.000 / 0.000 on the short horizon
@@ -763,16 +828,18 @@ Short horizon, same tier [Mac]:
   ceiling 0 for $n \ge 8$, local residual $1.0\times10^{-9}$ (`gmres_tol`).  A
   `krylovdim = 40` arm is therefore not needed.  The max global residual of the
   trapezoid floor rows is 1.1e-6 (short) and 1.2–2.5e-6 (long), above the
-  $\approx 10^{-8}$ measurement floor (§3): with converged local solves, the
-  two sweeps leave the global linear system unconverged at that level.
+  $\approx 10^{-8}$ measurement floor (§3).  It is set by the cutoff, not by
+  the sweep count: four sweeps leave it unchanged (long, $n = 32$ / 64:
+  2.50e-6 / 1.14e-6; short 1.09e-6 / 1.12e-6), while cutoff $10^{-15}$
+  lowers it 7–9× (long: 2.67e-7 / 1.65e-7; $n = 16$: 4.8e-7 vs. 4.0e-6).
 - Cutoff check (E4, `commit = e289a3db7af5`).  At cutoff $10^{-15}$ the
   trapezoid keeps converging at second order: max_err 1.52e-4 / 3.77e-5 /
   1.02e-5 at $n = 16$ / 32 / 64 (3.7× per doubling at the end), max global
   residual 4.8e-7 to 1.6e-7, $\chi_{\max}$ 75.  The trapezoid floor at
   4.3–4.4e-5 is therefore set by the cutoff $10^{-13}$, not by the sweep
   count: four sweeps at cutoff $10^{-13}$ give 1.51e-4 / 4.26e-5 / 4.39e-5,
-  the two-sweep values to three digits, for 1.86–1.89× the operator
-  applications (285007 vs. 150771 at $n = 64$).  Spectral $p = 6$
+  the two-sweep values to three digits, for 1.89–1.91× the operator
+  applications (361807 vs. 189171 at $n = 64$).  Spectral $p = 6$
   at $n = 2$ reaches 3.16e-7 at cutoff $10^{-15}$, against 1.05e-5 at
   $10^{-13}$ (two sweeps) and 3.53e-6 with four sweeps at $10^{-13}$: the
   cutoff sets most of the spectral floor at $n = 2$.
@@ -787,7 +854,7 @@ Short horizon, same tier [Mac]:
   short, hub8 long and hub8 short at every $n$, and spectral $p = 6$ hub8
   long ($n = 1$, 2) and short ($n = 1$), give the two-sweep max_err within
   0.07 % (e.g. hub8 short trapezoid $n = 64$: 5.0158e-5 vs. 5.0141e-5) for
-  1.8–1.95× the operator applications.  Only heis16 long spectral gains
+  1.76–1.96× the operator applications.  Only heis16 long spectral gains
   ($n = 2$: 1.05e-5 → 3.53e-6).
 - On the short horizon the trapezoid and uncapped BUG have their minimum at
   $n = 32$ and lose accuracy from 32 to 64 substeps (trapezoid 1.4–1.9×,
@@ -799,11 +866,16 @@ Short horizon, same tier [Mac]:
 
 ### 6.7 Run-to-run spread and threaded PBUG
 
-[Mac] `outputs/m7_crossover/repro/` (job list `repro_queue.txt` there): one
-batch process (`commit = e289a3db7af5`, `JULIA_NUM_THREADS = 4`, BLAS
-1 thread) ran single points repeatedly; the serial methods do not use the
-extra threads.  The E4 `pbugF_mt` point ran in a one-thread batch process
-(`threads=1` in its log), so it did not test threads; this run replaces it.
+[Mac] `outputs/m7_crossover/repro/` (job list `repro_queue.txt` there;
+exported as `test/fig/data/m7_crossover_repro.csv`, one row per run with its
+directory and manifest thread count): one batch process
+(`commit = e289a3db7af5`, `JULIA_NUM_THREADS = 4`, BLAS 1 thread) ran single
+points repeatedly; the serial methods do not use the extra threads.  The E4
+`pbugF_mt` point ran in a one-thread batch process (`threads=1` in its
+manifest and log; a batch line cannot change the thread count, R-35), so it
+did not test threads; this run replaces it, and the summary script drops that
+row from the scan export (max_err 1.525e-2, the threaded code path on one
+thread).
 
 | point | runs | max_err |
 |---|---|---|
@@ -814,12 +886,16 @@ extra threads.  The E4 `pbugF_mt` point ran in a one-thread batch process
 | heis16 short e3 trap $n = 8$ | 2 | 6.297172e-4, 6.297171e-4 |
 | heis16 short e5 spec6 $n = 2$ | 2 | 7.106104e-6, 7.106401e-6 |
 
-- The threaded PBUG results lie inside the serial spread.
+- The threaded PBUG results (1.621e-2 to 1.827e-2) are comparable to the
+  serial spread (1.587e-2 to 1.761e-2); one threaded run lies 4 % above the
+  largest serial one.  With 3 + 1 serial and 3 threaded runs this does not
+  separate a threading effect from the run-to-run spread.
 - The spread depends on the method: $\approx 2\times10^{-7}$ relative for the
-  trapezoid, $4\times10^{-5}$ for spectral (`nmatvec` 2739 vs. 2733), about
-  1 % for uncapped BUG ($n = 4$) and PBUG ($n = 8$), and 1.52e-2 to 1.83e-2
-  (±9 %) for uncapped PBUG at $n = 1$, where $\chi_{\mathrm{aux}}$ (104 to
-  119) and the final state bond (36 to 40) vary too.
+  trapezoid, $4\times10^{-5}$ for spectral (3719 vs. 3713 operator
+  applications), about 1 % for uncapped BUG ($n = 4$) and PBUG ($n = 8$), and
+  1.59e-2 to 1.83e-2 (±7 %) for uncapped PBUG at $n = 1$ (the seven runs of
+  the table), where $\chi_{\mathrm{aux}}$ (104 to 119) and the final state
+  bond (36 to 40) vary too.
 - The initial state (Néel product) and the exact references (cache) are the
   same in every run, and no step draws random numbers.  The runs differ at
   rounding level: random ITensor index ids (contraction and memory order)
@@ -836,18 +912,21 @@ extra threads.  The E4 `pbugF_mt` point ran in a one-thread batch process
 ## 7. Cluster probes prepared
 
 Both run on `kng` (the user's choice, 2026-12-17); neither has run yet.
-Both are opt-in and change no default.  They run from a worktree of the
-branch commit, so the shared checkout `$WORK/imaginary_time_evo` stays on
-`main` (both scripts take `REPO`; `logs/` is gitignored, so the manifest
-keeps `dirty=0`):
+Both are opt-in and change no default.  They and the timing job of §5.2 run
+from one worktree of the branch tip, so the shared checkout
+`$WORK/imaginary_time_evo` stays on `main` (the scripts take `REPO`; `logs/`
+is gitignored, so the manifest keeps `dirty=0`).  The tip must include the
+R-34 / R-35 fixes (ceiling and $m_K$ with `gmres_maxiter` $\ge 2$, complete
+`time_runs.csv`); `e289a3d`, which the earlier version of this section named,
+does not.  Every manifest records the commit:
 
 ```bash
 cd $WORK/imaginary_time_evo && git fetch origin claude/m7-cost-audit
-git worktree add --detach $WORK/ite-m7-audit e289a3db7af57f29b7371acadeabc1a699398a1a
-cd $WORK/ite-m7-audit && mkdir -p logs && git status --short | wc -l   # expect 0
+git worktree add --detach $WORK/ite-m7-audit origin/claude/m7-cost-audit
+cd $WORK/ite-m7-audit && git rev-parse HEAD && mkdir -p logs && git status --short | wc -l   # expect 0
 ```
 
-Submit both from `$WORK/ite-m7-audit` with `REPO=$WORK/ite-m7-audit` in
+Submit all three from `$WORK/ite-m7-audit` with `REPO=$WORK/ite-m7-audit` in
 front of `sbatch`.
 
 **(a) N_B = 29, β = 128 Dense-X late panels** — does the [kng] 2.69× β = 32 → 128
@@ -878,13 +957,18 @@ OUT="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoi
 A `gmres_maxiter` arm is one more variable:
 `ITE_PROBE_KDS=10 ITE_PROBE_MAXITERS=1,2,4 ITE_PROBE_NSWEEPS=1` (3 arms) as a
 second submission with its own `OUT`, or the β = 256 analogue with
-`ITE_BETA=256` and the β = 256 run directories.  A [Mac] smoke test (N_B = 3,
+`ITE_BETA=256` and the β = 256 run directories.  This arm needs the R-34
+fix: before it, a solve that ran all `gmres_maxiter` $\ge 2$ cycles counted
+fewer than `krylovdim · maxiter` vectors and was never flagged at the ceiling.  A [Mac] smoke test (N_B = 3,
 β = 4, arms `kd10_mi1_ns1` / `kd10_mi2_ns1`) ran end to end; at β = 4 no solve
 reaches the ceiling, so the two arms are identical.
 
-Budget: 6 arms per task; [kng] a production Dense-X evolution at β = 128 took
-≈ 434 s on `rome01n2` (90.4% of the 480.50 s step), the `nsweeps = 2` arms
-about twice that, so ≈ 1.2 h per task before the up-to-2.2× node spread;
+Budget: 6 arms per task; [kng] a production Dense-X step at β = 128
+(evolution + collapse) took 480.50 s on `rome01n2` (`docs/metts.md` §7.2; the
+90.4 % there is the Dense-X share of a Z + X step pair, not a share of the
+Dense-X step), the replay evolves without the collapse, and the
+`nsweeps = 2` arms take about twice as long, so ≈ 1.2 h per task
+($3 \times 480 + 3 \times 960$ s) before the up-to-2.2× node spread;
 `--mem=8G` is 2× the 4G that sufficed for `maxdim = 200` production.  Send
 back `solver_diag_*_{substeps,runs}.csv`, the manifest and `sacct -j <id>
 --format=JobID,Elapsed,TotalCPU,MaxRSS,NodeList`.
@@ -898,7 +982,7 @@ n = 4** with `ITE_SOLVER_DIAG=1`, new stage `sdiag` in
 ```bash
 OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-sdiag"; mkdir -p "$OUT"
 ln -s "$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig12-samenode/refs_cache_v3_n16.jls" "$OUT/"
-ITE_STAGE=sdiag OUT="$OUT" REPO=$WORK/ite-m7-audit sbatch --time=02:00:00 --job-name=zima-sdiag hpc/paper_samenode.sbatch
+ITE_STAGE=sdiag OUT="$OUT" REPO=$WORK/ite-m7-audit sbatch --time=04:00:00 --job-name=zima-sdiag hpc/paper_samenode.sbatch
 ```
 
 (Adjust the symlink source if the v3 cache lives elsewhere: `ls
@@ -908,15 +992,19 @@ $SCRATCH/imaginary_time_evo/runs/*/refs_cache_v3_n16.jls`.)  Send back
 18623170), 269 s (`fast-v2`) and 460 s (trapezoid $n = 4$; both job
 18131483), cumulative `time` column of their compare CSVs, 18 min together;
 ×2.2 node spread and ×2 for the diagnostics and three julia start-ups give
-≈ 80 min.  [Mac] Pre-flight: the stage function, taken verbatim from
+≈ 80 min; `--time=04:00:00` (as in the `hpc/paper_samenode.sbatch` header)
+leaves 3× that.  [Mac] Pre-flight: the stage function, taken verbatim from
 `e289a3d` with `julia` routed through `scripts/jrun`, ran all three arms at
 $L = 8$, $\tau_{\max} = 4$, $P = 4$ (exit 0, one `*_solverdiag.csv` row per
 panel or substep, no errors in the log).  Questions
 it answers: $m_K$ and ceiling fraction per panel at $\Delta\tau\Lambda$ up to
 $\approx 8.8\times 10^{3}$ (trapezoid n = 4, last panel $\Delta\tau = 128$,
-$\Lambda = 68.88$); whether `fast-v2` (`kr=10`, no `tol_sweep1`) sits at the
-ceiling on the 5 `chi_stage = 200` panels; the global stage residual per
-panel.
+$\Lambda = 68.88$) and spectral $h\Lambda$ up to $\approx 3.5\times10^{4}$
+($h = 512$); whether `fast-v2` (`kr=10`, no `tol_sweep1`) sits at the
+ceiling on its largest-$\chi_{\mathrm{stage}}$ panels (peak 165 at $h = 16$
+in `18131483`; in `18087302` one panel, $\tau = 8$, reached 200; the five
+$\chi_{\mathrm{stage}} = 200$ panels belong to the earlier `:quadrature`
+baseline); the global stage residual per panel.
 
 
 ---
@@ -981,7 +1069,7 @@ panel.
    $n$ at cutoff $10^{-15}$ (§6.6).
 10. **Run-to-run spread.**  Repeats of the same point differ (§6.7): by
    $\approx 2\times10^{-7}$ relative (trapezoid), $4\times10^{-5}$ (spectral),
-   about 1 % (uncapped BUG) and up to ±9 % (uncapped PBUG at $n = 1$).  For
+   about 1 % (uncapped BUG) and up to ±7 % (uncapped PBUG at $n = 1$).  For
    BUG and PBUG an $n^*$ close to $\varepsilon$ can change between runs.
 
 ---
@@ -1002,9 +1090,13 @@ every background or batch run on the Mac);
 (`*_runs.csv`, `pilot_perstep.csv`, `log.txt`); `*_oldexpand` = first scan
 with the uncapped expansion.  Consolidated copies (tracked):
 `test/fig/data/m7_crossover_scan.csv`, `m7_crossover_time.csv` (after the kng job),
-`m7_crossover_pilot_runs.csv`, `m7_crossover_pilot_perstep.csv`.  Repeat
-test of §6.7: `outputs/m7_crossover/repro/` (gitignored; not read by the
-summary script).  Exact
+`m7_crossover_pilot_runs.csv`, `m7_crossover_pilot_perstep.csv`,
+`m7_crossover_repro.csv` (repeat test of §6.7, from
+`outputs/m7_crossover/repro/`).  Column `ncalls` holds the operator calls
+made (note under Table 4.2).  The 30 per-step rows of the heis16 long `trap_sw1`
+$n = 1$ runs (kd 10/20/40) are missing: the pilot that ran them was
+interrupted before R-35 added a per-row `flush`, and its
+`pilot_perstep.csv` is empty (its three run rows are complete).  Exact
 reference vectors are cached in `outputs/m7_crossover/cache/` (`*.jls`,
 gitignored) and rebuilt on demand.  Columns `source` (`outputs` /
 `interrupted`) and `status` (`finished` / `stopped` / `unknown`) of the
@@ -1031,11 +1123,11 @@ uv run python ref/m7_crossover_summary.py --time-jobs > outputs/m7_crossover/job
 ```
 
 Timings [kng] (one job, §5.2; the job list `ref/m7_crossover_time_jobs.txt`
-is the `--time-jobs` output above with a header, committed; submit from a
-worktree of the commit that holds it, as in §7):
+is the `--time-jobs` output above with a header, committed; submit from the
+branch-tip worktree of §7):
 
 ```bash
-ITE_STAGE=m7time REPO=$WORK/ite-m7-time sbatch --cpus-per-task=4 --mem=8G --time=06:00:00 --job-name=m7-time hpc/paper_samenode.sbatch
+ITE_STAGE=m7time REPO=$WORK/ite-m7-audit sbatch --cpus-per-task=4 --mem=8G --time=06:00:00 --job-name=m7-time hpc/paper_samenode.sbatch
 ```
 
 ```bash
