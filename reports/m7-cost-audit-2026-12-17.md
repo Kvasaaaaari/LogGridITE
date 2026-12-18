@@ -59,13 +59,14 @@ environment outside the command, 3, while the command set `JRUN_SLOTS=1`, as
 `manifest-m7.txt` records);
 **[kng]** LMU `kng`
 cluster (every timing of §5 and of the COLLAB table, from one
-`hpc/paper_samenode.sbatch` job, not yet run; earlier results quoted from
-the repository name their job or node); **[theory]** analytic counts and
+`hpc/paper_samenode.sbatch` job, not yet run; the probe results of §4
+items 6–7 and earlier results quoted from the repository name their job
+or node); **[theory]** analytic counts and
 sizes (§2).  A tag on a section, table or list item covers every number in it.
 
 Contents: §1 summary · §2 theoretical FLOP and memory audit · §3 inner-solver
 instrumentation · §4 Krylov budget (does $m_K$ grow or saturate) · §5
-equal-accuracy crossover · §6 side findings · §7 cluster probes prepared ·
+equal-accuracy crossover · §6 side findings · §7 cluster probes ·
 §8 caveats and open items · §9 data and reproduction.
 
 ---
@@ -104,8 +105,17 @@ errors and RSS.
    (hub8 max_err 6.756e-5 at kd = 10 vs. 6.543e-5, heis16 global residual
    2.30e-3 vs. 2.19e-3), and $\sigma_H^2$ stays within 0.4 %;
    `krylovdim = 40` costs 1.0–1.6× the operator applications for the same
-   error.  Not covered: the $N_B = 29$,
-   $\beta = 128$ late panels and $L = 100$ (kng probes, §7).
+   error.  [kng] (§4 items 6–7): in the $N_B = 29$, $\beta = 128$ METTS
+   Dense-X late panels ($c\Lambda \ge 21$, $\chi = 200$) the production
+   setting (`krylovdim = 10`, one sweep) leaves 36–42 % of the solves at
+   the cap; lifting it costs 1.15–1.20× the walltime and moves
+   $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by $\le 3.4\times10^{-9}$,
+   far below the METTS error bars, so the cap does not explain the
+   $\beta = 32 \to 128$ slowdown.  At $L = 100$ spectral `fast-v2`
+   (`krylovdim = 10`) saturates in its final sweep (68–94 % of the solves,
+   residuals up to 9.9e-3) on the panels where its error peaks; GL
+   $p = 6$ `hw_auto` (`krylovdim = 15`) stays below 7.7e-5 and the
+   trapezoid's second sweep converges.
 4. **Equal accuracy [Mac counts] (§5.1).**  At $\varepsilon = 10^{-3}$
    spectral needs one substep per panel on all four systems, the trapezoid
    eight, 2TDVP one to sixteen (on the long horizon set by the
@@ -131,8 +141,10 @@ errors and RSS.
    max_err by less than 0.07 % except heis16 long spectral.  Spectral at
    cutoff $10^{-15}$ still loses accuracy with $n$ (5.0e-6 at $n = 32$);
    that part is not attributed.
-7. **Pending.**  kng: the timing job (§5.2; 40 points) and the $N_B = 29$
-   and $L = 100$ solver-diagnostic probes (§7).  No Mac runs are queued.
+7. **Pending.**  kng: the timing job (§5.2): `18760388` timed out after 28
+   of 40 points; the hub8 points run again in `18765709`.  The $N_B = 29$
+   and $L = 100$ solver-diagnostic probes ran (§4 items 6–7, §7).  No Mac
+   runs are queued.
 
 ---
 
@@ -476,9 +488,9 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
 - (a) **Systems.**  heis16 long and short horizon and hub8 long horizon,
   trapezoid and spectral $p = 6$, $n \in \{1, 4\}$ substeps per panel,
   `krylovdim` 10 / 20 / 40, two sweeps ([Mac]; the `nsweeps = 1` runs are
-  item 5).  **Not covered:** the $N_B = 29$, $\beta = 128$ METTS Dense-X
-  late panels and $L = 100$ Spec $p = 6$ `hw_auto` / `fast-v2` from the
-  ticket.  Both are only prepared (§7); at $L = 100$ ($\Lambda = 68.88$) the
+  item 5).  The $N_B = 29$, $\beta = 128$ METTS Dense-X late panels and
+  $L = 100$ Spec $p = 6$ `hw_auto` / `fast-v2` from the ticket are items
+  6–7 ([kng], §7); at $L = 100$ ($\Lambda = 68.88$) the
   trapezoid at $n = 4$ reaches $\Delta\tau\Lambda \approx 8.8\times10^{3}$
   (last panel $\Delta\tau = 128$) and spectral $p = 6$ `hw_auto` / `fast-v2`
   $h\Lambda \approx 3.5\times10^{4}$ ($h = 512$), beyond the 341 (heis16)
@@ -544,8 +556,142 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
    truncation-set global residual (4.3e-4 to 1.8e-3, item 3) are larger than
    the solver error, so they show no cost of one sweep at this tier; they do
    not show whether it stays hidden at $\varepsilon = 10^{-5}$ or in the
-   stiff late panels of $N_B = 29$, $\beta = 128$ (§7 a).  The harness has
+   stiff late panels of $N_B = 29$, $\beta = 128$ (§7 a; item 6).  The harness has
    no one-sweep spectral arm.
+6. **$N_B = 29$, $\beta = 128$ METTS Dense-X late panels [kng] (§7 a).**
+   Replay of the production trapezoid evolution from two post-collapse X
+   states (task 1 / task 2 = `chain_0001` / `chain_0002`, step 50; 14
+   panels, 56 substeps, 6608 local solves per sweep) at `commit = c5dc1f3`.
+   Jobs `18760390` (krylovdim × nsweeps arms, both tasks on `met-cl-lx019`,
+   Xeon E5-2650L) and `18760396` (`gmres_maxiter` arms; task 1
+   `cip-cl-computec`, Xeon E5-2650 v3; task 2 `th-cl-edger731`).  Walltime
+   ratios are within one task, so on one node.
+
+   **Table 4.3** [kng] — production arm (`krylovdim = 10`,
+   `gmres_maxiter = 1`, `nsweeps = 1`) against `krylovdim = 40`, one
+   sweep, per panel (task 1 / task 2 where they differ; panels 1–8,
+   $c\Lambda \le 1.3$, have $m_K \le 6$ and no ceiling).
+
+   | panel | 9 | 10 | 11 | 12 | 13 | 14 |
+   |---|---|---|---|---|---|---|
+   | $c\Lambda$ | 2.61 | 5.22 | 10.4 | 20.9 | 41.8 | 47.0 |
+   | $\chi$ | 67–68 | 116–117 | 166 / 182 | 200 | 200 | 200 |
+   | ceiling, kd 10 | 0 | 0.002 | 0.061 / 0.068 | 0.360 / 0.379 | 0.390 | 0.415 / 0.377 |
+   | mean $m_K$, kd 10 / kd 40 | 3.3 / 3.3 | 4.1–4.3 / 4.1–4.3 | 5.3 / 5.4–5.5 | 6.2 / 7.4–7.5 | 7.2 / 10.7 | 7.2–7.4 / 10.7–11.2 |
+   | max $m_K$, kd 40 | 8–9 | 11 | 14 | 20 | 28 | 28–29 |
+   | walltime kd 40 / kd 10 | 0.97–0.98 | 0.97–0.98 | 0.98–0.99 | 1.05–1.08 | 1.27–1.30 | 1.30–1.32 |
+
+   **Table 4.4** [kng] — whole replay per arm (task 1 / task 2).  Shifts
+   of $E_{\mathrm{rel}}$ and of the double occupancy $D$ and the
+   infidelity are against the largest-budget arm of the same job
+   (`kd40_mi1_ns2` in `18760390`, `kd10_mi4_ns1` in `18760396`); cost is
+   relative to the production arm of the same job.
+
+   | arm | ceiling | max $m_K$ | final-sweep max local res. | max global res. | $\Delta E_{\mathrm{rel}}$ | $\Delta D$ | infidelity | walltime | operator calls |
+   |---|---|---|---|---|---|---|---|---|---|
+   | `kd10_mi1_ns1` (production) | 0.088 / 0.087 | 10 | 3.3e-3 / 3.7e-3 | 1.51e-3 / 9.39e-4 | +3.5e-6 / +1.5e-6 | −5.4e-8 / +8.4e-11 | 2.3e-7 / 5.8e-7 | 1.00 | 1.00 |
+   | `kd20_mi1_ns1` | 0.017 | 20 | 3.2e-5 / 3.6e-5 | 1.51e-3 / 9.39e-4 | +3.4e-6 / +1.5e-6 | −5.5e-8 / +9.7e-10 | 2.2e-7 / 5.8e-7 | 1.17 / 1.18 | 1.10 |
+   | `kd40_mi1_ns1` | 0 | 29 / 28 | 1.0e-6 | 1.51e-3 / 9.40e-4 | +3.4e-6 / +1.5e-6 | −5.5e-8 / +9.0e-10 | 2.2e-7 / 5.8e-7 | 1.19 / 1.20 | 1.11 |
+   | `kd10_mi1_ns2` | 0.045 / 0.043 | 10 | 1.2e-6 / 1.0e-6 | 1.41e-3 / 8.79e-4 | +6.2e-10 / −6.4e-8 | −3.6e-9 / +5.9e-9 | 2.5e-8 / 1.3e-8 | 1.57 | 1.70 / 1.69 |
+   | `kd40_mi1_ns2` (reference) | 0 | 29 / 28 | 1.0e-6 | 1.40e-3 / 8.80e-4 | 0 | 0 | 0 | 1.76 / 1.74 | 1.80 |
+   | `kd10_mi1_ns1` (production, `18760396`) | 0.088 / 0.087 | 10 | 3.4e-3 / 3.7e-3 | 1.51e-3 / 9.45e-4 | +6.8e-10 / +1.0e-8 | +3.4e-9 / −2.1e-9 | 2.0e-8 / 9.0e-9 | 1.00 | 1.00 |
+   | `kd10_mi2_ns1` | 0.019 / 0.020 | 20 | 5.0e-5 / 5.9e-5 | 1.51e-3 / 9.44e-4 | −1.5e-8 / −2.8e-9 | +2.7e-9 / +1.1e-9 | 1.3e-8 / 4.0e-9 | 1.15 / 1.16 | 1.10 |
+   | `kd10_mi4_ns1` (reference) | 0 | 31 / 32 | 1.0e-6 | 1.51e-3 / 9.40e-4 | 0 | 0 | 0 | 1.19 / 1.17 | 1.12 |
+
+   - The production setting saturates in the late panels: 36–42 % of the
+     local solves of panels 12–14 ($c\Lambda \ge 21$, $\chi = 200$) stop at
+     10 Krylov vectors, and its last sweep leaves local residuals up to
+     3.3–3.7e-3.  Without the cap the solves need up to 28–32 vectors
+     (`krylovdim = 40` or `gmres_maxiter = 4`).
+   - The cap does not change the physics at the METTS error bar.  Lifting
+     it at one sweep moves $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by
+     $\le 1.4\times10^{-9}$ (kd 10 vs. kd 40, one sweep; kd 10 at
+     `gmres_maxiter` 1 vs. 4: $\le 1.0\times10^{-8}$ and
+     $\le 3.4\times10^{-9}$), of the order of the difference between the
+     same production arm on two CPUs ($1.0\times10^{-7}$ in
+     $E_{\mathrm{rel}}$, task 1, `18760390` vs. `18760396`).  A second
+     sweep moves $E_{\mathrm{rel}}$ by $1.5$–$3.5\times10^{-6}$ and $D$ by
+     $\le 5.5\times10^{-8}$.  The 95 % CIs of the $\beta = 128$ campaign are
+     $\pm 3.9\times10^{-4}$ ($E_{\mathrm{rel}}$) and $\pm 9.1\times10^{-6}$
+     ($D$) (`docs/metts.md` §7.3), 100–8000× larger.
+   - The global residual (9.4e-4 to 1.5e-3) is the same for every
+     `krylovdim` and `gmres_maxiter` and drops 6–7 % with a second sweep: it
+     is set by truncation at $\chi = 200$, not by the Krylov budget (as
+     item 3 on the small systems).
+   - Cost: lifting the cap costs 1.15–1.20× the walltime of the replay
+     (1.10–1.12× the operator calls), almost all of it in panels 12–14; a
+     second sweep costs 1.57×.  The cap therefore makes the Dense-X step
+     cheaper, not slower, and does not explain the [kng] 2.69×
+     $\beta = 32 \to 128$ step slowdown (R-27: grid steps 48 → 56,
+     $\chi = 200$ saturation 75 % → 100 %).  Panels 13–14 take 59–63 % of the
+     replay; the walltime split of the production arm is 51 % operator
+     applications, 30 % right-hand-side build (`t_rhs`), 9 % GMRES
+     remainder, 6 % factorization, 4–5 % environments.
+   - Production `krylovdim = 10, gmres_maxiter = 1, nsweeps = 1` can stay
+     for METTS at $\beta = 128$; the diagnostics flag the saturation, which
+     is now reported instead of silent.  Replay walltime of the production
+     arm: 1082 / 1105 s (E5-2650L), 683 s (E5-2650 v3, task 1), 613 s
+     (`edger731`, task 2), against 480.50 s for a whole production step on
+     `rome01n2` (EPYC 7352): 2.25× and 1.42×, the latter as the 1.41×
+     E5-2650 v3 / EPYC 7352 ratio of `docs/metts.md` §7.4.
+7. **$L = 100$ Heisenberg, $P = 16$ [kng] (§7 b).**  Job `18760409`
+   (`met-cl-lx024`, EPYC 7352, `commit = c5dc1f3`), the three arms with
+   `ITE_SOLVER_DIAG=1`: spectral $p = 6$ `hw_auto` (`krylovdim = 15`),
+   spectral `fast-v2` ($p = 4$, `krylovdim = 10`) and trapezoid $n = 4$
+   (`nsweeps = 2`, `krylovdim = 10`, `gmres_tol = 1e-6`).  With diagnostics
+   on, the error and $\chi$ of every panel edge equal those of the earlier
+   runs without diagnostics (`18623170`, `18131483`) to all printed
+   digits, so the instrumentation leaves the trajectories unchanged at
+   $L = 100$ too.
+
+   **Table 4.5** [kng] — per panel: ceiling fraction (all sweeps / final
+   sweep), final-sweep max local residual, max global residual and error
+   at the panel edge.
+
+   | panel ($h\Lambda$ or $\Delta\tau\Lambda$) | `fast-v2`: ceiling | final-sweep res. | err | GL $p = 6$: ceiling | final-sweep res. | err | trap $n = 4$: ceiling | final-sweep res. | err |
+   |---|---|---|---|---|---|---|---|---|---|
+   | 6 (34 / 8.6) | 0.27 / 0 | 1.2e-6 | 2.5e-3 | 0 / 0 | 1.2e-6 | 4.3e-4 | 0 / 0 | 1.4e-6 | 2.0e-2 |
+   | 7 (69 / 17) | 0.77 / 0.68 | 9.9e-6 | 1.4e-3 | 0.09 / 0 | 1.1e-6 | 4.3e-4 | 0 / 0 | 1.3e-6 | 9.5e-3 |
+   | 8 (138 / 34) | 0.94 / 0.93 | 7.2e-3 | 1.8e-3 | 0.19 / 0 | 1.1e-6 | 6.9e-4 | 0 / 0 | 1.1e-6 | 4.5e-3 |
+   | 9 (276 / 69) | 0.94 / 0.93 | 9.9e-3 | 3.9e-3 | 0.29 / 0 | 1.0e-6 | 2.1e-4 | 0 / 0 | 1.0e-6 | 2.4e-3 |
+   | 10 (551 / 138) | 0.93 / 0.94 | 4.5e-3 | 1.9e-3 | 0.56 / 0.44 | 8.0e-6 | 1.5e-4 | 0.05 / 0 | 1.0e-6 | 1.5e-3 |
+   | 11 (1.1e3 / 276) | 0.92 / 0.91 | 3.5e-3 | 1.5e-3 | 0.71 / 0.67 | 7.7e-5 | 1.6e-4 | 0.17 / 0 | 1.0e-6 | 9.2e-4 |
+   | 12 (2.2e3 / 551) | 0.82 / 0.84 | 5.7e-4 | 6.9e-4 | 0.68 / 0.60 | 3.9e-5 | 2.7e-4 | 0.17 / 0 | 1.0e-6 | 9.2e-4 |
+   | 13 (4.4e3 / 1.1e3) | 0.74 / 0.74 | 3.5e-5 | 6.2e-4 | 0.61 / 0.57 | 2.0e-6 | 1.5e-4 | 0.16 / 0 | 1.0e-6 | 5.8e-4 |
+   | 14 (8.8e3 / 2.2e3) | 0.38 / 0.34 | 5.3e-4 | 2.9e-4 | 0.32 / 0.41 | 6.8e-5 | 1.2e-4 | 0.16 / 0 | 1.0e-6 | 1.5e-4 |
+   | 15 (1.8e4 / 4.4e3) | 0.58 / 0.43 | 1.8e-6 | 1.1e-4 | 0.10 / 0 | 1.0e-6 | 1.1e-4 | 0.21 / 0 | 1.0e-6 | 1.6e-4 |
+   | 16 (3.5e4 / 8.8e3) | 0.80 / 0.76 | 3.7e-6 | 1.1e-4 | 0.15 / 0 | 1.0e-6 | 1.1e-4 | 0.35 / 0.03 | 1.4e-6 | 1.7e-4 |
+
+   - **`fast-v2` (`krylovdim = 10`, no `tol_sweep1`) saturates in its final
+     sweep** from $h\Lambda \approx 69$ on: 68–94 % of the final-sweep solves
+     stop at the cap in panels 7–13, with final-sweep local residuals up to
+     9.9e-3 against `gmres_tol = 1e-6`, on its largest-$\chi_{\mathrm{stage}}$
+     panels (116–165, panels 9–11).  Its largest error (3.9e-3, panel 9)
+     falls in that window, where GL $p = 6$ `hw_auto` has 2.1e-4; the two
+     arms also differ in $p$ and endpoint, so the share of the cap in that
+     gap is not separated (no `fast-v2` arm with a larger `krylovdim` ran).
+   - **GL $p = 6$ `hw_auto` (`krylovdim = 15`)** reaches the cap in its final
+     sweep only in panels 10–14 (41–67 %), with final-sweep residuals up to
+     7.7e-5; mean $m_K$ peaks at 13.2 (panel 11).
+   - **Trapezoid $n = 4$**: up to 35 % of the local solves (both sweeps)
+     hit `krylovdim = 10` for $\Delta\tau\Lambda \ge 138$, but the second sweep
+     converges (final-sweep ceiling $\le 0.03$, residual $\le 1.4\times10^{-6}$);
+     mean $m_K$ rises from 0.7 to 8.6 up to $\Delta\tau\Lambda = 8.8\times10^{3}$.
+     Its largest error (3.9e-2 at $\tau = 0.625$) is the early-panel step
+     error, before any saturation.
+   - **Global residuals grow linearly with the step** in the late panels of
+     all three arms (spectral 1.3e-2 → 2.9e-2 → 6.1e-2 → 1.2e-1 for
+     $h = 64 \to 512$, within 5 % for the two spectral arms; trapezoid
+     5.7e-3 → 2.3e-2 for $\Delta\tau = 32 \to 128$), as a fixed truncation
+     error amplified by $\|cH\|$ would, while the panel-edge errors fall to
+     1.1e-4 (spectral) and 1.7e-4 (trapezoid).  At this size the global
+     residual measures the truncation at cutoff $10^{-10}$, not the solver.
+   - Walltime shares of the stepping (this job): operator applications
+     67 % (spectral) / 48 % (trapezoid), GMRES remainder 20–25 % / 21 %,
+     residual evaluation (diagnostics only) 8–14 % / 7 %.  The GMRES
+     remainder at $\chi \approx 100$–165 is well above the flop estimate
+     below (1–8 % already at $\chi = 50$–75), which by that estimate points
+     to per-call overhead.
 
 **Where the time goes.**  Every pilot row records the walltime split of §3
 (`t_env`, `t_matvec`, `t_gmres_other`, `t_factor`), but the Mac walltimes
@@ -909,9 +1055,12 @@ thread).
 
 ---
 
-## 7. Cluster probes prepared
+## 7. Cluster probes
 
-Both run on `kng` (the user's choice, 2026-12-17); neither has run yet.
+Both ran on `kng` (the user's choice) on 2026-12-17/18 at `commit =
+c5dc1f3`, `dirty = 0`: (a) `18760390` (krylovdim × nsweeps) and
+`18760396` (`gmres_maxiter`), (b) `18760409`; results in §4 items 6–7,
+archives in §9.  The commands below are the ones submitted.
 Both are opt-in and change no default.  They and the timing job of §5.2 run
 from one worktree of the branch tip, so the shared checkout
 `$WORK/imaginary_time_evo` stays on `main` (the scripts take `REPO`; `logs/`
@@ -1053,9 +1202,10 @@ baseline); the global stage residual per panel.
    are not method failures.  Every Mac walltime is invalid, because up to
    13 julia processes ran concurrently for the whole scan campaign, not
    only during 18:00–18:50 on 2026-12-17.
-8. **Not measured:** $N_B = 29$ METTS panels and $L = 100$ (§7): counts,
-   residuals and RSS from [Colab] non-timing probes or [kng]; timings from
-   [kng] only.
+8. **Probe scope:** the $N_B = 29$ replay covers two trajectories of one
+   $\beta$ (128) and the $L = 100$ run one arm per method (§4 items 6–7);
+   whether `fast-v2`'s error peak comes from its Krylov cap is not
+   separated (no larger-`krylovdim` `fast-v2` arm).
 9. **Open items:** the bond shrinking with smaller $\Delta\tau$ in capped
    PBUG and in BUG/PBUG with in-step augmentation only (§6.3–6.4); why the
    library-default expansion does not grow the bond of the hub8 Néel state
@@ -1102,6 +1252,18 @@ gitignored) and rebuilt on demand.  Columns `source` (`outputs` /
 `interrupted`) and `status` (`finished` / `stopped` / `unknown`) of the
 merged CSVs say where a row was read and whether its scan reached
 $\varepsilon$ or its $n_{\max}$ (header of `ref/m7_crossover_summary.py`).
+
+[kng] probe archives (§4 items 6–7; manifests, `sacct.txt`, CSVs; no
+`*.jls`):
+`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-solver-diag/`
+(`18760390`) and `…-solver-diag-maxiter/` (`18760396`), each
+`solver_diag_U8_b128_task{1,2}_{runs,substeps}.csv`;
+`cluster_results/paper-itensor-L100-P16-sdiag/` (`18760409`):
+`compare_*_sdiag*.csv` (per panel or substep: time, $\chi$, energy, error)
+and `compare_*_sdiag*_solverdiag.csv` (per panel or substep: $m_K$, ceiling,
+local and global residuals, walltime split).  The array tasks of
+`18760390` / `18760396` share one `manifest.txt`; the task-1 manifest is
+archived, and the task-2 hosts are in `sacct.txt`.
 
 **Reproduce** [Mac] (repository root, through `scripts/jrun`;
 `JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 M7_CACHE=outputs/m7_crossover/cache`).
