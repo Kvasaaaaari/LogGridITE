@@ -67,7 +67,7 @@ sizes (§2).  A tag on a section, table or list item covers every number in it.
 
 Contents: §1 summary · §2 theoretical FLOP and memory audit · §3 inner-solver
 instrumentation · §4 Krylov budget (does $m_K$ grow or saturate) · §5
-equal-accuracy crossover · §6 side findings · §7 cluster probes ·
+equal-accuracy crossover (§5.3: where TDVP and BUG may win, [theory]) · §6 side findings · §7 cluster probes ·
 §8 caveats and open items · §9 data and reproduction.
 
 ---
@@ -144,6 +144,12 @@ residuals, errors and RSS.
 
    Ratios hold within one configuration; heis16 and hub8 ran on different
    nodes and are not compared.
+
+   Outside the measured range [theory] (§5.3), the TDVP family has
+   possible advantages that are untested here: real-time evolution,
+   large imaginary-time steps (BUG rather than TDVP: no backward substep),
+   large local dimension (the BUG K-step matvec costs about $3/d$ of the
+   two-site one), and PBUG parallelism at large $L$.
 6. **BUG and PBUG [Mac] (§6.2–6.4, §6.7).**  With the library-default
    expansion cap BUG stalls at 3–5e-3 on heis16, and neither BUG nor PBUG
    leaves the Néel product state on hub8; without the cap BUG falls
@@ -963,6 +969,77 @@ appear in no table.
 
 COLLAB.md §7 carries Table 5.2 and the reading.
 
+### 5.3 Outside the measured range: where TDVP and BUG may win [theory]
+
+§5.2 measures imaginary-time evolution on the log grid at $L \le 16$, the
+regime the implicit steppers were built for.  This subsection lists where
+the TDVP family can have an advantage that §5.2 does not measure.  Every
+item is [theory] unless it names a section with data, and none is a
+result of this audit.
+
+1. **Real-time evolution.**  TDVP's local problems are
+   $e^{-i\Delta t H_{\mathrm{eff}}}$ with Hermitian $H_{\mathrm{eff}}$
+   (Lanczos, well conditioned at any $\Delta t$).  The one-site integrator
+   keeps the norm and the energy of a time-independent $H$ up to the
+   Krylov tolerance, and the symmetric sweep is time-reversible.  The
+   implicit steppers would instead solve complex-shifted systems
+   $(I + i\,c\,H)x = b$, which are non-Hermitian and indefinite: the
+   positive-definite structure of the imaginary-time systems ($I + cH$ with
+   $H$ shifted by $E_0$, condition number $\le 1 + c\Lambda$) is lost, and
+   GMRES has no comparable convergence guarantee.  Structure alone does
+   not separate them: the trapezoid (Cayley transform) and Gauss–Legendre
+   collocation also preserve the norm before truncation.  What does not
+   carry over is the log grid itself, whose growing steps rely on the decay
+   $e^{-\tau(E - E_0)}$ of the high-energy components; in real time nothing
+   decays.  For dynamics (quenches, spectral functions, transport) TDVP and
+   BUG are the default choice, and this audit gives no reason to change
+   that.
+2. **Large imaginary-time steps within the TDVP family** (mechanism
+   [theory], numbers §5.2 / §6.1).  The backward substep of the projector
+   splitting evolves with $e^{+\Delta\tau H_{\mathrm{eff}}/2}$ and amplifies
+   the upper end of the local spectrum.  BUG has only forward steps.  On
+   hub8 long this sets 2TDVP to $\Delta\tau\Lambda \le 49$ ($n^* = 16$),
+   while BUG runs at $\Delta\tau\Lambda = 196$ and is 18.8× faster.  If a
+   TDVP-type method is wanted for large imaginary-time steps, BUG is the
+   one to use.
+3. **Large local dimension.**  From §2.2, the BUG K-step core
+   $(2\chi, d, \chi)$ costs $6Dd\chi^3 + 2D^2d^2\chi^2$ against
+   $2Dd^2\chi^3 + 2D^2d^3\chi^2$ for the two-site matvec of trapezoid and
+   2TDVP.  The ratio of the $\chi^3$ terms is $3/d$, so the matvec part
+   favours BUG for $d > 3$.  With all terms, at $D = 6$ and $\chi = 108$,
+   the ratio is 0.66× at $d = 4$ and 0.23× at $d = 10$ (electron-phonon
+   models with a boson cutoff, Bose–Hubbard, large spin).  The spectral bulk matvec carries $d^2$ like the two-site
+   one, on the larger stage bond $\chi_s$.  Not every term shrinks: the
+   $d^3\chi^3$ terms remain on both sides (the two-site SVD
+   $\approx 13\,d^3\chi^3$, and the `densitymatrix` eigen-step
+   $c_{\mathrm{eig}}d^3\chi^3$ of the expansion and of the trapezoid's
+   right-hand side), so the gain is bounded by the matvec share.  The hub8
+   result of §5.2 (8.4 vs. 13.0 ms per operator application) points the
+   same way.  It is no evidence, because at $L = 8$ the augmented bond is
+   near full rank (256, §6.2).  Testing this needs a $d \ge 8$ model at
+   $L \gtrsim 32$.
+4. **Rank growth from product states (METTS).**  Every METTS step restarts
+   from a classical product state.  1TDVP cannot leave it without an
+   expansion; 2TDVP and BUG with the global Krylov expansion can.  The
+   expansion must be uncapped: with the library-default cap BUG and PBUG
+   stay in the hub8 Néel state (§6.4).
+5. **Parallelism.**  PBUG updates all $L$ cores independently with the old
+   environments (§2.3), so its walltime can fall with the core count at
+   large $L$.  The `ref/` PBUG does not show this: it is first order
+   (max_err $\approx 0.2/n$, §6.3), and 4 threads gain 1.04–1.08× at
+   $L \le 16$ [kng] (§5.2).  A second-order, step-rejecting PBUG at
+   $L = 100$ is untested.
+
+Not an advantage relative to the implicit steppers:
+
+- **Long-range interactions and 2D cylinders.**  TDVP applies any MPO
+  without Trotter splitting, which is an advantage over TEBD only;
+  trapezoid and spectral use the same MPO.
+- **Robustness to small singular values.**  The projector-splitting TDVP
+  and BUG integrators have error bounds that do not depend on them, and
+  the implicit steppers solve on the full two-site or stage space in mixed
+  canonical form, without inverting singular values either.
+
 ---
 
 ## 6. Side findings
@@ -1318,7 +1395,9 @@ baseline); the global stage residual per panel.
    these sizes do not transfer to $L = 100$, $\chi \approx 108$; there the
    $\chi^3$ terms of §2 dominate and any per-call GMRES overhead (§4) shrinks.
    §5 measures the substep counts each method needs for a given error; the
-   cost per substep at $L = 100$ follows §2.
+   cost per substep at $L = 100$ follows §2.  Where other regimes may
+   favour TDVP or BUG (real time, large $d$, many cores) is argued in §5.3
+   [theory] and not measured.
 2. **Hardware.**  [Mac] Apple M4 (4 performance + 6 efficiency cores,
    16 GiB), Julia 1.13.2, OpenBLAS 1 thread, `JULIA_NUM_THREADS = 1`, QN
    block sparsity on, threaded block sparse off.  The scans and pilots ran
