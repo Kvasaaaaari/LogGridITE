@@ -3,13 +3,20 @@
 Usage (repository root):
     uv run python ref/m7_crossover_summary.py [outputs/m7_crossover] [--export test/fig/data]
                                               [--interrupted outputs/_interrupted/m7_crossover]
+                                              [--time-root DIR ...]
 
 Reads   <root>/scan/*/scan_runs.csv      (directories ending in _oldexpand were run with the
                                           uncapped expansion and are relabelled <method>F;
                                           directories with tier e5c15 (M7_CUTOFF=1e-15) are
                                           relabelled <method>_c15),
         <root>/pilot/*/pilot_runs.csv, <root>/pilot/*/pilot_perstep.csv,
-        <root>/time/*/time_runs.csv (a run with a cutoff other than its tier default, from
+        <root>/time/*/time_runs.csv, or with --time-root (repeatable) DIR/time/*/time_runs.csv
+                                         of each DIR instead: a (model, horizon, tier)
+                                         configuration is read from the last DIR that has it,
+                                         so all methods of one configuration come from one
+                                         job; columns "job", "host" and "cpu" come from
+                                         DIR/manifest-samenode-*.txt (a run with a cutoff
+                                         other than its tier default, from
                                           the `cutoff` column or, in files written before that
                                           column existed, from an M7_CUTOFF_<c> directory suffix,
                                           is relabelled <method>_c<k> for c = 1e-<k>),
@@ -237,8 +244,29 @@ def cutoff_suffix(r: dict, dirname: str) -> str:
     return f"_c{round(k)}" if abs(k - round(k)) < 1e-9 else f"_c{cut:g}"
 
 
-def time_table(root: Path) -> list[dict]:
-    rows = read_rows(sorted(root.glob("time/*/time_runs.csv")), lambda p: {"_dir": p.parent.name})
+def job_manifest(d: Path) -> dict:
+    """job, host and cpu of the hpc/paper_samenode.sbatch job that wrote directory d."""
+    info = {"job": "", "host": "", "cpu": ""}
+    paths = sorted(d.glob("manifest-samenode-*.txt"))
+    if not paths:
+        return info
+    for line in paths[0].read_text(errors="replace").splitlines():
+        m = re.match(r"(host|cpu|job)=(\S.*?)(?: partition=.*)?$", line)
+        if m and not info[m.group(1)]:
+            info[m.group(1)] = m.group(2).strip()
+    return info
+
+
+def time_table(roots: list[Path]) -> list[dict]:
+    """Timed runs; a configuration is read from the last root that has it (module docstring)."""
+    rows: list[dict] = []
+    for root in roots:
+        new = read_rows(sorted(root.glob("time/*/time_runs.csv")), lambda p: {"_dir": p.parent.name})
+        info = job_manifest(root)
+        for r in new:
+            r.update(info)
+        configs = {(r["model"], r["horizon"], r["tier"]) for r in new}
+        rows = [r for r in rows if (r["model"], r["horizon"], r["tier"]) not in configs] + new
     for r in rows:
         r["method"] += cutoff_suffix(r, r.pop("_dir"))
         add_ncalls(r)
@@ -247,14 +275,17 @@ def time_table(root: Path) -> list[dict]:
         groups[(r["model"], r["horizon"], r["tier"], r["method"], r["n"])].append(r)
     if not groups:
         return rows
-    print("| model | horizon | eps | method | n | reps | wall min / median / max [s] | ncalls | max_err | σ_H² | peak RSS [MiB] |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    for job, cpu in sorted({(r["job"], r["cpu"]) for r in rows}):
+        print(f"job {job or '?'}: {cpu or '?'}")
+    print()
+    print("| model | horizon | eps | method | n | job | reps | wall min / median / max [s] | ncalls | max_err | σ_H² | peak RSS [MiB] |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for key in sorted(groups, key=lambda k: (k[0], k[1], k[2], method_key(k[3]))):
         rs = groups[key]
         w = sorted(fnum(r["wall_s"]) for r in rs)
         rss = max(fnum(r["peak_rss_mib"]) for r in rs)
         print(
-            f"| {key[0]} | {key[1]} | {EPS[key[2]]:.0e} | {key[3]} | {key[4]} | {len(rs)} | "
+            f"| {key[0]} | {key[1]} | {EPS[key[2]]:.0e} | {key[3]} | {key[4]} | {rs[0]['job']} | {len(rs)} | "
             f"{w[0]:.2f} / {statistics.median(w):.2f} / {w[-1]:.2f} | {rs[0]['ncalls']} | "
             f"{fnum(rs[0]['max_err']):.2e} | {fnum(rs[0]['var_H']):.1e} | {rss:.0f} |"
         )
@@ -350,11 +381,17 @@ def print_time_jobs(best: dict) -> None:
 
 
 def main(argv: list[str]) -> None:
-    opts = {}
-    for flag in ("--export", "--interrupted"):
-        if flag in argv:
-            opts[flag] = argv[argv.index(flag) + 1]
-    args = [a for a in argv if not a.startswith("--") and a not in opts.values()]
+    opts: dict[str, str] = {}
+    time_roots: list[Path] = []
+    args: list[str] = []
+    it = iter(argv)
+    for a in it:
+        if a in ("--export", "--interrupted"):
+            opts[a] = next(it)
+        elif a == "--time-root":
+            time_roots.append(Path(next(it)))
+        elif not a.startswith("--"):
+            args.append(a)
     root = Path(args[0]) if args else Path("outputs/m7_crossover")
     stopped = Path(opts.get("--interrupted", root.parent / "_interrupted" / root.name))
     dest = Path(opts["--export"]) if "--export" in opts else None
@@ -365,7 +402,7 @@ def main(argv: list[str]) -> None:
     scan_rows, best = scan_table(root, stopped)
     print_scan(best)
     print("\n## timed runs\n")
-    time_rows = time_table(root)
+    time_rows = time_table(time_roots or [root])
     print("\n## Krylov budget (pilots)\n")
     run_rows, step_rows = mk_table(root, stopped)
     print("\n## repeat test\n")
