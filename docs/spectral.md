@@ -340,7 +340,13 @@ The $p$ coefficient MPSs are packed into one MPS $|\Psi\rangle = \sum_{\mu=0}^{p
 
 ### 5.2 Cost scaling
 
-With $L+1$ sites, MPO bond dimension $D+1$, and stage-MPS bond dimension $\chi \sim r_{\mathrm{mode}}\chi_{\mathrm{state}}$ (up to $p\times$ larger than a single physical state when $r_{\mathrm{mode}}$ Legendre modes are active), sequential MPO–MPS contraction in one two-site sweep of `linsolve` is dominated on the $L-1$ bulk physical bonds by $O(m_K (D+1) L \chi^3 d^2)$ (the $d^4$ factor appears only in the subleading $O(\chi^2)$ contraction term) `[RECON]`.  At the left boundary bond `(stage, site 1)`, the left virtual bond has $\chi_0 = 1$, so there is no $\chi^3 p^2 d^2$ term; its local matvec cost is $O(m_K (p d \chi^2 + p^2 d^2 \chi))$ (using stage-link MPO bond dim $2$ and site-1 MPO bond dim $D_1+1$).
+With $L+1$ sites, MPO bond dimension $D+1$, and stage-MPS bond dimension $\chi_s = \chi_{\mathrm{stage}} \sim r_{\mathrm{mode}}\chi_{\mathrm{state}}$ (up to $p\times$ larger than a single physical state when $r_{\mathrm{mode}}$ Legendre modes are active, so coupled spectral **does** inflate the solved bond dimension, unlike trapezoid), ITensorMPS applies the projected operator by contracting the two-site tensor sequentially with the left environment, the two MPO tensors and the right environment.  One two-site sweep of `linsolve` then costs on the $L-1$ bulk physical bonds
+
+$$
+(L-1)\Big[m_K\big(2(D+1)\,d^2\chi_s^3 + 2(D+1)^2 d^3\chi_s^2\big) + c_{\mathrm{svd}}\,d^3\chi_s^3\Big]
+$$
+
+multiply–adds, with $c_{\mathrm{svd}} \approx 13$ for a dense SVD of the $(d\chi_s)\times(d\chi_s)$ two-site matrix `[RECON]`.  No $d^4$ appears in this order; $D\,d^4\chi^3$ (the "$O(\chi^3 d^4)$" figure) is the cost of a different order that pre-merges $W_jW_{j+1}$ and contracts it with an environment first, and $d^4$ enters the $\chi^2$ term only for a pre-merged two-site MPO.  For $d \ge 4$ the SVD term exceeds one matvec.  A one-site sweep (`nsweeps_1site`) costs $(L+1)\,m_K\big(2(D+1)d\chi_s^3 + (D+1)^2d^2\chi_s^2\big)$ plus a QR per site.  At the left boundary bond `(stage, site 1)` the left virtual bond is trivial, so the local matvec costs $(D+1)\,p\,d\,\chi_s^2 + 2(D+1)\,p\,d^2\chi_s + 2p^2d\chi_s$ (right environment, site-1 MPO tensor, stage MPO tensor with link dimension 2) — no $\chi_s^3$ term.  Relative to a trapezoid sweep at the physical $\chi$, a bulk spectral matvec is $\approx \tfrac{D+1}{D}(\chi_s/\chi)^3$ more expensive (e.g. $7.4\times$ at $\chi_s = 200$, $\chi = 108$, $d = 2$, $D = 5$); measured per-solve $m_K$, ceiling fractions and walltime splits come from `spectral_step(...; diagnostics = true)` (`SolverDiagnostics`, see [`reports/m7-cost-audit-2026-12-17.md`](../reports/m7-cost-audit-2026-12-17.md)).
 
 ### 5.3 Why not decouple the stages by diagonalising $Q$ (Option 2)? `[RECON]`
 
@@ -415,7 +421,7 @@ An orthogonal alternative evaluated as `solver = :schur` avoids both defects of 
 
 ```julia
 using ITensors, ITensorMPS
-include("src/spectral.jl"); using .Spectral
+include("src/solver_diagnostics.jl"); include("src/spectral.jl"); using .Spectral
 
 sites = siteinds("S=1/2", 10; conserve_qns = true)  # or dense siteinds("S=1/2", 10)
 os = OpSum()

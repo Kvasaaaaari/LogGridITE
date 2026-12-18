@@ -1,0 +1,8 @@
+             JobID                JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ ---------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18760396_1   aim-sdiag-mi-U8-b128   COMPLETED   00:54:53  55:50.843                 cip-cl-computec 
+  18760396_1.batch                  batch   COMPLETED   00:54:53  55:50.840   1684492K      cip-cl-computec 
+ 18760396_1.extern                 extern   COMPLETED   00:54:53  00:00.002          0      cip-cl-computec 
+        18760396_2   aim-sdiag-mi-U8-b128   COMPLETED   00:48:44  49:20.600                  th-cl-edger731 
+  18760396_2.batch                  batch   COMPLETED   00:48:44  49:20.597   1590740K       th-cl-edger731 
+ 18760396_2.extern                 extern   COMPLETED   00:48:44  00:00.003        12K       th-cl-edger731 

@@ -1,0 +1,4 @@
+model=hub8 L=8 d=4 E0=-4.235806999130 Emax=20.235806999130 Λ=24.471614 horizon=long τmax=64 P=10 threads=1
+warm-up (TTFX + n=1 panels 1, 2, 10): 236.04 s
+tdvp2   n=8 rep=1 wall=474.204 max_err=5.981e-06 rss=1490 MiB
+tdvp2   n=8 rep=2 wall=466.135 max_err=5.981e-06 rss=1495 MiB

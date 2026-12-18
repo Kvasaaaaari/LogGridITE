@@ -1,0 +1,4 @@
+arm,krylovdim,gmres_maxiter,nsweeps,wall_s,nmatvec,n_local,frac_ceiling,mK_max,max_global_res,E_rel,double_occ,chi_end,infidelity_vs_ref,ref_arm,provenance,peak_rss_mib,numops
+kd10_mi1_ns1,10,1,1,682.7056,37323,6608,0.087924,10,1.512e-03,4.226681369249e-02,5.905957781526e-02,200,1.986110e-08,kd10_mi4_ns1,checkpoint:chain_0001.jls:step=50:qn_z_to_x,1907.5,30715
+kd10_mi2_ns1,10,2,1,785.9287,41157,6608,0.018916,20,1.514e-03,4.226679815316e-02,5.905957704997e-02,200,1.342935e-08,kd10_mi4_ns1,checkpoint:chain_0001.jls:step=50:qn_z_to_x,1907.5,33971
+kd10_mi4_ns1,10,4,1,812.9007,41861,6608,0.000000,31,1.509e-03,4.226681301632e-02,5.905957437791e-02,200,0.000000e+00,kd10_mi4_ns1,checkpoint:chain_0001.jls:step=50:qn_z_to_x,1907.5,34545

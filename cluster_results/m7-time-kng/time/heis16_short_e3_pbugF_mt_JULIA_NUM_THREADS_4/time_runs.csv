@@ -1,0 +1,4 @@
+model,horizon,tier,method,n,rep,wall_s,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_max_rel_local_res,max_global_res,max_err,final_err,E_relerr,var_H,chi_max,chi_aux_max,dtLambda_max,t_env,t_matvec,t_gmres_other,t_factor,t_expand,peak_rss_mib,failed,commit,numops,cutoff
+heis16,short,e3,pbugF_mt,64,1,71.089243,31818,7,6.2145,0.000000,0.000e+00,0.000e+00,1.450091e-03,1.361761e-03,1.420728e-04,2.908852e-01,6,46,8.3295e-02,0.000000,16.035213,18.679855,0.000000,42.637637,1638.2,,c5dc1f3f47d6,31818,1e-10
+heis16,short,e3,pbugF_mt,64,2,70.123049,31818,7,6.2145,0.000000,0.000e+00,0.000e+00,1.450091e-03,1.361761e-03,1.420728e-04,2.908852e-01,6,46,8.3295e-02,0.000000,16.121107,18.532411,0.000000,42.619511,1638.2,,c5dc1f3f47d6,31818,1e-10
+heis16,short,e3,pbugF_mt,64,3,70.015459,31818,7,6.2145,0.000000,0.000e+00,0.000e+00,1.450091e-03,1.361761e-03,1.420728e-04,2.908852e-01,6,46,8.3295e-02,0.000000,15.346068,18.476334,0.000000,43.002704,1638.2,,c5dc1f3f47d6,31818,1e-10

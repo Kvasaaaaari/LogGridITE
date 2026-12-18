@@ -1,0 +1,5 @@
+model=heis16 L=16 d=2 E0=-6.911737145575 Emax=3.750000000000 Λ=10.661737 horizon=short τmax=1 P=5 threads=1
+warm-up (TTFX + n=1 panels 1, 2, 5): 210.13 s
+bugF    n=4 rep=1 wall=6.233 max_err=5.755e-04 rss=1411 MiB
+bugF    n=4 rep=2 wall=6.214 max_err=5.755e-04 rss=1547 MiB
+bugF    n=4 rep=3 wall=6.264 max_err=5.755e-04 rss=1583 MiB

@@ -9,6 +9,7 @@ METTS engine built on `ITensors` and `ITensorMPS`.
 module ImaginaryTimeEvo
 
 include("grids.jl")
+include("solver_diagnostics.jl")
 include("trapezoid.jl")
 include("heun.jl")
 include("spectral.jl")
@@ -16,6 +17,7 @@ include("mcmc_stats.jl")
 include("metts.jl")
 
 using .Grids
+using .SolverDiagnostics
 using .Trapezoid
 using .Heun
 using .Spectral
@@ -24,6 +26,7 @@ using .METTS
 
 # Submodules
 export Grids,
+       SolverDiagnostics,
        Trapezoid,
        Heun,
        Spectral,
@@ -36,6 +39,14 @@ export panel_edges,
        panel_edges_by_tau1,
        panel_widths_by_tau1,
        panel_grid_by_tau1
+
+# SolverDiagnostics
+export LocalSolveLog,
+       instrumented_linsolve,
+       instrumented_exponentiate_updater,
+       timing_observer,
+       summarize_local_solves,
+       linear_rel_residual
 
 # Trapezoid
 export trapezoid_rhs,

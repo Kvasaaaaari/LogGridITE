@@ -48,6 +48,35 @@ include(joinpath(@__DIR__, "..", "test", "mps_bench", "heisenberg_common.jl"))
 const TAU_KEY_DIGITS = 10
 tau_key(τ::Real) = round(Float64(τ); digits = TAU_KEY_DIGITS)
 
+const SOLVER_DIAG_HEADER = "panel,substep,tau,dt,dt_Lambda,n_local,nmatvec,mK_max,mK_mean,frac_ceiling,final_sweep_frac_ceiling,max_rel_local_res,final_sweep_max_rel_local_res,global_rel_residual,chi,chi_stage,wall_s,t_rhs_or_setup,t_env,t_matvec,t_gmres_other,t_factor,t_residual,numops"
+
+"""
+    solver_diag_row(j, k, τ, dt, Λ, d, χ, χ_stage, te)
+
+One `ITE_SOLVER_DIAG=1` CSV row from the `info.diag` field of
+`trapezoid_step` / `spectral_step` (`SolverDiagnostics`); `te` is the step
+walltime without the global-residual evaluation.  `nmatvec` counts the operator
+calls made, `numops` KrylovKit's count (which omits restarts and the scalar-type probe
+call; see `src/solver_diagnostics.jl`).
+"""
+function solver_diag_row(j, k, τ, dt, Λ, d, χ, χ_stage, te)
+    S = d.summary
+    t_pre = hasproperty(d, :t_rhs) ? d.t_rhs : d.t_setup
+    return @sprintf("%d,%d,%.10e,%.10e,%.6e,%d,%d,%d,%.4f,%.6f,%.6f,%.3e,%.3e,%.3e,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d",
+        j, k, τ, dt, dt * Λ, S.n_local, S.nmatvec, S.mK_max, S.mK_mean, S.frac_at_ceiling,
+        S.final_sweep_frac_at_ceiling, S.max_rel_local_res, S.final_sweep_max_rel_local_res,
+        d.global_rel_residual, χ, χ_stage, te, t_pre, S.t_env, S.t_matvec, S.t_gmres_other,
+        S.t_factor, d.t_residual, S.numops)
+end
+
+function write_solver_diag_csv(path::AbstractString, lines::Vector{String})
+    open(path, "w") do io
+        println(io, SOLVER_DIAG_HEADER)
+        foreach(l -> println(io, l), lines)
+    end
+    return path
+end
+
 """
     advance_ref_interval(H_s, ψ, dτ; Λ, ref_mode, maxdim_ref, cutoff_ref, tdvp_substep, tdvp_max_dt, tdvp_switch)
 
@@ -214,6 +243,10 @@ function main()
     spec_tag = strip(get(ENV, "ITE_SPECTRAL_TAG", ""))
     spec_interior_n = parse(Int, get(ENV, "ITE_SPECTRAL_INTERIOR", "0"))
     spec_diag = get(ENV, "ITE_SPECTRAL_DIAG", "0") in ("1", "true", "yes")
+    # Opt-in inner-solver diagnostics (SolverDiagnostics): per-step m_K, ceiling
+    # fraction, local/global residuals and walltime split written to
+    # `*_solverdiag.csv`; the global residual's cost is excluded from `t`.
+    solver_diag = get(ENV, "ITE_SOLVER_DIAG", "0") in ("1", "true", "yes")
     spec_csv_name(p::Int) = isempty(spec_tag) ?
         "compare_spectral_p$(p).csv" :
         "compare_spectral_$(spec_tag)_p$(p).csv"
@@ -244,6 +277,7 @@ function main()
             isempty(spec_tag) ? "" : ", tag=$spec_tag",
             (spec_interior_n > 0 || spec_diag) ? ", interior=$spec_interior_n, diag=$spec_diag" : "")
     println("fig2 config          = shifted_mpo=$fig2_shifted_mpo, tdvp_log_stop_err=$tdvp_log_stop_err")
+    println("solver diagnostics   = $solver_diag (ITE_SOLVER_DIAG)")
     println("ref_mode             = $ref_mode (maxdim_ref = $maxdim_ref, cutoff_ref = $cutoff_ref, build_ref_only = $build_ref_only)")
     println("overlap metric       = $metric (",
             metric === :paper ? "sqrt(1 - |<ψ|ψ_ref>|)" : "sqrt(1 - |<ψ|ψ_ref>|^2)", ")")
@@ -505,10 +539,12 @@ function main()
                 τ = 0.0
                 ttot = 0.0
                 rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
+                diag_lines = String[]
                 for (j, h) in enumerate(widths), k in 1:nper
                     dt = h / nper
+                    local res_t
                     te = @elapsed begin
-                        ψ = Trapezoid.trapezoid_step(
+                        res_t = Trapezoid.trapezoid_step(
                             H_trap, ψ, dt;
                             shift = shift_trap,
                             maxdim, cutoff,
@@ -517,10 +553,17 @@ function main()
                             gmres_tol = trap_tol,
                             init_guess = trap_init_guess,
                             spectral_width = Λ,
-                            normalize_state = true
-                        ).state
+                            normalize_state = true,
+                            diagnostics = solver_diag
+                        )
+                        ψ = res_t.state
                     end
                     τ += dt
+                    if solver_diag
+                        te -= res_t.info.diag.t_residual
+                        push!(diag_lines, solver_diag_row(j, k, τ, dt, Λ, res_t.info.diag,
+                            maxlinkdim(ψ), maxlinkdim(ψ), te))
+                    end
                     ttot += te
                     tk = tau_key(τ)
                     err = haskey(refs, tk) ? overlap_error(ψ, refs[tk]; metric) : NaN
@@ -536,6 +579,8 @@ function main()
                         nper, τ, overlap_error(ψ, ψ_gs; metric), mps_energy(ψ, H) - E0)
                 flush(stdout)
                 write_compare_csv(joinpath(outdir, trap_csv_name(nper)), rows)
+                solver_diag && write_solver_diag_csv(
+                    joinpath(outdir, replace(trap_csv_name(nper), ".csv" => "_solverdiag.csv")), diag_lines)
                 if nper == 4 && isempty(trap_tag)
                     write_compare_csv(joinpath(outdir, "compare_trapezoid.csv"), rows)
                 end
@@ -555,6 +600,7 @@ function main()
                 rows = Tuple{Float64, Float64, Int, Float64, Float64}[]
                 interior_rows = Tuple{Int, Int, Float64, Float64, Float64, Int}[]
                 diag_rows = Tuple{Int, Float64, Float64, Int, Int, String, Float64, Float64, Vector{Float64}}[]
+                solver_lines = String[]
                 for (j, h) in enumerate(widths)
                     local res
                     te = @elapsed begin
@@ -572,12 +618,18 @@ function main()
                             solver = spec_solver,
                             spectral_width = Λ,
                             normalize_state = true,
-                            return_stage = want_stage
+                            return_stage = want_stage,
+                            diagnostics = solver_diag
                         )
                         ψ = res.state
                     end
                     τ_prev = τ
                     τ += h
+                    if solver_diag
+                        te -= res.info.diag.t_residual
+                        push!(solver_lines, solver_diag_row(j, 1, τ, h, Λ, res.info.diag,
+                            res.info.state_maxlinkdim, res.info.maxlinkdim, te))
+                    end
                     ttot += te
                     χ_stage = res.info.maxlinkdim
                     χ_state = res.info.state_maxlinkdim
@@ -616,6 +668,8 @@ function main()
                         p, τ, overlap_error(ψ, ψ_gs; metric), mps_energy(ψ, H) - E0)
                 flush(stdout)
                 write_compare_csv(joinpath(outdir, spec_csv_name(p)), rows)
+                solver_diag && write_solver_diag_csv(
+                    joinpath(outdir, replace(spec_csv_name(p), ".csv" => "_solverdiag.csv")), solver_lines)
                 if !isempty(interior_rows)
                     open(joinpath(outdir, spec_interior_csv_name(p)), "w") do io
                         println(io, "panel,substep,x,tau,err_poly,chi_poly")

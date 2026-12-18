@@ -146,3 +146,98 @@ OUT="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoi
 
 1. **R-10 `sbatch` hard-fail dirty guard:** Kept separate (not yet hard-failing inside `hpc/*.sbatch`) because [`STATUS.md`](STATUS.md) §7 R-10 marks changing the cluster `sbatch` workflow as requiring user approval; the submission commands above enforce `test -z "$(git status --porcelain)"` before `sbatch`, and `manifest-*.txt` logs `dirty=0`. Once approved, wiring `ITE_ALLOW_DIRTY=1` opt-out across all `hpc/*.sbatch` is a 1-commit follow-up.
 2. **Observation on earlier archived `18690468` (`probe_hot_qn_U8_b256.csv`, commit `544be17`):** In `18690468`, 3/4 `hot_random` trajectories at $\beta = 256$ recorded `max_qn_shift_ratio ∈ [1.001, 1.257]` with `qn_bisections = 0` (traj #4 had `qn_bisections = 1`, `srat = 1.314`). Mechanism: in [`src/metts.jl`](src/metts.jl#L628-L630), the per-substep pole-proximity guard checks `c * (δs - E_after) > safe_shift_eta` against single-substep `E_after`, whereas `max_qn_shift_ratio` ([`src/metts.jl`](src/metts.jl#L701-L702)) evaluates `c * (δs - E_fin)` retrospectively against terminal `E_fin << E_after`. Flagging this for pre-submit review so we can decide whether to keep R-21 as-is for Probe B or tighten the QN shift-ratio check before running $\beta = 256$ production.
+
+---
+
+## 6. Review of the two Hubbard roadmap RFCs: findings R-26–R-33 (2026-12-16)
+
+Reviewed by Claude: Antigravity's RFC 1, *Finite-Temperature Lattice Fermi-Hubbard Program (M4–M9 Integration)*, and RFC 2, *Multi-Orbital Hubbard-DMFT Impurity Solver via Log-Grid Hybrid METTS*.  Both were delivered through the user, not committed.  Antigravity accepted all findings on 2026-12-16 and proposed the execution order below.  Q3–Q6 in `STATUS.md` §3 stay `owner: user` until the user signs off.
+
+### 6.1 Agreed execution order (pending user sign-off)
+
+| Step | Scope | Items |
+|---|---|---|
+| 1 | ITensor only, prerequisite for both M7 gates: linear-solve diagnostics | R-26 |
+| 2 | RFC 2 Stage 1 kernel in ITensor abelian `hybrid_qn`: symmetric $G(\tau)$ + DLR | R-32 |
+| 3 | M4 Telum smoke tests and capability-matrix additions, in parallel with Steps 1–2 | R-31 |
+| 4 | RFC 1 revised to M8 purification to the target $\beta$, plus a small M9 | R-29, R-30 |
+| 5 | Stage 2 of both RFCs: decide only after the gate data from Steps 1–4 exist | R-33 |
+
+Cross-cutting: R-27 (numbers) and R-28 (SU(2)-preserving collapse) apply to both RFCs.  R-21 was closed in `90b82bc`: the R-22 post-burn-in gate `max_qn_shift_ratio <= safe_shift_eta` runs in `run_stage_aggregate`, and the QN-mode clamp `c*δs <= safe_shift_eta` was not adopted.  So far the gate has been exercised only on the archived $\beta = 128$ campaign (`18670813`: PASS).  Any Telum port of METTS logic takes `src/metts.jl` at that commit as its reference and should follow a $\beta = 256$ production run that passes the gate.
+
+### 6.2 Items
+
+- **R-26 Linear-solve diagnostics (Step 1).**  The METTS propagators default to `krylovdim = 10, gmres_maxiter = 1` (`src/metts.jl:99-100`, `:149-150`).  `scripts/run_anderson_metts.jl:92` exposes only `ITE_KRYLOVDIM` (default `10`), and `src/trapezoid.jl` calls `ITensorMPS.linsolve` with `verbosity = 0`, which suppresses KrylovKit's "reached krylovdim before tol" warning.  Each 2-site local solve therefore stops after at most 10 Krylov vectors, and an unconverged local solve goes unreported.  The global residual is not computed.
+  - *Action:* record per step the max/mean local `numiter` and `normres`, and the global relative residual $\Vert(a_0 I + a_1 H)x - b\Vert / \Vert b\Vert$.  Reuse the `(; maxlocalres, maxdiscarded, nmatvec, ...)` return of `ref/custom_linsolver.jl` and `stage_rel_residual` in `src/spectral.jl`.
+  - *Check:* on the final panels of $\beta = 128, 256$ (`N_B = 29, U = 8`), test whether local solves terminate unconverged, and whether D or $E_{\mathrm{rel}}$ move when `krylovdim` / `gmres_maxiter` are raised.
+  - *Note:* in `18690467`, `nsweeps = 2` shifted `D_X` by about `1e-8`, so the effect on D at $\beta = 128$ is likely small.  $G(\tau \sim \beta/2)$ and $\Sigma(i\omega_n)$ are expected to be more sensitive.
+- **R-27 Unsupported numbers and attributions (both RFCs).**
+  - Withdraw the attribution of the $\beta = 32 \to 128$ Dense-X step-time ratio `2.57×` (`rome01n1`, `207.40 → 533.83 s`, `docs/metts.md` §7.3) to GMRES conditioning alone.  Three confounders are unseparated: grid steps went from `48` to `56`; $\chi = 200$ saturation went from `75.1%` to `100%`; and GMRES iterations are capped (R-26).  From $\beta = 128$ to $256$ ($\Delta\tau_{\max}$ `5.76 → 11.52`), the steady Dense-X step grew only `1.25×` (`rome01n2`) and `1.29×` (E5-2650 v3) (`docs/metts.md` §7.4).
+  - Any citation of the `two_branch_fermion` speed-up gives both numbers from the same table (`th-cl-hua17`, $\beta = 32$): Dense-X hot `8.25×` (`245.64` vs. `2025.48 s`) and QN-Z cold `1.66×` (`46.41` vs. `77.26 s`).
+  - Remove, or source, these estimates: RFC 2's $\chi \sim 800$–$1500$, $M_{\mathrm{samples}} \sim 200$–$1000$, "< 5% precompute" and "2–3×"; RFC 1's $T^*$ and $T_{\mathrm{stripe}}$ ranges.
+- **R-28 SU(2)-preserving METTS collapse is not ergodic across $(S, \text{parity})$ (both RFCs).**  $[\hat H, \hat{\mathbf S}^2] = 0$.  If every collapse basis state has definite total S, then $|\langle j|\psi\rangle|^2 = 0$ unless $S_j = S_\psi$, so the chain keeps its initial S.  For spin-1/2 fermions $(-1)^N = (-1)^{2S}$, so fermion parity is locked as well.  The physical ensemble needs $\sum_S (2S+1) Z_{N,S}$, and METTS does not provide ratios of Z.  A fixed-S chain also cannot give $\chi_s = \beta\langle \hat{\mathbf S}_{\mathrm{tot}}^2\rangle/(3N)$.
+  - *Disposition:* drop RFC 1's "canonical 2-site symmetric collapse METTS" and RFC 2's "SU(2)$_S \times Z_2$ singlet-pair collapse" options.  METTS in this repository stays on abelian `hybrid_qn` (QN-Z / dense-X).  Non-abelian symmetry is used through purification (R-29).
+- **R-29 RFC 1: remove the $\beta_0 \to \beta$ Born handoff; M8 becomes purification to the target $\beta$.**
+  - *Why the handoff fails:* ancilla Born samples taken at $\beta_0$ are distributed as $P_i(\beta_0)/Z(\beta_0)$.  Evolving them as pure states to $\beta$ gives a biased estimator unless each sample is weighted by $w_i = P_i(\beta)/P_i(\beta_0)$.  The variance of $\log w_i$ is extensive in L, so $N_{\mathrm{eff}}$ collapses.  "$\tau_{\mathrm{int}} = 0$, no burn-in" holds only at $\beta_0$.
+  - *Revised M8:* interleaved 2L layout (`d = 4`), $U(1)_N \times SU(2)_S$, $\hat\rho(\beta) = \hat\rho(\beta/2)^\dagger \hat\rho(\beta/2)$, evolved to the target $\beta$; tanTRG vs. log-grid implicit ITE on the 1D chain and the 2-leg ladder.  Both MPOs are Tier A; a snake ordering has hopping range <= 2.
+  - *Ensembles:* conjugate-ancilla purification is grand canonical at fixed $\mu$.  Fixed doping $\delta$ needs $\mu(T, U)$ tuning or canonical purification.  State each Maxwell relation in one ensemble: $\Omega(T, \mu, U)$ at fixed $\mu$, or $F(T, N, U)$ at fixed N.
+  - *Anchors:* Lieb–Wu is the ground-state Bethe ansatz at any U, not a weak-coupling limit.  Compare finite-T 1D data with TBA/QTM after finite-size extrapolation of the OBC chain.  The half-filled $t' = 0$ ladder is sign-free for DQMC and can be checked against literature values.
+- **R-30 M9 scope.**  Keep the `STATUS.md` gate ("exact distribution check, sampling-cost statement"): exact Born-distribution $\chi^2$/KL tests on the `2×2` and `4×2` ladders, plus a cost-scaling statement.  Physics curves on the doped ladder ($D(T)$, $C_v(T)$, $\chi_s(T)$ for $\beta t \in [1, 100]$) belong to a separate milestone.
+- **R-31 M4 additions (Step 3).**
+  - Pin Telum `v0.2.0`, commit `1e3109c` (MIT).
+  - Smoke tests: `ComplexF64` contraction and SVD, fermionic `q.Z` conventions, and the discarded-weight truncation adapter (`get_lists = true`).
+  - Add capability-matrix rows for coupled-basis SU(2) Born sampling: (i) an MPS end carrying a non-trivial right-boundary irrep (target sector ≠ singlet); (ii) branch probabilities that include the multiplet dimension, checked against the RMT normalization $\sigma_j\sqrt{d_q}$ (`docs/telum_migration.md` §3.4); (iii) a runtime test of `getsub` sector selection followed by conditional projection.
+  - Gate: $|E_{\mathrm{Telum}} - E_{\mathrm{ED}}| \le 10^{-10}$ plus local observables (gauge-invariant), not cross-library state fidelity.
+  - Tier B `PairOpSum` is triggered at the Stage 2 gate (width-4 cylinder with $t'$), not at M7.
+- **R-32 RFC 2 Stage 1 kernel (Step 2).**
+  - *Implementation:* symmetric $G_{ab}(\tau)$ estimator on DLR nodes in ITensor abelian `hybrid_qn`.  The two branches and the three invariants were checked analytically: unbiasedness, $-G^{(i)}_{\alpha\alpha} \ge 0$ per sample, and $G(0^+) + G(\beta^-) = -\delta$.  Because $P_i(s)$ is log-convex, the per-sample Cauchy–Schwarz bound of the symmetric form, $P_i(\beta-\tau)/P_i(\beta)$, does not exceed that of the one-sided form, $[P_i(\beta-2\tau)/P_i(\beta)]^{1/2}$.  This is a bound only; the variance must be measured.
+  - *Node count and cost:* obtain the node count from `Lehmann.jl` or `pydlr`/`cppdlr` for the actual $(\Lambda, \beta, \varepsilon)$.  Account in full for: the $\tau \in [\beta/2, \beta]$ half, which needs separate $\hat d\,\psi$ evolutions (no particle-hole symmetry away from half filling); evolution to $(\beta - \tau_m)/2$ points not on the cached log grid; and a fresh UV-resolved grid from $\tau_1$ for every $\hat d^\dagger\psi$.
+  - *Validation ladder:* (a) `N_B = 3–4` ED, pointwise $G_{ab}(\tau)$; (b) `N_B = 29`, $\beta = 32/128$ vs. uniform-step TDVP, comparing walltime at fixed $\Sigma(i\omega_n)$ accuracy rather than step count; (c) Bethe-lattice DMFT loop.
+  - *Also budget:* the improved estimator $F(\tau)$ costs about one extra evolution per node and orbital in the symmetric form; compare it with a DLR fit under high-frequency moment constraints.  Include the trapezoid `n = 4` filter bias (`reports/review-m3b-2026-12-12.md` F7, $7.7\times10^{-4}$ at $\beta = 8$, $N_B = 3$) in the $Z$ / low-frequency $\Sigma$ bias budget.
+  - *Wording:* $\mathcal O(\beta)$ vs. $\mathcal O(\log^2\beta)$ step counts, not "exponential".
+- **R-33 RFC 2 scope, prior art and Stage 2 (Step 5).**
+  - *Prior art:* Cao, Stoudenmire, Parcollet, PRB 109, 245113 (2024) is reported by Antigravity (web-checked) to already contain finite-T DMFT with SOC and full Kanamori interaction on FTPS, using a symmetric improved estimator and hybrid METTS/purification.  RFC 2's differentiator therefore narrows to walltime at fixed $\Sigma$ accuracy at large $\beta$, from replacing uniform-step TDVP with log-grid implicit ITE.  The sign-problem niche (SOC, off-diagonal hybridization) breaks $SU(2)_S$, so Telum SU(2) does not help there.  Single-orbital Bethe DMFT is a benchmark, not a result.
+  - *Out of scope:* fork / FTPS layouts are tree tensor networks, and Telum has no TTN layer and no `qr`.  The entanglement across central bonds of a linear M = 3 star geometry is the main Stage 2 cost risk.
+  - *Kanamori encoding for a future Telum version (coefficients and fermionic signs checked by both agents):* $\hat H_K = U\sum_a \hat n_{a\uparrow}\hat n_{a\downarrow} + (U - \tfrac{5J}{2})\sum_{a<b}\hat n_a\hat n_b - 2J\sum_{a<b}\hat{\mathbf S}_a\cdot\hat{\mathbf S}_b + J\sum_{a\ne b}\hat\Delta_a^\dagger\hat\Delta_b$, with $U' = U - 2J$ and $\hat\Delta_b = \hat d_{b\downarrow}\hat d_{b\uparrow}$.  Every cross-site term is a product of two single-site IROPs, so each channel carries one IROP across a bond and no 6j recoupling is needed.  n, S and $\Delta$ are parity-even and pass through with `q.I`; only the hybridization channels need `q.Z`.  Use separate `d = 4` sites; a super-site has $d = 4^M$.
+
+### 6.3 Proposed resolutions for `STATUS.md` Q3–Q6 (owner: user)
+
+- **Q3:** pin Telum `v0.2.0` `1e3109c`, MIT.
+- **Q4:** M7 uses 2TDVP as the stepper for ODE (2) against log-grid implicit ITE; the implicit arm carries the R-26 residual logging.
+- **Q5:** M8 uses the $\hat\rho(\beta/2)^\dagger\hat\rho(\beta/2)$ purification, interleaved 2L, compared with tanTRG (R-29).
+- **Q6:** M9 keeps the small gate (R-30).
+
+### 6.4 References
+
+Antigravity reports checking these online on 2026-12-16; Claude has not re-checked them (no web access in that session).
+
+- A. Wietek et al., Phys. Rev. X **11**, 031007 (2021), arXiv:2009.10736.
+- Q. Li, Y. Gao, Y.-Y. He, Y. Qi, B.-B. Chen, W. Li, Phys. Rev. Lett. **130**, 226502 (2023), arXiv:2212.11973.
+- N.-O. Linden, M. Zingl, C. Hubig, O. Parcollet, U. Schollwöck, Phys. Rev. B **101**, 041101(R) (2020), arXiv:1909.02503.
+- D. Bauernfeind, X. Cao, E. M. Stoudenmire, O. Parcollet, Phys. Rev. B **105**, 195107 (2022), arXiv:2107.13941 (hybrid METTS–purification of the impurity and low-energy bath).
+- X. Cao, E. M. Stoudenmire, O. Parcollet, Phys. Rev. B **109**, 245113 (2024).
+- J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, J. Kaye, arXiv:2606.02930 (2026).
+
+## 7. Pre-M7 cost audit: crossover regions (2026-12-17)
+
+Claude, ticket "Computational Cost Audit — Log-Grid Implicit (Trapezoid / Spectral) vs. TDVP & BUG".  Full report: [`reports/m7-cost-audit-2026-12-17.md`](reports/m7-cost-audit-2026-12-17.md) (§5 crossover, §4 Krylov budget, §6 side findings).  Code: branch `claude/m7-cost-audit`.
+
+**Equal accuracy, operation counts [Mac]** (report §5.1).  $n^*$ = fewest substeps per log panel with max_err $\le \varepsilon$ (max over panel edges of $\sqrt{1-|\langle\psi|\psi_{\mathrm{ex}}\rangle|^2}$ against ED); operator applications of the whole trajectory at $n^*$, in thousands; "–" not reached ($n \le 64$, hub8 long $n \le 32$) or not run.  heis16: $L = 16$ Heisenberg, $d = 2$; hub8: $L = 8$ Hubbard, $d = 4$; long horizon $\tau_{\max} = 64$, $P = 10$; short $\tau_{\max} = 1$, $P = 5$.  Walltime column [kng] (report §5.2): median of 3 reps at $n^*$, `paper_samenode` stage `m7time`; each row from one job (heis16 and hub8 long 1e-3: `18760388`, Xeon E5-2650L; hub8 long 1e-5 and hub8 short: `18765709`, Xeon E5-2650 v3), so ratios are read within a row only.
+
+| system | $d$ | $\chi$ at $n^*$ | $\Delta\tau\Lambda$ at $n = 1$ | $\varepsilon$ | $n^*$: spec6 / trap / tdvp2 / bugF | applications (k): spec6 / trap / tdvp2 / bugF | walltime [s]: spec6 / trap / tdvp2 / bugF → fastest |
+|---|---|---|---|---|---|---|---|
+| heis16 long | 2 | 35–44 | 1.3–341 | 1e-3 | 1 / 8 / 4 / 8 | 8.7 / 36.5 / 52.9 / 13.3 | 21.9 / 64.2 / 87.0 / 44.0 → spectral (spec4 21.7) |
+| heis16 long | 2 | 52–90 | 1.3–341 | 1e-5 | 2 (4 sweeps or cutoff 1e-15) / – / 4 / – | 20.7 or 9.5 / – / 56.1 / – | 63.8 or 30.1 / – / 101.4 / – → spectral |
+| heis16 short | 2 | 9–15 | 0.67–5.3 | 1e-3 | 1 / 8 / 1 / 4 | 2.6 / 15.0 / 4.4 / 2.8 | 3.92 / 15.0 / 5.20 / 6.23 → spectral (spec4 3.90) |
+| heis16 short | 2 | 11–21 | 0.67–5.3 | 1e-5 | 2 / – / 1 / – | 3.7 / – / 5.2 / – | 6.76 / – / 6.98 / – → spectral ≈ tdvp2 (1.03×) |
+| hub8 long | 4 | 101–111 | 3.1–783 | 1e-3 | 1 / 8 / 16 / 4 | 4.9 / 20.2 / 122.7 / 4.9 | 64.4 / 182.0 / 782.7 / 41.5 → **bugF** (1.53× vs. spec4 63.7) |
+| hub8 long | 4 | 150–168 | 3.1–783 | 1e-5 | 2 / – / 8 / not run | 6.1 / – / 65.4 / – | 62.7 / – / 341.0 / – → spectral |
+| hub8 short | 4 | 36–58 | 1.5–12 | 1e-3 | 1 / 8 / 1 / 4 | 1.6 / 7.8 / 3.4 / 1.6 | 9.94 / 28.5 / 11.39 / 8.01 → **bugF** (1.19× vs. spec4 9.50) |
+| hub8 short | 4 | 77–107 | 1.5–12 | 1e-5 | 1 / – / 2 / – | 1.2 / – / 7.5 / – | 9.68 / – / 31.55 / – → spectral (spec4 8.97) |
+
+- Operator applications are the calls made (`ncalls`; the trapezoid and spectral counts add the one call per local solve that KrylovKit's `numops` omits, R-34, report §4 note under Table 4.2).
+- An operator application costs a different amount in each method (two-site $\chi^2 d^2$ for trapezoid and 2TDVP, stage block with $\chi_{\mathrm{aux}}$ and $D+1$ for spectral, one-site cores on augmented bases for BUG), so the counts do not decide the crossover; the kng walltimes do.
+- **BUG for long time steps [kng]** (report §5.2): uncapped BUG pays off only at $\varepsilon \sim 10^{-3}$ on $d = 4$ (hub8 long: 1.53× faster than spectral, 18.8× faster than 2TDVP, whose $n^* = 16$ is set by the backward substep).  On heis16 long it is 2.03× slower than spectral.  At $10^{-5}$ it does not reach the target.  The global Krylov expansion takes 41–50 % of its walltime.  Spectral is fastest or within 1.53× of the fastest in every row.  Not tested beyond $L = 16$, where BUG's augmented bond is near full rank.
+- PBUG (uncapped) reaches $\varepsilon = 10^{-3}$ nowhere at $n \le 64$ (closest 1.04e-3, hub8 short); its multi-core column is timed at $n = 64$, not at $\varepsilon$: 4 threads gain 1.04–1.08× [kng].  Capped BUG and truncated 1TDVP stall at 3–5e-3 on heis16 (capped PBUG reaches 1.11e-3 on heis16 short at $n = 32$), and all three stay in the product state on hub8.
+- At $\varepsilon = 10^{-5}$ the trapezoid (minima 2.7–4.3e-5) and uncapped BUG (1.3–1.7e-5) stop at a floor set by the cutoff $10^{-13}$ (report §6.6).
+- **Krylov budget** (report §4): $m_K$ grows with $\Delta\tau$; at `krylovdim = 10` it saturates silently (62–100 % of trapezoid local solves at the cap for $\Delta\tau\Lambda \gtrsim 5$) without changing max_err, global residual or $\sigma_H^2$ at two sweeps or one, up to $\Delta\tau\Lambda = 783$.  [kng] (report §4 items 6–7): in the $N_B = 29$, $\beta = 128$ METTS Dense-X late panels the production `krylovdim = 10`, one sweep, leaves 36–42 % of the solves at the cap; lifting it costs 1.15–1.20× the walltime and moves $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by $\le 3.5\times10^{-9}$ (95 % CIs $\pm 3.9\times10^{-4}$, $\pm 9.1\times10^{-6}$).  At $L = 100$ spectral `fast-v2` saturates in its final sweep (68–94 %, residuals up to 9.9e-3) where its error peaks; GL $p = 6$ `hw_auto` and the trapezoid's second sweep converge.

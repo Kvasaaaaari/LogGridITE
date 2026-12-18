@@ -173,3 +173,57 @@ def test_package_entrypoint_reexports_and_scripts_naming(tmp_path: Path) -> None
     check_julia_source_rules(tmp_path, errors)
     assert not any("DemoPkg.jl" in e for e in errors)
     assert any("BadScript.jl" in e for e in errors)
+
+
+def test_scripts_allow_only_the_jrun_launcher_without_suffix(tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "jrun").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    (tmp_path / "scripts" / "jrun2").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    (tmp_path / "scripts" / "run_demo.py").write_text("", encoding="utf-8")
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    assert errors == ["scripts/ filename violates snake_case.(jl|py): jrun2"]
+
+
+def test_cluster_results_m7_dirs_need_runs_csv_and_manifest(tmp_path: Path) -> None:
+    good = tmp_path / "cluster_results" / "m7-colab-dry"
+    good.mkdir(parents=True)
+    (good / "pilot_runs.csv").write_text("model,n\nheis16,1\n", encoding="utf-8")
+    (good / "manifest-colab.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    nested = tmp_path / "cluster_results" / "m7-time-kng"
+    (nested / "time" / "heis16_long_e3_trap").mkdir(parents=True)
+    (nested / "time" / "heis16_long_e3_trap" / "time_runs.csv").write_text("model,n\n", encoding="utf-8")
+    (nested / "manifest-m7.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    empty = tmp_path / "cluster_results" / "m7-empty"
+    empty.mkdir(parents=True)
+    (empty / "manifest-m7.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    bad_name = tmp_path / "cluster_results" / "M7_Upper"
+    bad_name.mkdir(parents=True)
+    (bad_name / "pilot_runs.csv").write_text("model,n\n", encoding="utf-8")
+    (bad_name / "manifest.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    assert sorted(errors) == [
+        "cluster_results/ dir violates naming spec: M7_Upper",
+        "cluster_results/m7-empty missing *_runs.csv",
+    ]
+
+
+def test_cluster_results_metts_solver_diag_probe_needs_no_summary(tmp_path: Path) -> None:
+    probe = tmp_path / "cluster_results" / "anderson-metts-u8-b128-solver-diag"
+    probe.mkdir(parents=True)
+    (probe / "solver_diag_U8_b128_task1_runs.csv").write_text("arm,krylovdim\nkd10_mi1_ns1,10\n", encoding="utf-8")
+    (probe / "manifest-probe_solver_diag-1_1.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    other = tmp_path / "cluster_results" / "anderson-metts-u8-b128-other"
+    other.mkdir(parents=True)
+    (other / "diag_U8.csv").write_text("arm\n", encoding="utf-8")
+    (other / "manifest.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    assert errors == ["cluster_results/anderson-metts-u8-b128-other missing metts_summary.csv"]

@@ -14,6 +14,22 @@
 #   ITE_STAGE=radau OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-radau" \
 #     sbatch --time=03:00:00 --job-name=zima-radau hpc/paper_samenode.sbatch
 #
+# Inner-solver diagnostics (pre-M7 cost audit; ITE_SOLVER_DIAG=1 writes *_solverdiag.csv with
+# per-step m_K, krylovdim-ceiling fraction, local/global residuals and walltime split) for the
+# GL p=6 hw_auto anchor, Spectral fast-v2 and Trapezoid n=4, reusing refs_cache_v3_n16.jls:
+#   OUT="$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-sdiag"; mkdir -p "$OUT"
+#   ln -s "$SCRATCH/imaginary_time_evo/runs/paper-itensor-L100-P16-fig12-samenode/refs_cache_v3_n16.jls" "$OUT/"
+#   ITE_STAGE=sdiag OUT="$OUT" sbatch --time=04:00:00 --job-name=zima-sdiag hpc/paper_samenode.sbatch
+#
+# Pre-M7 cost-audit timings (reports/m7-cost-audit-2026-12-17.md §5; L = 16 Heisenberg and
+# L = 8 Hubbard, not the L = 100 settings above): every timed point of the equal-accuracy
+# crossover and the Parallel BUG multi-core column (*_mt lines with JULIA_NUM_THREADS=k) run
+# one after another in this job via ref/m7_crossover_time.sh (plain julia inside SLURM;
+# ITE_M7_REPS reps each, min / median / max; warm-up excluded; 1 thread and BLAS 1 elsewhere):
+#   ITE_STAGE=m7time sbatch --cpus-per-task=4 --mem=8G --time=<see report §5> \
+#     --job-name=m7-time hpc/paper_samenode.sbatch
+# (OUT defaults to $SCRATCH/imaginary_time_evo/runs/m7-time-kng for this stage.)
+#
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --constraint=... hpc/paper_samenode.sbatch
 #
@@ -32,7 +48,9 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | sdiag | m7time | all
+ITE_M7_JOBS="${ITE_M7_JOBS:-ref/m7_crossover_time_jobs.txt}"
+ITE_M7_REPS="${ITE_M7_REPS:-3}"
 ITE_REF_MODE="${ITE_REF_MODE:-hybrid}"
 ITE_N_REF="${ITE_N_REF:-16}"
 ITE_MAXDIM_REF="${ITE_MAXDIM_REF:-300}"
@@ -43,15 +61,18 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|bench|fig1|radau|all) ;;
+    ref|bench|fig1|radau|sdiag|m7time|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, sdiag, m7time, or all)" >&2
         exit 1
         ;;
 esac
 
 REPO="${REPO:-$WORK/imaginary_time_evo}"
 RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
+if [ "$ITE_STAGE" = "m7time" ]; then
+    OUT="${OUT:-$RUNS/m7-time-kng}"
+fi
 OUT="${OUT:-$RUNS/paper-itensor-L${N}-P${P}-fig12-samenode}"
 
 cd "$REPO"
@@ -463,6 +484,43 @@ run_radau() {
     julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
+run_sdiag() {
+    local ref_cache="$OUT/refs_cache_v3_n${ITE_N_REF}.jls"
+    if [ ! -e "$ref_cache" ]; then
+        echo "ERROR: missing reference cache $ref_cache (symlink refs_cache_v3_n${ITE_N_REF}.jls first)" >&2
+        exit 1
+    fi
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE sdiag (1/3): GL p6-hw-auto anchor with solver diagnostics (p=6, sw=3, kr=15, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 ITE_SKIP_EXISTING=0 ITE_FIGS=1 ITE_RUN_TDVP=0 ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="6" ITE_SPECTRAL_NSWEEPS=3 ITE_SPECTRAL_NSWEEPS_1SITE=0 ITE_SPECTRAL_KRYLOVDIM=15 \
+    ITE_SPECTRAL_TOL=1e-6 ITE_SPECTRAL_TOL_SWEEP1="" ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=gauss_legendre ITE_SPECTRAL_ENDPOINT=hw_auto ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 ITE_SPECTRAL_TAG=gl-p6-hw-auto-sdiag ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=1 ITE_SOLVER_DIAG=1 \
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE sdiag (2/3): Spectral fast-v2 with solver diagnostics (p=4, sw=2, kr=10, tol=1e-6, endpoint=auto)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 ITE_SKIP_EXISTING=0 ITE_FIGS=1 ITE_RUN_TDVP=0 ITE_TRAPEZOID_NS="0" \
+    ITE_SPECTRAL_PS="4" ITE_SPECTRAL_NSWEEPS=2 ITE_SPECTRAL_NSWEEPS_1SITE=0 ITE_SPECTRAL_KRYLOVDIM=10 \
+    ITE_SPECTRAL_TOL=1e-6 ITE_SPECTRAL_TOL_SWEEP1="" ITE_SPECTRAL_INIT=auto \
+    ITE_SPECTRAL_COLLOCATION=gauss_legendre ITE_SPECTRAL_ENDPOINT=auto ITE_SPECTRAL_SOLVER=coupled \
+    ITE_SPECTRAL_SHIFTED_MPO=1 ITE_SPECTRAL_TAG=fast-v2-sdiag ITE_SPECTRAL_INTERIOR=0 \
+    ITE_SPECTRAL_DIAG=0 ITE_SOLVER_DIAG=1 \
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE sdiag (3/3): Trapezoid n=4 with solver diagnostics (sw=2, kr=10, tol=1e-6)"
+    echo "================================================================================"
+    ITE_BUILD_REF_ONLY=0 ITE_SKIP_EXISTING=0 ITE_FIGS=1 ITE_RUN_TDVP=0 ITE_SPECTRAL_PS="0" \
+    ITE_TRAPEZOID_NS="4" ITE_TRAPEZOID_NSWEEPS=2 ITE_TRAPEZOID_KRYLOVDIM=10 ITE_TRAPEZOID_TOL=1e-6 \
+    ITE_TRAPEZOID_INIT=auto ITE_TRAPEZOID_SHIFTED_MPO=1 ITE_TRAPEZOID_TAG=sdiag ITE_SOLVER_DIAG=1 \
+    julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+}
+
 if [ "$ITE_STAGE" = "ref" ] || [ "$ITE_STAGE" = "all" ]; then
     run_ref
 fi
@@ -474,6 +532,17 @@ if [ "$ITE_STAGE" = "fig1" ]; then
 fi
 if [ "$ITE_STAGE" = "radau" ]; then
     run_radau
+fi
+if [ "$ITE_STAGE" = "sdiag" ]; then
+    run_sdiag
+fi
+if [ "$ITE_STAGE" = "m7time" ]; then
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE m7time: $ITE_M7_JOBS, $ITE_M7_REPS reps per point"
+    echo "================================================================================"
+    [ -f "$ITE_M7_JOBS" ] || { echo "ERROR: missing job list $ITE_M7_JOBS" >&2; exit 1; }
+    cp -f "$ITE_M7_JOBS" "$OUT/"
+    M7_OUT="$OUT" M7_CACHE="$OUT/cache" ref/m7_crossover_time.sh "$ITE_M7_JOBS" "$ITE_M7_REPS"
 fi
 
 echo "[$(date -Is)] paper_samenode.sbatch ($ITE_STAGE) finished cleanly on $(hostname)."

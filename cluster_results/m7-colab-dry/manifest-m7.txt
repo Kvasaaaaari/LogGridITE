@@ -1,0 +1,1 @@
+start=2026-12-17T19:07:55 platform=colab-highmem host=39a6d603e0f0 cpu=AMD_EPYC_7B12 job=- commit=1813bece8689c772165851e1d8511057b19c35de dirty=0 julia=1.13.2 threads=1 blas=1 heap_size_hint=2147483648 depot=/root/.julia jrun_slots=1 pid=5239 argv=pilot heis16 short out/m7-colab-dry

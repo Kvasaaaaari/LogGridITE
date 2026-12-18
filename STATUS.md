@@ -70,7 +70,7 @@ One canonical document per topic; any other place links instead of restating.
 | small-system ED checks (only place for these numbers) | [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | Telum port | [`docs/telum_migration.md`](docs/telum_migration.md), [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md), [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md) |
 | solver background, reference code | [`ref/README.md`](ref/README.md) |
-| cluster jobs, HPC profile | §8, `hpc/*.sbatch` headers, `env/` |
+| compute routing (Mac, Colab, `kng`), cluster jobs, HPC profile | §8, `hpc/*.sbatch` and `hpc/colab_*.sh` headers, `scripts/jrun`, `env/` |
 | dated snapshots (never canonical) | [`reports/README.md`](reports/README.md) |
 
 ## 5. Collaboration: Claude + Antigravity
@@ -100,13 +100,14 @@ shared memory; neither agent keeps state elsewhere.
    in `AGENTS.md` (Claude since 2026-12-12: Julia 1.13.2 via juliaup,
    `julialang.org` reachable, `gh` authenticated).  $L = 100$ runs are
    submitted to `kng` by the user; agents prepare the `sbatch` command and
-   the manifest.
+   the manifest.  Colab High-RAM runs are agent-driven
+   (`hpc/colab_session.sh`, non-timing probes only, §8).
 
 ## 6. Active work
 
 | Agent | Scope | Files | State |
 |---|---|---|---|
-| — | — | — | — |
+| claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -124,7 +125,13 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `2fbe165` (PR #2 review of
+`f19dba9..2fbe165`, 2026-12-18, `agent-bridge` thread `t-40ef8268`: REVISE;
+R-34–R-42 closed, R-43–R-47 fixed on `claude/m7-cost-audit` after `2fbe165`;
+at `2fbe165`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95, `ruff`
+clean, `julia --project=. test/runtests.jl` 327/327).  Before that:
+`f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
+through the user: REVISE, R-34–R-42).
 
 ## 7. Open review items and follow-ups
 
@@ -151,8 +158,21 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
   usage lines still point outputs to `test/fig/data*` (`scripts/run_anderson_metts.jl:58`
   now defaults to gitignored `outputs/anderson_metts`); pick an output
   location outside `test/` at the next Heisenberg driver change.
+- **R-26–R-33** Review of the two Hubbard roadmap RFCs (linear-solve
+  diagnostics, unsupported numbers, SU(2)-collapse ergodicity, RFC 1 → M8
+  purification, M9 scope, M4 additions, RFC 2 Stage 1 kernel and scope); full
+  text and agreed order in [`COLLAB.md`](COLLAB.md) §6.
 
-## 8. HPC profile (LMU `kng`)
+## 8. Compute profile (Mac, Colab, LMU `kng`)
+
+| Item | Value |
+|---|---|
+| routing | Mac: `L <= 16` Heisenberg / `L = 8` Hubbard scans and pilots, tests.  Colab High-RAM CPU: non-timing probes that need memory (solver counts, residuals, peak RSS at `L = 100`, `N_B = 29`).  `kng` (SLURM): every timing cited in a report or COLLAB table, within one `hpc/paper_samenode.sbatch` job, and `x86_64` (and future `MKL.jl`) runs; `$WORK` depot, `$SCRATCH` outputs, never compute on login nodes.  No Mac or Colab walltime in tables.  Same routing: `AGENTS.md`, headers of `hpc/colab_{session,remote}.sh` |
+| Mac cap | 16 GiB.  Background or batch julia only through `scripts/jrun` (GNU parallel `sem --id julia-local`, `JRUN_SLOTS` default 3, `--heap-size-hint` 2G); `.claude/hooks/jrun_guard.py` blocks direct starts and fan-out wider than `JRUN_SLOTS`.  Many points in one process (`ref/m7_crossover.jl batch <jobfile>`).  Measured peak RSS of one batch process: 1.86 GiB (`/usr/bin/time -l`, hub8 long ε = 1e-5, 2026-12-17), so 3 slots |
+| Mac outputs | `~/Documents` is mirrored by Google Drive for Desktop, which on 2026-12-17 replaced files still being written (`log.txt`, `scan_runs.csv`) with empty cloud copies (Drive log `.tmp.drivedownload`).  Long runs write under `~/ite-runs/` and finished files are copied into the repository |
+| Colab | `hpc/colab_session.sh <tag> <commit> '<command>'`: `git archive` of a commit (dirty = 0), `colab new --high-mem` (8 vCPU AMD EPYC 7B12, 50 GiB), Julia 1.13.2 via juliaup + GNU parallel (setup 30 s, `Pkg.instantiate` incl. precompile 73 s), `colab exec --timeout 0`, outputs to `cluster_results/<tag>/` (`manifest-colab.txt`, `manifest-m7.txt`; log to `cluster_results/logs/<tag>.log`; no `*.jls`); always `colab usage; colab stop; colab sessions`; never `colab drivemount`.  Dry run `m7-colab-dry`: about 0.02 CU, counts identical to the Mac |
+
+### LMU `kng`
 
 The user works mainly on the Mac and submits jobs on the cluster.  Agent
 shells on the Mac cannot reach the cluster; an agent session on the workstation
@@ -167,7 +187,7 @@ shells on the Mac cannot reach the cluster; an agent session on the workstation
 | `$WORK` | `/project/theorie/z/Zhiyue.Chen` (Lustre, survives purges; Julia depot `$WORK/.julia`) |
 | `$SCRATCH` | `/scratch/z/Zhiyue.Chen` (purged; run outputs and per-job depot layer `$SCRATCH/imaginary_time_evo/depot/<job>`) |
 | repository / runs | `REPO=$WORK/imaginary_time_evo`; `RUNS=$SCRATCH/imaginary_time_evo/runs/<tag>`; finished campaigns are copied to `cluster_results/<campaign>/` |
-| Julia | `source env/init_modules.sh` in a login shell (module `julia/1.13.1`; local `Manifest.toml` is 1.13.2; no MKL, no spack); override with `JULIA_MODULE` or `JULIA_BIN` |
+| Julia | `source env/init_modules.sh` in a login shell (module `julia/1.13.1`; local `Manifest.toml` is 1.13.2; no system MKL module, no spack); override with `JULIA_MODULE` or `JULIA_BIN` |
 | depot | login node, only when `Manifest.toml` changed: `./env/instantiate.sh` |
 | precompile | on a compute node (cache is CPU-specific), never the login node: `intjob` or `salloc -n1 -c8 --mem=16G -t 01:00:00 -p inter`, then `srun bash -lc 'hostname && cd "$WORK/imaginary_time_evo" && source env/init_modules.sh && julia --project=. -e "using Pkg; Pkg.precompile()"'` (bare `salloc` stays on the login node without `srun`) |
 | nodes | heterogeneous (`th-cl-rome*` EPYC 7352, `hua*`, `naples*`, `262h*`, `1024us*`; up to ~2.2x walltime spread): compare timings only within one `hpc/paper_samenode.sbatch` job |

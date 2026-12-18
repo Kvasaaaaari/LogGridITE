@@ -90,6 +90,7 @@ using ITensors
 using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
+using ..SolverDiagnostics: LocalSolveLog, instrumented_linsolve, summarize_local_solves
 
 export spectral_rule, gauss_legendre, gauss_radau_iia, spectral_step,
        eval_stage_mps, stage_mode_norms, stage_rel_residual
@@ -580,22 +581,31 @@ function _solve_stage_system(
         gmres_maxiter::Int,
         gmres_tol::Real,
         tol_sweep1::Union{Nothing, Real},
-        outputlevel::Int = 0
+        outputlevel::Int = 0,
+        log::Union{Nothing, LocalSolveLog} = nothing
     )
-    run_linsolve(cur, nsw, ns, tl) = ITensorMPS.linsolve(
-        M, rhs, cur, 0.0, 1.0;
-        nsweeps = nsw,
-        nsite = ns,
-        maxdim,
-        cutoff,
+    first_call = true
+    function run_linsolve(cur, nsw, ns, tl)
+        continue_system = !first_call
+        first_call = false
         updater_kwargs = (;
             krylovdim,
             maxiter = gmres_maxiter,
             tol = tl,
             verbosity = 0,
-        ),
-        outputlevel
-    )
+        )
+        if isnothing(log)
+            return ITensorMPS.linsolve(
+                M, rhs, cur, 0.0, 1.0;
+                nsweeps = nsw, nsite = ns, maxdim, cutoff, updater_kwargs, outputlevel
+            )
+        end
+        x, _ = instrumented_linsolve(
+            log, M, rhs, cur, 0.0, 1.0;
+            nsweeps = nsw, nsite = ns, maxdim, cutoff, updater_kwargs, outputlevel, continue_system
+        )
+        return x
+    end
     if isnothing(tol_sweep1) && nsweeps_1site == 0
         return run_linsolve(init, nsweeps, 2, gmres_tol)
     end
@@ -623,7 +633,7 @@ end
                   gmres_tol=1e-12, tol_sweep1=nothing,
                   init_guess=:auto, endpoint=:quadrature, solver=:coupled,
                   spectral_width=nothing, normalize_state=false,
-                  return_stage=false, outputlevel=0)
+                  return_stage=false, diagnostics=false, outputlevel=0)
 
 Advance the MPS `ψ` over one positive panel `[a, a+h]` (`h > 0`, `p >= 1`) by
 `p`-stage Gauss-Legendre collocation of
@@ -693,6 +703,15 @@ where `maxlinkdim` is the stage-MPS bond dimension inside `linsolve`,
 `stage_rank` is the `(Stage, Site 1)` bond rank (`nothing` in `:schur` mode),
 and `state_maxlinkdim` is the bond dimension of the endpoint physical MPS `state`.
 
+With `diagnostics = true` the numerics are unchanged and `info` gains a field
+`diag` with the per-local-solve record `log` of every `linsolve` call of the
+panel (`SolverDiagnostics.LocalSolveLog`), its `summary`, the walltimes
+`t_setup` (rule, stage MPO, right-hand side, initial guess including
+`apply(H, ψ)`), `t_linsolve` and `t_endpoint`, and the global relative
+residual `global_rel_residual = ‖M Ψ - rhs‖ / ‖rhs‖` of the stage system
+(`stage_rel_residual`; the maximum over blocks for `solver = :schur`),
+computed in `t_residual` seconds.
+
 Supports both dense and QN-conserving site indices (when `hasqns(H)` is true,
 uses a zero-charge stage index `Index([QN() => p], "Stage")`), with
 `length(H) >= 2`.
@@ -717,6 +736,7 @@ function spectral_step(
         normalize_state::Bool = false,
         check_hpd_shift::Bool = false,
         return_stage::Bool = false,
+        diagnostics::Bool = false,
         outputlevel::Int = 0
     )
     (isfinite(h) && h > 0) || throw(ArgumentError("h must be finite and positive"))
@@ -757,6 +777,7 @@ function spectral_step(
     solver in (:coupled, :schur) ||
         throw(ArgumentError("unknown solver = $solver (use :coupled or :schur)"))
 
+    t_setup0 = time_ns()
     rule = spectral_rule(p; collocation)
     c = h / 2
     if check_hpd_shift && shift > 0
@@ -789,6 +810,11 @@ function spectral_step(
     local stage_out = nothing
     chi_stage = 0
     stage_rank::Union{Nothing, Int} = nothing
+    log = diagnostics ? LocalSolveLog(; krylovdim, maxiter = gmres_maxiter) : nothing
+    t_setup = 0.0
+    t_linsolve = 0.0
+    t_residual = 0.0
+    global_rel_residual = NaN
 
     if solver === :coupled
         A = Matrix{Float64}(I, p, p) - c * shift * rule.S_leg
@@ -803,12 +829,21 @@ function spectral_step(
             t, rhs, ψ, Hψ, e1, tg, eff_init, c_eff, shift;
             maxdim, cutoff, has_offdiag = false
         )
+        t_lin0 = time_ns()
+        t_setup = (t_lin0 - t_setup0) / 1e9
 
         Ψ = _solve_stage_system(
             M, rhs, init;
             nsweeps, nsweeps_1site, maxdim, cutoff,
-            krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel
+            krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel, log
         )
+        t_ep0 = time_ns()
+        t_linsolve = (t_ep0 - t_lin0) / 1e9
+        if diagnostics
+            global_rel_residual = stage_rel_residual(M, Ψ, rhs)
+            t_residual = (time_ns() - t_ep0) / 1e9
+            t_ep0 = time_ns()
+        end
         chi_stage = maxlinkdim(Ψ)
         stage_rank = linkdim(Ψ, 1)
         c0 = _coefficient(Ψ, t, 1)
@@ -865,17 +900,29 @@ function spectral_step(
                 tb, rhs_b, ψ, Hψ, g[rng], tg, eff_init, c_eff, shift;
                 maxdim, cutoff, has_offdiag
             )
+            t_lin0 = time_ns()
+            t_setup += (t_lin0 - t_setup0) / 1e9
             Ψb = _solve_stage_system(
                 Mb, rhs_b, init_b;
                 nsweeps, nsweeps_1site, maxdim, cutoff,
-                krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel
+                krylovdim, gmres_maxiter, gmres_tol, tol_sweep1, outputlevel, log
             )
+            t_setup0 = time_ns()
+            t_linsolve += (t_setup0 - t_lin0) / 1e9
+            if diagnostics
+                t_r0 = time_ns()
+                res_b = stage_rel_residual(Mb, Ψb, rhs_b)
+                global_rel_residual = isnan(global_rel_residual) ? res_b : max(global_rel_residual, res_b)
+                t_setup0 = time_ns()
+                t_residual += (t_setup0 - t_r0) / 1e9
+            end
             chi_stage = max(chi_stage, maxlinkdim(Ψb))
             for (loc_i, glob_i) in enumerate(rng)
                 y_blocks[glob_i] = _coefficient(Ψb, tb, loc_i)
             end
             idx -= bsz
         end
+        t_ep0 = time_ns()
 
         c0 = _sum_weighted_mps(y_blocks, @view(Z[1, :]); maxdim, cutoff)
         eff_endpoint = collocation === :radau_iia ? ep_arg :
@@ -899,6 +946,7 @@ function spectral_step(
     if normalize_state
         normalize!(ψb)
     end
+    t_endpoint = (time_ns() - t_ep0) / 1e9
 
     if outputlevel >= 1
         @printf("  -> maxlinkdim = %d (stage = %d, endpoint = %s)\n", maxlinkdim(ψb), chi_stage, eff_endpoint)
@@ -911,6 +959,13 @@ function spectral_step(
         endpoint = eff_endpoint,
         shift = Float64(shift)
     )
+    if diagnostics
+        diag = (;
+            log, summary = summarize_local_solves(log), t_setup, t_linsolve, t_endpoint,
+            global_rel_residual, t_residual,
+        )
+        info = merge(info, (; diag))
+    end
     return return_stage ? (; state = ψb, c0, info, stage = stage_out) : (; state = ψb, c0, info)
 end
 
