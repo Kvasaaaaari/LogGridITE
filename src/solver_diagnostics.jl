@@ -68,8 +68,11 @@ Per-local-solve record filled by [`instrumented_linsolve`](@ref) (or by the
 updater from [`instrumented_exponentiate_updater`](@ref)).  Times are in
 seconds.  `kind[k]` is `:linsolve` or `:exponentiate`; `nsite[k]` is the
 number of sites of the local problem (0 for the TDVP backward bond step);
-`call[k]` counts the `linsolve`/`tdvp` calls sharing the log, and `sweep[k]`,
-`bond[k]` are taken from the ITensorMPS observer (0 when not observed).
+`call[k]` counts the `linsolve`/`tdvp` calls sharing the log, `system[k]` the
+linear systems (one per `trapezoid_step`, one per stage system of
+`spectral_step`, whose sweep-1 / remaining-sweep / 1-site calls continue one
+system; 1 for `tdvp` and BUG), and `sweep[k]`, `bond[k]` are taken from the
+ITensorMPS observer (0 when not observed).
 `numops[k]` is KrylovKit's count; `ncalls[k]` the operator applications
 actually made (see the file header: `ncalls = numops + max(numiter, 1)` for
 a GMRES solve with the scalar-type probe call, `ncalls = numops` for
@@ -81,6 +84,7 @@ mutable struct LocalSolveLog
     kind::Vector{Symbol}
     nsite::Vector{Int}
     call::Vector{Int}
+    system::Vector{Int}
     sweep::Vector{Int}
     bond::Vector{Int}
     numiter::Vector{Int}
@@ -99,13 +103,14 @@ mutable struct LocalSolveLog
     t_upd_end::UInt64
     pending::Bool
     ncall::Int
+    nsystem::Int
 end
 
 function LocalSolveLog(; krylovdim::Int, maxiter::Int)
     return LocalSolveLog(
-        krylovdim, maxiter, Symbol[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[],
+        krylovdim, maxiter, Symbol[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[],
         Float64[], Float64[], Bool[], Int[], Float64[], Float64[], Float64[], Float64[],
-        time_ns(), time_ns(), false, 0
+        time_ns(), time_ns(), false, 0, 0
     )
 end
 
@@ -159,6 +164,7 @@ function _record!(
     push!(log.kind, kind)
     push!(log.nsite, nsite)
     push!(log.call, max(log.ncall, 1))
+    push!(log.system, max(log.nsystem, 1))
     push!(log.sweep, 0)
     push!(log.bond, 0)
     push!(log.numiter, numiter)
@@ -245,21 +251,27 @@ the observer call is the SVD/QR factorization (`t_factor`).
 timing_observer(log::LocalSolveLog) = _TimingObserver(log)
 
 """
-    instrumented_linsolve(log, A, b, x0, a0, a1; updater_kwargs, kwargs...)
+    instrumented_linsolve(log, A, b, x0, a0, a1; updater_kwargs, continue_system = false,
+                          kwargs...)
 
 `ITensorMPS.linsolve(A, b, x0, a0, a1; ...)` with every local GMRES solve
 recorded in `log`.  `kwargs` (`nsweeps`, `nsite`, `maxdim`, `cutoff`,
-`outputlevel`) are forwarded unchanged.  Returns `(x, t_total)` with the
-walltime of the whole call in seconds.
+`outputlevel`) are forwarded unchanged.  Each call starts a new linear system
+in `log.system` unless `continue_system = true` (a later stage of the same
+system, e.g. the remaining sweeps after sweep 1 of `spectral_step`).  Returns
+`(x, t_total)` with the walltime of the whole call in seconds.
 """
 function instrumented_linsolve(
         log::LocalSolveLog, A::MPO, b::MPS, x0::MPS, a0::Number, a1::Number;
-        updater_kwargs = (;), kwargs...
+        updater_kwargs = (;), continue_system::Bool = false, kwargs...
     )
     t0 = time_ns()
     log.t_mark = t0
     log.pending = false
     log.ncall += 1
+    if !continue_system || log.nsystem == 0
+        log.nsystem += 1
+    end
     x = ITensorMPS.linsolve(
         A, b, x0, a0, a1;
         updater = _linsolve_updater(log),
@@ -285,9 +297,12 @@ Aggregate a [`LocalSolveLog`](@ref):
 - `frac_unconverged`, `max_rel_local_res`, `mean_rel_local_res`
   (`‖r_loc‖ / ‖b_eff‖`);
 - `final_sweep_max_rel_local_res`, `final_sweep_frac_at_ceiling`: the same
-  over the last sweep of every call sharing the log (e.g. every Schur block
-  of a `spectral_step(...; solver = :schur)` panel; early sweeps start far
-  from the solution, so their local residuals are larger by construction);
+  over the final sweep of every linear system in the log, i.e. the last sweep
+  of the last call of each `system` (every Schur block of a
+  `spectral_step(...; solver = :schur)` panel; for a system solved in
+  several calls, such as sweep 1 at `tol_sweep1` followed by the remaining
+  sweeps, only the last call counts; early sweeps start far from the
+  solution, so their local residuals are larger by construction);
 - `t_env`, `t_matvec`, `t_gmres_other` (`t_local - t_matvec`), `t_factor`
   (seconds, summed).
 """
@@ -308,11 +323,12 @@ function summarize_local_solves(log::LocalSolveLog)
             for (k, c, m) in zip(log.kind, log.converged, log.m_K)
     ]
     lin = log.kind .=== :linsolve
-    last_sweep = Dict{Int, Int}()
-    for (c, sw) in zip(log.call, log.sweep)
-        last_sweep[c] = max(get(last_sweep, c, sw), sw)
+    # final sweep of each linear system: the last (call, sweep) pair of the system
+    last = Dict{Int, Tuple{Int, Int}}()
+    for (s, c, sw) in zip(log.system, log.call, log.sweep)
+        last[s] = max(get(last, s, (c, sw)), (c, sw))
     end
-    fin = [sw == last_sweep[c] for (c, sw) in zip(log.call, log.sweep)]
+    fin = [(c, sw) == last[s] for (s, c, sw) in zip(log.system, log.call, log.sweep)]
     fin_lin = fin .& lin
     return (;
         n_local = n,

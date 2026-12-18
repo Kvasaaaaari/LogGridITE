@@ -354,11 +354,23 @@ end
             @test sort(unique(d.log.nsite)) == [1, 2]
             @test all(d.log.m_K .<= 20)
             @test d.global_rel_residual < 1e-5
-            # final sweep of every linsolve call (every Schur block, R-34)
-            lastsw = Dict(c => maximum(d.log.sweep[d.log.call .== c]) for c in unique(d.log.call))
-            fin = [sw == lastsw[c] for (c, sw) in zip(d.log.call, d.log.sweep)]
+            # final sweep of every linear system (every Schur block, R-34): the last
+            # call of each system, here the 1-site polish; sweep 1 at tol_sweep1 and
+            # the remaining 2-site sweeps are excluded (R-43)
+            systems = unique(d.log.system)
+            @test solver === :coupled ? length(systems) == 1 : length(systems) >= 2  # one per Schur block
+            for s in systems
+                @test length(unique(d.log.call[d.log.system .== s])) == 3
+            end
+            lastcall = Dict(s => maximum(d.log.call[d.log.system .== s]) for s in systems)
+            fin = [c == lastcall[s] for (s, c) in zip(d.log.system, d.log.call)]
+            @test all(d.log.nsite[fin] .== 1)
+            @test !any(fin .& (d.log.nsite .== 2))
             rel = d.log.normres ./ d.log.normb
-            @test d.summary.final_sweep_max_rel_local_res == maximum(rel[fin .& (d.log.kind .=== :linsolve)])
+            lin = d.log.kind .=== :linsolve
+            @test d.summary.final_sweep_max_rel_local_res == maximum(rel[fin .& lin])
+            first_calls = [c == minimum(d.log.call[d.log.system .== s]) for (s, c) in zip(d.log.system, d.log.call)]
+            @test maximum(rel[first_calls .& lin]) > d.summary.final_sweep_max_rel_local_res
             if solver === :coupled
                 @test d.global_rel_residual == stage_rel_residual(s1.stage.M, s1.stage.Ψ, s1.stage.rhs)
                 @test unique(d.log.call) == [1, 2, 3]

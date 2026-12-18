@@ -584,7 +584,10 @@ function _solve_stage_system(
         outputlevel::Int = 0,
         log::Union{Nothing, LocalSolveLog} = nothing
     )
+    first_call = true
     function run_linsolve(cur, nsw, ns, tl)
+        continue_system = !first_call
+        first_call = false
         updater_kwargs = (;
             krylovdim,
             maxiter = gmres_maxiter,
@@ -599,7 +602,7 @@ function _solve_stage_system(
         end
         x, _ = instrumented_linsolve(
             log, M, rhs, cur, 0.0, 1.0;
-            nsweeps = nsw, nsite = ns, maxdim, cutoff, updater_kwargs, outputlevel
+            nsweeps = nsw, nsite = ns, maxdim, cutoff, updater_kwargs, outputlevel, continue_system
         )
         return x
     end

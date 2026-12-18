@@ -90,6 +90,7 @@ function _evolve!(
         push!(log.kind, :exponentiate)
         push!(log.nsite, 1)
         push!(log.call, 1)
+        push!(log.system, 1)
         push!(log.sweep, 1)
         push!(log.bond, 0)
         push!(log.numiter, info.numiter)
@@ -254,7 +255,7 @@ function parallel_bug_step(
             Cbar[k] = _evolve!(logs[k], Lold[k], H[k], R[k + 1], C0[k], h; krylovdim, tol)
         end
     end
-    for lg in logs, f in (:kind, :nsite, :call, :sweep, :bond, :numiter, :numops, :ncalls, :m_K, :normres, :normb,
+    for lg in logs, f in (:kind, :nsite, :call, :system, :sweep, :bond, :numiter, :numops, :ncalls, :m_K, :normres, :normb,
                           :converged, :localdim, :t_env, :t_matvec, :t_local, :t_factor)
         append!(getfield(log, f), getfield(lg, f))
     end
