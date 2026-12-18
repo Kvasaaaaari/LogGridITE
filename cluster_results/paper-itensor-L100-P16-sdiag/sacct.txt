@@ -1,0 +1,5 @@
+             JobID                JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ ---------------------- ----------- ---------- ---------- ---------- -------------------- 
+          18760409             zima-sdiag   COMPLETED   00:32:48  31:48.190                    met-cl-lx024 
+    18760409.batch                  batch   COMPLETED   00:32:48  31:48.187   2524928K         met-cl-lx024 
+   18760409.extern                 extern   COMPLETED   00:32:48  00:00.002          0         met-cl-lx024 

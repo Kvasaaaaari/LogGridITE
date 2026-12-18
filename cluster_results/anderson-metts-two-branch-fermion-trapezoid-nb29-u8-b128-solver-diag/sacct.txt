@@ -1,0 +1,8 @@
+             JobID                JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ ---------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18760390_1      aim-sdiag-U8-b128   COMPLETED   03:06:22   03:07:24                    met-cl-lx019 
+  18760390_1.batch                  batch   COMPLETED   03:06:22   03:07:24   1756212K         met-cl-lx019 
+ 18760390_1.extern                 extern   COMPLETED   03:06:22  00:00.002          0         met-cl-lx019 
+        18760390_2      aim-sdiag-U8-b128   COMPLETED   03:09:53   03:10:55                    met-cl-lx019 
+  18760390_2.batch                  batch   COMPLETED   03:09:53   03:10:55   1742340K         met-cl-lx019 
+ 18760390_2.extern                 extern   COMPLETED   03:09:53  00:00.002          0         met-cl-lx019 
