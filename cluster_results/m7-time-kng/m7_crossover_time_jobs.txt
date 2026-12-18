@@ -1,0 +1,47 @@
+# Timed points for reports/m7-cost-audit-2026-12-17.md §5 (kng, ITE_STAGE=m7time of
+# hpc/paper_samenode.sbatch, via ref/m7_crossover_time.sh).  Generated 2026-12-17 by
+#   uv run python ref/m7_crossover_summary.py --time-jobs
+# from the Mac scans (outputs/m7_crossover + outputs/_interrupted/m7_crossover, commit
+# e289a3d for the E4 rows).  One line per (config, method) at its minimal n* with
+# max_err <= eps; pbugF lines at n = 64 are the PBUG multi-core column (not at eps).
+# Format: <env|-> <model> <horizon> <tier> <method> <n>
+- heis16 long e3 trap 8
+- heis16 long e3 spec4 1
+- heis16 long e3 spec6 1
+- heis16 long e3 tdvp2 4
+- heis16 long e3 bugF 8
+- heis16 long e3 pbugF 64
+JULIA_NUM_THREADS=4 heis16 long e3 pbugF_mt 64
+- heis16 long e5 spec6_sw4 2
+M7_CUTOFF=1e-15 heis16 long e5 spec6 2
+- heis16 long e5 tdvp2 4
+- heis16 short e3 trap 8
+- heis16 short e3 spec4 1
+- heis16 short e3 spec6 1
+- heis16 short e3 tdvp2 1
+- heis16 short e3 bugF 4
+- heis16 short e3 pbugF 64
+JULIA_NUM_THREADS=4 heis16 short e3 pbugF_mt 64
+- heis16 short e5 spec4 2
+- heis16 short e5 spec6 2
+- heis16 short e5 tdvp2 1
+- hub8 long e3 trap 8
+- hub8 long e3 spec4 1
+- hub8 long e3 spec6 1
+- hub8 long e3 tdvp2 16
+- hub8 long e3 bugF 4
+- hub8 long e5 spec4 2
+- hub8 long e5 spec6 2
+- hub8 long e5 spec6_sw4 2
+- hub8 long e5 tdvp2 8
+- hub8 short e3 trap 8
+- hub8 short e3 spec4 1
+- hub8 short e3 spec6 1
+- hub8 short e3 tdvp2 1
+- hub8 short e3 bugF 4
+- hub8 short e3 pbugF 64
+JULIA_NUM_THREADS=4 hub8 short e3 pbugF_mt 64
+- hub8 short e5 spec4 1
+- hub8 short e5 spec6 1
+- hub8 short e5 spec6_sw4 1
+- hub8 short e5 tdvp2 2

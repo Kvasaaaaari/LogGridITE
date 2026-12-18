@@ -1,0 +1,5 @@
+model=hub8 L=8 d=4 E0=-4.235806999130 Emax=20.235806999130 Λ=24.471614 horizon=short τmax=1 P=5 threads=1
+warm-up (TTFX + n=1 panels 1, 2, 5): 99.96 s
+spec6_sw4 n=1 rep=1 wall=20.140 max_err=1.446e-06 rss=1500 MiB
+spec6_sw4 n=1 rep=2 wall=20.197 max_err=1.446e-06 rss=1524 MiB
+spec6_sw4 n=1 rep=3 wall=20.148 max_err=1.446e-06 rss=1524 MiB

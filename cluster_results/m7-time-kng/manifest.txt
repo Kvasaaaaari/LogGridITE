@@ -1,0 +1,11 @@
+host=met-cl-lx018.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) CPU E5-2650L 0 @ 1.80GHz
+job=18760388 partition=cluster cpus=4
+date=2026-12-17T23:35:22+01:00
+stage=m7time
+commit=c5dc1f3f47d6f495431d92a7f35196e3fd7379fb
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18760388:/project/theorie/z/Zhiyue.Chen/.julia:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12

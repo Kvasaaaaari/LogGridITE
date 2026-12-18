@@ -1,0 +1,5 @@
+             JobID                JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ ---------------------- ----------- ---------- ---------- ---------- -------------------- 
+          18760388                m7-time     TIMEOUT   06:00:08   06:08:22                    met-cl-lx018 
+    18760388.batch                  batch   CANCELLED   06:00:10   06:08:22   1625492K         met-cl-lx018 
+   18760388.extern                 extern   COMPLETED   06:00:08  00:00.001        12K         met-cl-lx018 

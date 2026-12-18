@@ -1,0 +1,53 @@
+model=hub8 L=8 d=4 E0=-4.235806999130 Emax=20.235806999129 Λ=24.471614 horizon=long τmax=64 P=10 threads=1
+warm-up (TTFX + n=1 panels 1, 2, 10): 171.28 s
+tdvp2   n=8 rep=1 wall=341.011 max_err=5.981e-06 rss=1508 MiB
+tdvp2   n=8 rep=2 wall=340.418 max_err=5.981e-06 rss=1538 MiB
+tdvp2   n=8 rep=3 wall=348.676 max_err=5.981e-06 rss=1538 MiB
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 2.50e+01
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 2.14e+24
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 3.70e+56
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 2.09e+84
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 5.12e+52
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 1.69e+54
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 1.18e+54
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 4.16e+47
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 1.72e+105
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 2.62e+71
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 1.73e+79
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
+┌ Warning: expintegrate did not reach sufficiently small error after 100 iterations:
+│ * total error = 1.64e+69
+│ * number of operations = 3100
+└ @ KrylovKit /project/theorie/z/Zhiyue.Chen/.julia/packages/KrylovKit/bEE7W/src/matrixfun/expintegrator.jl:278
