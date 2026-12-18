@@ -3,8 +3,9 @@
 Date: 2026-12-17.  Agent: claude.  Scope: the pre-M7 verification ticket
 "Computational Cost Audit — Log-Grid Implicit (Trapezoid / Spectral) vs. TDVP
 & BUG".  Code: branch `claude/m7-cost-audit` (`b1665d1` + the audit commits; the Mac
-runs used `e289a3d`, and the R-34–R-42 fixes of Antigravity's review of
-`b1665d1..f19dba9` follow `f19dba9`).  The kng jobs of §5.2 and §7 ran from
+runs used `e289a3d`; the R-34–R-42 fixes of Antigravity's review of
+`b1665d1..f19dba9` follow `f19dba9`, and the R-43–R-47 fixes of its review
+of `f19dba9..2fbe165` follow `2fbe165`).  The kng jobs of §5.2 and §7 ran from
 one worktree of the branch tip, `c5dc1f3` (§7).
 
 **Run status and platforms (2026-12-17).**  The local runs were stopped on
@@ -110,7 +111,7 @@ residuals, errors and RSS.
    Dense-X late panels ($c\Lambda \ge 21$, $\chi = 200$) the production
    setting (`krylovdim = 10`, one sweep) leaves 36–42 % of the solves at
    the cap; lifting it costs 1.15–1.20× the walltime and moves
-   $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by $\le 3.4\times10^{-9}$,
+   $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by $\le 3.5\times10^{-9}$,
    far below the METTS error bars, so the cap does not explain the
    $\beta = 32 \to 128$ slowdown.  At $L = 100$ spectral `fast-v2`
    (`krylovdim = 10`) saturates in its final sweep (68–94 % of the solves,
@@ -148,8 +149,9 @@ residuals, errors and RSS.
    Outside the measured range [theory] (§5.3), the TDVP family has
    possible advantages that are untested here: real-time evolution,
    large imaginary-time steps (BUG rather than TDVP: no backward substep),
-   large local dimension (the BUG K-step matvec costs about $3/d$ of the
-   two-site one), and PBUG parallelism at large $L$.
+   large local dimension (the $\chi^3$ term of the BUG K-step matvec is
+   $3\gamma^3/d$ of the two-site one, $\gamma = \chi_e/\chi$ the expansion
+   factor), and PBUG parallelism at large $L$.
 6. **BUG and PBUG [Mac] (§6.2–6.4, §6.7).**  With the library-default
    expansion cap BUG stalls at 3–5e-3 on heis16, and neither BUG nor PBUG
    leaves the Néel product state on hub8; without the cap BUG falls
@@ -217,13 +219,14 @@ measurements quoted from `ref/mps_solvers_and_stiffness.md`.
 | spectral bulk two-site, $D+1$, $\chi_s = 145 / 161 / 200$ | $2(D{+}1)d^2\chi_s^3 + 2(D{+}1)^2d^3\chi_s^2$ | 2.88× / 3.91× / 7.39× | 2.76× / 3.71× / 6.91× |
 | two-site SVD $(d\chi)\times(d\chi)$ | $\approx 13\,d^3\chi^3$ | 2.38× | 3.55× |
 | BUG basis QR $[U \mid K]$, $(2\chi d)\times 2\chi$ | $\approx 8d\chi^3 - \tfrac{8}{3}\chi^3$ | 0.31× | 0.12× |
-| BUG truncation SVD $(2\chi d)\times 2\chi$ | $\approx 16d\chi^3 + 88\chi^3$ | 2.75× | 0.65× |
+| BUG truncation SVD $(d\chi)\times 2\chi$ | $\approx 8d\chi^3 + 88\chi^3$ | 2.38× | 0.51× |
 | `apply(H, ψ; alg = "densitymatrix")`, per site | $3D^2d\chi^3 + (Dd^2 + 4Dd + c_{\mathrm{eig}}d^3)\chi^3 + (2D^3d^2 + 2D^2d^2)\chi^2$ | 5.6× (5.4×) | 3.8× (3.5×) |
 | environment-first order with pre-merged $W_jW_{j+1}$ | $Dd^4\chi^3 + Dd^2\chi^3 + D^2d^4\chi^2$ | 2.37× | 7.32× |
 
 (Ratios are to the two-site matvec in the same column; computed with the
 formulas in this table.  `densitymatrix` row, from the contraction sequence
-of `ITensorMPS/src/mpo.jl` (`_contract_densitymatrix`, ITensorMPS 0.4):
+of `ITensorMPS/src/mpo.jl` (`ITensors.contract(::Algorithm"densitymatrix", ::MPO, ::MPS)`,
+ITensorMPS 0.4):
 left environment $E_j$ ($2D^2d\chi^3 + 2D^3d^2\chi^2$), density matrix
 $\rho = E_{j-1}RR_c$ ($D^2d\chi^3 + Dd^2\chi^3$), Hermitian `eigen` of the
 $(d\chi)\times(d\chi)$ $\rho$ ($c_{\mathrm{eig}}d^3\chi^3$, $c_{\mathrm{eig}}
@@ -251,7 +254,8 @@ Per step means one full time step of size $\Delta\tau$ on the whole chain.
   $(2\chi_e, d, \chi_e)$ — $m_L\,\mathrm{mv}_K + \mathrm{QR} + \mathrm{env}_{\mathrm{aug}}$
   with $\mathrm{env}_{\mathrm{aug}} \approx 16Dd\chi_e^3 + 4D^2d^2\chi_e^2$
   (environments on $\le 2\chi_e$ bases) — one Galerkin step at the root, one
-  truncation sweep of $L$ SVDs $(2\chi_e d)\times 2\chi_e$.  No backward step.
+  truncation sweep of $L$ SVDs $(d\chi)\times 2\chi_e$ (`truncate!` sweeps right
+  to left, so the right bond of each site is already truncated).  No backward step.
   On a caterpillar the K-step core has **one** augmented bond, so its matvec
   is $3\times$ the one-site matvec, not $8\times$; $8\times$ is the
   two-sided core $(2\chi, d, 2\chi)$ of a node with two augmented virtual
@@ -368,7 +372,7 @@ Krylov bases.
 | Statement in the ticket | Verdict |
 |---|---|
 | BUG "8×" core contraction | 8× holds for a two-sided augmented core $(2\chi,d,2\chi)$.  On an MPS caterpillar rooted at an end, each K-step core has one augmented bond: 3× the one-site matvec, 1.42× (d=2) / 0.66× (d=4) the two-site matvec. |
-| BUG "8χ³" SVD | The augmented-basis QR/SVD acts on a $(2\chi d)\times 2\chi$ matrix: $O(d\,(2\chi)^3) = 8d\chi^3$ — the factor $d$ is missing.  Against the two-site SVD $O(d^3\chi^3)$ the ratio is $8/d^2$: BUG's factorization is 2× costlier at $d = 2$ and 2× cheaper at $d = 4$ in leading order (with the R-SVD constants of §2.2: 1.15× and 0.18×). |
+| BUG "8χ³" SVD | The augmented-basis QR acts on a $(2\chi d)\times 2\chi$ matrix and the truncation SVD on a $(d\chi)\times 2\chi$ one; both are $O(d\,(2\chi)^3) = 8d\chi^3$ — the factor $d$ is missing.  Against the two-site SVD $O(d^3\chi^3)$ the ratio is $8/d^2$: BUG's factorization is 2× costlier at $d = 2$ and 2× cheaper at $d = 4$ in leading order (truncation SVD with the R-SVD constants of §2.2: 1.00× and 0.14×). |
 | PBUG rank-χ S-step | Yes: all local problems use the old rank-$\chi$ (here $\chi_e$) bases; the augmented $2\chi$ object is assembled, not evolved.  Not implemented: step rejection; second-order pre-augmentation. |
 | Second-order PBUG 2χ → 3χ/4χ | Cost factor depends on whether the augmentation is one- or two-sided (§2.2 rows): 6×/10× or 27×/64× of the one-site matvec. |
 | Trapezoid "A1 `apply + add`" | A1 is not negligible: at $L = 100$, $d = 2$ the `densitymatrix` apply is $\approx 5.4$–5.6 two-site matvecs per site (§2.3). |
@@ -411,9 +415,13 @@ TDVP/BUG harnesses):
   (the form before R-34) a solve with `maxiter` $\ge 2$ that ran all its
   cycles counted `krylovdim · maxiter − (maxiter − 1)` vectors and was never
   flagged; every Mac run of this report used `gmres_maxiter = 1`, where both
-  forms agree.  The final-sweep fields cover the last sweep of every
-  `linsolve` call sharing the log (every Schur block under
-  `solver = :schur`; before, only the last call).
+  forms agree.  The final-sweep fields cover the final sweep of every
+  linear system in the log: one system per trapezoid step and per spectral
+  stage system (every Schur block under `solver = :schur`), whose sweep 1
+  at `tol_sweep1`, remaining two-site sweeps and one-site polish are
+  separate `linsolve` calls of one system (`LocalSolveLog.system`, R-43).
+  Before R-34 only the last call counted; R-34 to R-43 counted the last
+  sweep of every call, which folded sweep 1 back in (§9).
 - **Per step:** `global_rel_residual` $= \|(a_0 I + a_1 H)x - b\|/\|b\|$ for
   trapezoid (exact inner-product expansion, `linear_rel_residual`; floor
   $\approx 10^{-8}$ from cancellation) and $\|\mathcal M\Psi - \Psi_0\|/\|\Psi_0\|$
@@ -430,7 +438,8 @@ TDVP/BUG harnesses):
   $m_K = \texttt{numops} + \texttt{numiter} - 3$, the global residual
   against a dense residual, that `krylovdim = 2` is flagged as ceiling with
   `gmres_maxiter` 1 and 2 ($m_K = 4$ at the ceiling for the latter), and the
-  final-sweep residual over all calls.
+  final-sweep residual over the last call of every linear system (sweep 1
+  excluded).
 - **Drivers:** `scripts/compare_heisenberg.jl` gains `ITE_SOLVER_DIAG=1`
   (writes `*_solverdiag.csv` next to each trapezoid/spectral CSV; the
   global-residual time is subtracted from the reported `t`);
@@ -603,7 +612,7 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
    | ceiling, kd 10 | 0 | 0.002 | 0.061 / 0.068 | 0.360 / 0.379 | 0.390 | 0.415 / 0.377 |
    | mean $m_K$, kd 10 / kd 40 | 3.3 / 3.3 | 4.1–4.3 / 4.1–4.3 | 5.3 / 5.4–5.5 | 6.2 / 7.4–7.5 | 7.2 / 10.7 | 7.2–7.4 / 10.7–11.2 |
    | max $m_K$, kd 40 | 8–9 | 11 | 14 | 20 | 28 | 28–29 |
-   | walltime kd 40 / kd 10 | 0.97–0.98 | 0.97–0.98 | 0.98–0.99 | 1.05–1.08 | 1.27–1.30 | 1.30–1.32 |
+   | walltime kd 40 / kd 10 | 0.96–0.97 | 0.97–0.99 | 0.98–0.99 | 1.05–1.08 | 1.27–1.30 | 1.30–1.32 |
 
    **Table 4.4** [kng] — whole replay per arm (task 1 / task 2).  Shifts
    of $E_{\mathrm{rel}}$ and of the double occupancy $D$ and the
@@ -629,9 +638,9 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
      (`krylovdim = 40` or `gmres_maxiter = 4`).
    - The cap does not change the physics at the METTS error bar.  Lifting
      it at one sweep moves $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by
-     $\le 1.4\times10^{-9}$ (kd 10 vs. kd 40, one sweep; kd 10 at
-     `gmres_maxiter` 1 vs. 4: $\le 1.0\times10^{-8}$ and
-     $\le 3.4\times10^{-9}$), of the order of the difference between the
+     $\le 1.5\times10^{-9}$ (kd 10 vs. kd 40, one sweep; kd 10 at
+     `gmres_maxiter` 1 vs. 4: $\le 1.1\times10^{-8}$ and
+     $\le 3.5\times10^{-9}$), of the order of the difference between the
      same production arm on two CPUs ($1.0\times10^{-7}$ in
      $E_{\mathrm{rel}}$, task 1, `18760390` vs. `18760396`).  A second
      sweep moves $E_{\mathrm{rel}}$ by $1.5$–$3.5\times10^{-6}$ and $D$ by
@@ -669,8 +678,8 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
    $L = 100$ too.
 
    **Table 4.5** [kng] — per panel: ceiling fraction (all sweeps / final
-   sweep), final-sweep max local residual, max global residual and error
-   at the panel edge.
+   sweep), final-sweep max local residual and error at the panel edge
+   (global residuals: last bullet but one).
 
    | panel ($h\Lambda$ or $\Delta\tau\Lambda$) | `fast-v2`: ceiling | final-sweep res. | err | GL $p = 6$: ceiling | final-sweep res. | err | trap $n = 4$: ceiling | final-sweep res. | err |
    |---|---|---|---|---|---|---|---|---|---|
@@ -711,8 +720,9 @@ $\sigma_H^2$ there is not a convergence measure (§8, item 5).
      1.1e-4 (spectral) and 1.7e-4 (trapezoid).  At this size the global
      residual measures the truncation at cutoff $10^{-10}$, not the solver.
    - Walltime shares of the stepping (this job): operator applications
-     67 % (spectral) / 48 % (trapezoid), GMRES remainder 20–25 % / 21 %,
-     residual evaluation (diagnostics only) 8–14 % / 7 %.  The GMRES
+     66–67 % (spectral) / 48 % (trapezoid), GMRES remainder 20–25 % / 21 %.
+     The global-residual evaluation (diagnostics only) is not part of the
+     stepping walltime and adds 8–14 % / 7 % on top of it.  The GMRES
      remainder at $\chi \approx 100$–165 is well above the flop estimate
      below (1–8 % already at $\chi = 50$–75), which by that estimate points
      to per-call overhead.
@@ -818,7 +828,10 @@ E5-2650L medians (82.33, 84.35, 191.08 s) are 1.31–1.34× the E5-2650 v3
 ones.  The same pair of CPUs differs by 1.58× on the $\beta = 128$ replay of
 §4 item 6, so the node factor depends on the workload.  Within one point
 the three reps differ by at most 4.7 % (max / min), and max_err is the same
-in every rep.
+in every rep.  max_err can differ from the Mac scan at the same $n$:
+heis16 long $\varepsilon = 10^{-3}$ tdvp2 $n = 4$ gives 3.97e-4 on kng and
+2.77e-4 on the Mac, with the same operator applications and $\chi = 40$
+(the spread of §6.7); no $n^*$ changes.
 
 **Table 5.2.**  Median walltime of the timed region over 3 reps [s], with
 $n^*$ in parentheses (substeps per panel, §5.1); "–": the method does not
@@ -867,10 +880,11 @@ the long horizon, where $\Delta\tau\Lambda$ reaches 43 (heis16) and 196
   782.7 s for 2TDVP (18.8×; $n = 16$, set by the backward substep, §6.1).
   Both BUG and spectral use about 4.9k operator applications.  BUG's are
   cheaper: 8.4 ms each against 13.0 ms on the spectral stage block
-  ($\chi_{\mathrm{aux}} = 138$).
+  ($\chi_{\mathrm{aux}} = 138$; walltime per operator application,
+  `wall_s / ncalls`, BUG's expansion included).
 - **$\varepsilon = 10^{-3}$, heis16 long ($d = 2$, $\chi \approx 36$–44):**
   BUG (44.0 s, $n = 8$) is 2.03× slower than spectral (21.7 s, $n = 1$).
-  It needs 1.5× the operator applications (13.3k vs. 8.4k), and each costs
+  It needs 1.6× the operator applications (13.3k vs. 8.4k), and each costs
   more (3.3 vs. 2.5–2.6 ms).  It still beats the trapezoid by 1.46× and 2TDVP
   by 1.98×.
 - **$\varepsilon = 10^{-5}$:** BUG reaches it in none of the three
@@ -934,7 +948,7 @@ in its own julia process.  The list holds:
 - the six PBUG lines.
 
 Each point runs a warm-up first (compilation and the $n = 1$ panels 1, 2
-and $P$; 50–236 s), then 3 reps.  The timed region is the stepping only:
+and $P$; 50–227 s for the 40 points), then 3 reps.  The timed region is the stepping only:
 the comparison with the exact state, the energy and the variance are
 outside it.
 
@@ -978,67 +992,112 @@ item is [theory] unless it names a section with data, and none is a
 result of this audit.
 
 1. **Real-time evolution.**  TDVP's local problems are
-   $e^{-i\Delta t H_{\mathrm{eff}}}$ with Hermitian $H_{\mathrm{eff}}$
-   (Lanczos, well conditioned at any $\Delta t$).  The one-site integrator
+   $e^{-i\Delta t H_{\mathrm{eff}}}$ with Hermitian $H_{\mathrm{eff}}$.  The
+   propagator is unitary ($\kappa_2 = 1$), the backward substep is unitary
+   too (no blow-up as in §6.1), and only the Lanczos length grows,
+   $m_L \sim O(\Delta t\,\Lambda_{\mathrm{eff}})$.  The one-site integrator
    keeps the norm and the energy of a time-independent $H$ up to the
-   Krylov tolerance, and the symmetric sweep is time-reversible.  The
-   implicit steppers would instead solve complex-shifted systems
-   $(I + i\,c\,H)x = b$, which are non-Hermitian and indefinite: the
-   positive-definite structure of the imaginary-time systems ($I + cH$ with
-   $H$ shifted by $E_0$, condition number $\le 1 + c\Lambda$) is lost, and
-   GMRES has no comparable convergence guarantee.  Structure alone does
-   not separate them: the trapezoid (Cayley transform) and Gauss–Legendre
-   collocation also preserve the norm before truncation.  What does not
-   carry over is the log grid itself, whose growing steps rely on the decay
-   $e^{-\tau(E - E_0)}$ of the high-energy components; in real time nothing
-   decays.  For dynamics (quenches, spectral functions, transport) TDVP and
-   BUG are the default choice, and this audit gives no reason to change
-   that.
+   Krylov tolerance, and the symmetric sweep is time-reversible.
+
+   The trapezoid would instead solve $M x = b$ with $M = I + i\,c\,H$.  This
+   $M$ is normal with Hermitian part $I$: its field of values is the segment
+   $1 + i\,c\,[E_{\min}, E_{\max}]$ on the line $\mathrm{Re}\,z = 1$, so it is
+   accretive, not indefinite, and GMRES has convergence bounds for it.  The
+   segment runs parallel to the imaginary axis instead of along the positive
+   real axis, and that slows GMRES.  When the spectrum straddles the shift,
+   the iteration count grows like $O(c\Lambda)$, against $O(\sqrt{c\Lambda})$
+   for the imaginary-time system $I + cH$, which is positive definite with
+   condition number $\le 1 + c\Lambda$.
+
+   Genuine indefiniteness appears only in the multi-stage Gauss–Legendre
+   stage system.  Its eigenvalues are
+   $1 + i\,(h/2)\,\mu_j E$, with $\mu_j$ the eigenvalues of $S_{\mathrm{leg}}$.
+   They cross into $\mathrm{Re}\,z < 0$ once
+   $h|E| > 2/\max_j|\mathrm{Im}\,\mu_j|$, which is 6.93, 8.65 and 11.80 for
+   $p = 2$, 4, 6 (computed from `spectral_rule(p).S_leg`).
+
+   Norm preservation alone does not separate the methods: the trapezoid
+   (Cayley transform) and Gauss–Legendre collocation also preserve the norm
+   before truncation.  What does not carry over is the log grid, whose
+   growing steps rely on the decay $e^{-\tau(E - E_0)}$ of the high-energy
+   components; in real time nothing decays.  For dynamics (quenches,
+   spectral functions, transport), TDVP and BUG are the default choice, and
+   this audit gives no reason to change that.
 2. **Large imaginary-time steps within the TDVP family** (mechanism
    [theory], numbers §5.2 / §6.1).  The backward substep of the projector
    splitting evolves with $e^{+\Delta\tau H_{\mathrm{eff}}/2}$ and amplifies
-   the upper end of the local spectrum.  BUG has only forward steps.  On
-   hub8 long this sets 2TDVP to $\Delta\tau\Lambda \le 49$ ($n^* = 16$),
-   while BUG runs at $\Delta\tau\Lambda = 196$ and is 18.8× faster.  If a
-   TDVP-type method is wanted for large imaginary-time steps, BUG is the
-   one to use.
-3. **Large local dimension.**  From §2.2, the BUG K-step core
-   $(2\chi, d, \chi)$ costs $6Dd\chi^3 + 2D^2d^2\chi^2$ against
-   $2Dd^2\chi^3 + 2D^2d^3\chi^2$ for the two-site matvec of trapezoid and
-   2TDVP.  The ratio of the $\chi^3$ terms is $3/d$, so the matvec part
-   favours BUG for $d > 3$.  With all terms, at $D = 6$ and $\chi = 108$,
-   the ratio is 0.66× at $d = 4$ and 0.23× at $d = 10$ (electron-phonon
-   models with a boson cutoff, Bose–Hubbard, large spin).  The spectral bulk matvec carries $d^2$ like the two-site
-   one, on the larger stage bond $\chi_s$.  Not every term shrinks: the
-   $d^3\chi^3$ terms remain on both sides (the two-site SVD
-   $\approx 13\,d^3\chi^3$, and the `densitymatrix` eigen-step
-   $c_{\mathrm{eig}}d^3\chi^3$ of the expansion and of the trapezoid's
-   right-hand side), so the gain is bounded by the matvec share.  The hub8
-   result of §5.2 (8.4 vs. 13.0 ms per operator application) points the
-   same way.  It is no evidence, because at $L = 8$ the augmented bond is
-   near full rank (256, §6.2).  Testing this needs a $d \ge 8$ model at
-   $L \gtrsim 32$.
-4. **Rank growth from product states (METTS).**  Every METTS step restarts
-   from a classical product state.  1TDVP cannot leave it without an
-   expansion; 2TDVP and BUG with the global Krylov expansion can.  The
-   expansion must be uncapped: with the library-default cap BUG and PBUG
-   stay in the hub8 Néel state (§6.4).
-5. **Parallelism.**  PBUG updates all $L$ cores independently with the old
+   the upper end of the local spectrum.  BUG has only forward steps.
+
+   On hub8 long at $\varepsilon = 10^{-3}$ (cutoff $10^{-10}$), this limits
+   2TDVP to $\Delta\tau\Lambda \le 49$ ($n^* = 16$).  BUG runs at
+   $\Delta\tau\Lambda = 196$ and is 18.8× faster.  At $\varepsilon = 10^{-5}$
+   (cutoff $10^{-13}$), 2TDVP runs stably at $n^* = 8$
+   ($\Delta\tau\Lambda = 97.9$), so the limit depends on the cutoff as well as
+   on $\Delta\tau$.  If a TDVP-type method is wanted for large imaginary-time
+   steps, BUG is the one to use.
+3. **Large local dimension.**
+   - **Cost model.**  With the per-step global Krylov expansion (§2.3,
+     §6.4), BUG's K-step works on cores $(2\chi_e, d, \chi_e)$, where
+     $\chi_e = \gamma\chi$ is the expanded bond.  From §2.2 its matvec costs
+     $6Dd\chi_e^3 + 2D^2d^2\chi_e^2$, against $2Dd^2\chi^3 + 2D^2d^3\chi^2$ for
+     the two-site matvec of trapezoid and 2TDVP.  The ratio of the $\chi^3$
+     terms is $3\gamma^3/d$.
+   - **Numbers.**  At $\gamma = 1$, with all terms, $D = 6$ and $\chi = 108$,
+     the ratio is 0.66× at $d = 4$ and 0.23× at $d = 10$
+     (electron-phonon models with a boson cutoff, Bose–Hubbard, large
+     spin).  Any expansion with $\gamma^3 > d/3$ cancels the advantage.
+     $\gamma$ at large $L$ has not been measured.
+   - **Spectral.**  The spectral bulk matvec carries $d^2$, like the
+     two-site one, on the larger stage bond $\chi_s$.
+   - **Terms that do not shrink.**  The $d^3$ terms remain on both sides:
+     the two-site SVD ($\approx 13\,d^3\chi^3$), and the `densitymatrix`
+     eigen-step ($c_{\mathrm{eig}}\,d^3$ times the cube of its bond) of the
+     trapezoid's right-hand side and of the expansion, which runs on
+     $\chi_e$.  The gain is therefore bounded by the matvec share.
+   - **Not evidence.**  The hub8 timings of §5.2 (8.4 vs. 13.0 ms per
+     operator application, `wall_s / ncalls`, BUG's expansion included) point
+     the same way, but they are no evidence: at $L = 8$ the augmented bond is
+     near the full rank $4^4 = 256$.  Testing this needs a $d \ge 8$ model at
+     $L \gtrsim 32$.
+4. **Parallelism.**  PBUG updates all $L$ cores independently with the old
    environments (§2.3), so its walltime can fall with the core count at
-   large $L$.  The `ref/` PBUG does not show this: it is first order
-   (max_err $\approx 0.2/n$, §6.3), and 4 threads gain 1.04–1.08× at
-   $L \le 16$ [kng] (§5.2).  A second-order, step-rejecting PBUG at
+   large $L$.  As implemented, the expansion, the assembly and the truncation
+   are serial: 77–81 % of the serial PBUG walltime in the three timed
+   configurations [kng] (`1 − (t_env + t_matvec + t_gmres_other +
+   t_factor) / wall_s`).  That limits the speedup to 1.23–1.31× at any
+   thread count (Amdahl).  4 threads gain 1.04–1.08× at $L \le 16$ (§5.2).
+   The `ref/` PBUG is also first order (max_err $\approx 0.2/n$, §6.3).  A
+   second-order, step-rejecting PBUG with a parallel expansion at
    $L = 100$ is untested.
 
 Not an advantage relative to the implicit steppers:
 
-- **Long-range interactions and 2D cylinders.**  TDVP applies any MPO
-  without Trotter splitting, which is an advantage over TEBD only;
-  trapezoid and spectral use the same MPO.
+- **Long-range interactions and 2D cylinders, as far as applicability
+  goes.**  TDVP applies any MPO without Trotter splitting, an advantage over
+  TEBD only; trapezoid and spectral use the same MPO.  Cost is another
+  matter at large MPO bond $D$:
+  - Steps whose $\chi^3$ term is linear in $D$: the two-site matvec of
+    2TDVP and of the spectral stage system (`:modal` / `:hw_auto`
+    endpoints).
+  - Steps that scale as $O(D^2d\chi^3 + D^3d^2\chi^2)$ in flops and
+    $O(LD^2\chi^2)$ in memory (§2.2): the trapezoid's right-hand side (a
+    `densitymatrix` apply) and the global Krylov expansion of BUG and 1TDVP.
+  - At large $D$ this favours 2TDVP and spectral, unless the trapezoid
+    switches to a fit or zip-up apply.
 - **Robustness to small singular values.**  The projector-splitting TDVP
-  and BUG integrators have error bounds that do not depend on them, and
-  the implicit steppers solve on the full two-site or stage space in mixed
-  canonical form, without inverting singular values either.
+  and BUG integrators have error bounds that do not depend on them.  The
+  implicit steppers solve on the full two-site or stage space in mixed
+  canonical form and do not invert singular values either.
+
+Requirement within the TDVP family, not an advantage over the implicit
+steppers:
+
+- **Rank growth from product states (METTS).**  Every METTS step restarts
+  from a product state.  Trapezoid and spectral grow the bond from
+  $\chi = 1$ by their two-site sweeps.  1TDVP and BUG without expansion stay
+  in a diagonal product state such as Néel.  They need the global Krylov
+  expansion every step, uncapped: with the library-default cap, BUG and PBUG
+  stay in the hub8 Néel state (§6.4).
 
 ---
 
@@ -1390,7 +1449,7 @@ baseline); the global stage residual per panel.
 ## 8. Caveats and open items
 
 1. **System size.**  $L = 16$ ($d = 2$) and $L = 8$ ($d = 4$) are small: the
-   state bond stays $\le 75$ and the expanded or augmented bonds of 1TDVP,
+   state bond stays $\le 168$ (hub8, $\varepsilon = 10^{-5}$; $\le 90$ on heis16) and the expanded or augmented bonds of 1TDVP,
    BUG and PBUG reach the full rank (256 at $L = 16$).  Walltime ratios at
    these sizes do not transfer to $L = 100$, $\chi \approx 108$; there the
    $\chi^3$ terms of §2 dominate and any per-call GMRES overhead (§4) shrinks.
@@ -1509,7 +1568,13 @@ archived, and the task-2 hosts are in `sacct.txt`.
 the point killed at the time limit) and `cluster_results/m7-time-kng-hub8/`
 (`18765709`, 15 points).  The ITensors `warn_order` warnings and their
 stack traces (13168 blocks, 40 MB) were removed from the heis16 logs before
-archiving; every other line is kept unchanged.
+archiving; every other line is kept unchanged.  Both jobs ran at `c5dc1f3`,
+between R-34 and R-43: in their spectral rows (and in
+`m7_crossover_time.csv`) `final_sweep_max_rel_local_res` includes sweep 1
+at `tol_sweep1 = 1e-4` (9.7e-5 to 1.3e-4, against 8.6e-10 to 5.0e-7 in the
+Mac scans).  No table of this report uses that column.  The $L = 100$
+probe `18760409` is not affected (no `tol_sweep1`, no one-site sweeps),
+nor are the trapezoid rows (one `linsolve` call per step).
 
 **Reproduce** [Mac] (repository root, through `scripts/jrun`;
 `JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 M7_CACHE=outputs/m7_crossover/cache`).
