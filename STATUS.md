@@ -108,7 +108,6 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | Stage-basis doc fix (rank collapse is basis independent; modal rank-$r$ truncation = $r$-stage GL) + dense toy | `ref/algorithm_tutorial.md` §4.2/§5.3, `ref/mps_solvers_and_stiffness.md` §4, `docs/algorithm_overview.md` §5.2, `ref/README.md`, `ref/stage_basis_toy.py` | on branch `claude/stage-basis-doc-fix`, rebased onto `main` 2026-12-18, PR open, awaiting Antigravity review; hygiene 0 issues, pytest 95/95, ruff clean |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`

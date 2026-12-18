@@ -13,7 +13,8 @@ Checks:
      modal (I_r, U^T S_tilde U). The modal rank-r reduction must equal r-stage
      Gauss-Legendre collocation exactly; the raw one must not.
   3. Stage-bond singular values in nodal vs. modal basis: the exact Schmidt
-     rank is basis independent, singular values differ by at most cond(V).
+     rank is basis independent; each singular value changes by a factor in
+     [sigma_min(V), sigma_max(V)], ratios sigma_k / sigma_1 by at most cond(V).
 
 This toy does not run an alternating sweep, so it checks the inconsistency of
 the reduced operator, not the rank-1 fixed point of the sweep itself.

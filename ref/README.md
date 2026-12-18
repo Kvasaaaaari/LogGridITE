@@ -12,7 +12,7 @@ part of the production path.  Production code lives in
 | [`telum_symmetry_comparison.md`](telum_symmetry_comparison.md) | verification audit of `itensor_symmetry.md` and source-level comparison of ITensors Abelian QN protection vs. Telum.jl non-Abelian CGR/RMT protection |
 | [`opsum_mpo_design.md`](opsum_mpo_design.md) | feasibility audit of porting ITensor's `OpSum` to Telum.jl, `svdMPO`/`qn_svdMPO` algorithm breakdown, non-Abelian IROP obstructions, and Tier A/B Telum MPO factory designs |
 | [`mps_solvers_and_stiffness.md`](mps_solvers_and_stiffness.md) | pedagogical & complexity analysis of MPS linear solvers (`linsolve`, Option 1 vs. multi-MPS decoupling), `nsweeps`/`krylovdim` sizing, stiffness traps, and bond-dimension ($\chi$) dynamics |
-| `stage_basis_toy.py` | dense numpy check of Stage-basis choice: $p=2$ stage matrices, rank-$r$ Galerkin reduction of the stage leg (raw mixed basis vs. modal), nodal vs. modal stage-bond singular values (`python3 ref/stage_basis_toy.py`) |
+| `stage_basis_toy.py` | dense numpy check of Stage-basis choice: $p=2$ stage matrices, rank-$r$ Galerkin reduction of the stage leg (raw mixed basis vs. modal), nodal vs. modal stage-bond singular values (`uv run python ref/stage_basis_toy.py`) |
 | `custom_linsolver.jl` | `CustomLinsolver` module: hand-written `gmres_solve`, `linsolve_mps!`, `linsolve_mps`, plus a `trapezoid_step` built on this solver |
 | `test_custom_linsolver.jl` | comparison of the custom solver with `ITensorMPS.linsolve` and with dense references |
 | [`custom_linsolver.md`](custom_linsolver.md) | formulas, algorithm and delegation history of the custom solver |
