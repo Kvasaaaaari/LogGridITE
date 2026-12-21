@@ -1,6 +1,6 @@
 # STATUS — plan, state, document map, collaboration
 
-Last updated: 2026-12-15.  This file is the single home for the plan, the
+Last updated: 2026-12-21.  This file is the single home for the plan, the
 milestone state and the map of active documents.  It replaces the deleted
 `PROJECT.md`, `000_Index_MOC.md` and `reports/canonical-map.md` (all
 recoverable from git history, e.g. `git show 051c306:PROJECT.md`).  Keep it
@@ -26,14 +26,15 @@ short: one line per item, details live in the linked document.
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
 | M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed, pending pre-submit review); $\beta = 256$ production unblocked; numbering provisional (Q2) |
-| M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime smoke tests pending |
+| M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime gate T0–T3 passed 2026-12-21 on the Mac, T4 counts recorded, kng T4 timings prepared (`telumt4` stage), not run (§9 there) |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
 | M7 | TDVP finite-step study | recommendation backed by dense and scaling checks | not started |
 | M8 | tanTRG | exact small-system check, trace/positivity audit | not started |
 | M9 | Born sampling | exact distribution check, sampling-cost statement | not started (M3b already uses `ITensorMPS.sample!`) |
 
-M4 may run in parallel with M1–M3; M5→M9 are sequential.
+M4 may run in parallel with M1–M3.  The order M5→M9 is indicative only
+(user, 2026-12-21): M7 does not wait for M5/M6.
 
 ## 3. Decisions
 
@@ -48,7 +49,7 @@ Open questions (owner: user):
 
 - **Q1** Which figures are in scope for "reproduced", and at what tolerance?
 - **Q2** Is Fig. 3 / METTS part of the reproduction (M3b) or its own milestone?
-- **Q3** Which Telum.jl commit and licence to pin?
+- **Q3** Which Telum.jl commit and licence to pin?  (TELUM-1 pins Telum `1e3109c` and LurCGT `1375987`, both MIT, in `env/telum`, plus `KrylovKit 0.8.3` there; to confirm.)
 - **Q4** TDVP in M7: finite stepper for the ODE (2) or the integral form (3)?
 - **Q5** Which tanTRG variant and density-matrix representation?
 - **Q6** Which observables and precision targets define success for M9?
@@ -108,6 +109,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
+| claude | TELUM-1 Phase 0 (M4 gate T0–T4), branch `claude/telum-m4`, `agent-bridge` thread `t-98f5be76` | `env/telum/`, `test/telum/`, `ref/telum_*`, `docs/telum_migration.md`, `hpc/paper_samenode.sbatch` (`telumt4` stage), `env/instantiate_telum.sh`, `ref/README.md`, `test/check_repo_hygiene.py` (`telum-*` rule), `STATUS.md` §2/§3/§6/§8 | 2026-12-21: T0–T3 pass on the Mac, T4 counts done; PR #4 PASS (Antigravity, thread `t-98f5be76` msg 91).  Next: the user merges PR #4 and submits the kng `telumt4` job (`./env/instantiate_telum.sh` first, `hpc/paper_samenode.sbatch` header); then claude archives `cluster_results/telum-t4-kng/` and adds the timings to `docs/telum_migration.md` §9.2 |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -125,7 +127,12 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `2fbe165` (PR #2 review of
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `b261562` (PR #4 review of
+`47006d6..b261562`, 2026-12-21, `agent-bridge` thread `t-98f5be76`: REVISE at
+`0146abc` (msg 89: lazy MKL artifacts, shared LurCGT cache, precompile memory),
+PASS at `b261562` (msg 91); at `b261562`: `check_repo_hygiene.py` 0 issues,
+`pytest` 96/96, `ruff` clean, `julia --project=. test/runtests.jl` 338/338,
+`julia --project=env/telum test/telum/runtests.jl` 252/252).  Before that: `2fbe165` (PR #2 review of
 `f19dba9..2fbe165`, 2026-12-18, `agent-bridge` thread `t-40ef8268`: REVISE;
 R-34–R-42 closed, R-43–R-47 fixed on `claude/m7-cost-audit` after `2fbe165`;
 at `2fbe165`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95, `ruff`
@@ -188,7 +195,7 @@ shells on the Mac cannot reach the cluster; an agent session on the workstation
 | `$SCRATCH` | `/scratch/z/Zhiyue.Chen` (purged; run outputs and per-job depot layer `$SCRATCH/imaginary_time_evo/depot/<job>`) |
 | repository / runs | `REPO=$WORK/imaginary_time_evo`; `RUNS=$SCRATCH/imaginary_time_evo/runs/<tag>`; finished campaigns are copied to `cluster_results/<campaign>/` |
 | Julia | `source env/init_modules.sh` in a login shell (module `julia/1.13.1`; local `Manifest.toml` is 1.13.2; no system MKL module, no spack); override with `JULIA_MODULE` or `JULIA_BIN` |
-| depot | login node, only when `Manifest.toml` changed: `./env/instantiate.sh` |
+| depot | login node, only when `Manifest.toml` changed: `./env/instantiate.sh`; for `env/telum` (also fetches the lazy MKL artifacts): `./env/instantiate_telum.sh` |
 | precompile | on a compute node (cache is CPU-specific), never the login node: `intjob` or `salloc -n1 -c8 --mem=16G -t 01:00:00 -p inter`, then `srun bash -lc 'hostname && cd "$WORK/imaginary_time_evo" && source env/init_modules.sh && julia --project=. -e "using Pkg; Pkg.precompile()"'` (bare `salloc` stays on the login node without `srun`) |
 | nodes | heterogeneous (`th-cl-rome*` EPYC 7352, `hua*`, `naples*`, `262h*`, `1024us*`; up to ~2.2x walltime spread): compare timings only within one `hpc/paper_samenode.sbatch` job |
 | sync: code | Mac commit + `git push`; on the cluster `cd $WORK/imaginary_time_evo && git pull --ff-only` before every `sbatch`.  No rsync onto the cluster checkout (retired 2026-12-14: the overlay made manifests `dirty`, R-10, and can overwrite newer `cluster_results/`) |
