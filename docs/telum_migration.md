@@ -673,9 +673,10 @@ the timed sweeps; one job on one node.
 ### 9.4 What T4 means for the `linsolve` port
 
 T4 is DMRG.  It covers the matvec, SVD and environment kernels that the
-trapezoid `linsolve` also uses (environments only inside `t_update_s`), but not the right-hand side (`apply` + compressed
-sum).  In the ITensor Dense-X replay the right-hand side took 30 % of the
-walltime, next to 51 % for operator applications and 9 % for the GMRES remainder
+trapezoid `linsolve` also uses (environments only inside `t_update_s`), but not
+the right-hand side (`apply` + compressed sum).  In the ITensor Dense-X replay
+the right-hand side took 30 % of the walltime, next to 51 % for operator
+applications and 9 % for the GMRES remainder
 ([`reports/m7-cost-audit-2026-12-17.md`](../reports/m7-cost-audit-2026-12-17.md)
 §4 item 6; dense tensors, χ = 200, so only indicative here).
 
