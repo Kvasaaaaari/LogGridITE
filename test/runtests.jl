@@ -21,6 +21,10 @@ module _AndersonProbeDriverTest
     include(joinpath(@__DIR__, "..", "scripts", "run_anderson_metts.jl"))
 end
 
+module _ProbeZXArmsTest
+    include(joinpath(@__DIR__, "..", "ref", "probe_zx_arms.jl"))
+end
+
 @testset "imaginary_time_evo suite" begin
     L = 6
     sites = siteinds("S=1/2", L)
@@ -1017,6 +1021,99 @@ end
             res_old = drv.run_stage_aggregate(merge(cfg_agg, (; outdir = old_dir)))
             @test isnan(res_old.truncerr_max_qn) && isnan(res_old.truncerr_max_dense)
             @test res_old.sat_rate_qn ≈ res.sat_rate_qn && res_old.sat_rate_dense ≈ res.sat_rate_dense
+        end
+    end
+
+    @testset "METTS-B: probe_zx_arms reproduces production steps (N_B = 3)" begin
+        drvB = _ProbeZXArmsTest
+        mktempdir() do dir
+            bath3b = small_anderson_bath(3)
+            tb3b = build_anderson_metts_problem(bath3b.eps, bath3b.V, 8.0; geometry = :two_branch_fermion, hybrid_qn = true, dmrg_nsweeps = 6)
+            cache_file = joinpath(dir, "dmrg_cache_two_branch_fermion_NB3_U8.jls")
+            drvB._atomic_serialize(cache_file, (; E0 = tb3b.E0, D0 = tb3b.D0, ψ_gs = tb3b.ψ_gs, geometry = :two_branch_fermion, U = 8.0, N_B = 3))
+            env = [
+                "ITE_STAGE" => "probe_zx_arms", "ITE_NB" => "3", "ITE_U" => "8", "ITE_BETA" => "4",
+                "ITE_TAU1" => "0.05", "ITE_N" => "2", "ITE_MAXDIM" => "4", "ITE_MAXDIM_QN" => nothing,
+                "ITE_CUTOFF" => "1e-11", "ITE_REUSE_DMRG_CACHE" => "1", "ITE_DMRG_CACHE_PATH" => cache_file,
+                "ITE_PROBE_N_ALT" => "4", "ITE_PROBE_MAXDIM_QN_ALT" => "16", "ITE_PROBE_BASES" => "z,x",
+                "ITE_CHAIN_ID" => "1",
+            ]
+            hdr = "task_id,basis,arm,maxdim,maxdim_qn,n_sub,qn_shift_rule,status,wall_s,peak_chi,final_chi,D,E_rel,truncerr_sum,truncerr_max,qn_bisections,max_qn_shift_ratio,max_rss_mib,dD_vs_prod,dE_vs_prod,infidelity_vs_prod,infidelity_vs_ref,ref_arm,init_provenance"
+            cfg0 = withenv(env..., "ITE_PROBE_CKPT_DIR" => joinpath(dir, "none")) do
+                drvB.parse_zx_config([joinpath(dir, "out_none")])
+            end
+            @test_throws ErrorException drvB.run_probe_zx_arms(cfg0)
+            prop = drvB._make_propagator(cfg0)
+            # n_ck = 12: Z checkpoint (even step); n_ck = 11: X checkpoint (odd step)
+            for (n_ck, first_b) in ((12, "z"), (11, "x"))
+                ckdir = joinpath(dir, "ck$(n_ck)")
+                mkpath(ckdir)
+                run_metts_chain(tb3b.prob, 4.0, prop, AlternatingXZBasis(); n_steps = n_ck, rng = Xoshiro(99),
+                    seed_mode = :cold_dmrg, ψ_gs = tb3b.ψ_gs, checkpoint_path = joinpath(ckdir, "chain_0001.jls"),
+                    checkpoint_every = n_ck)
+                # uninterrupted reference chain: steps n_ck + 1 (first basis) and n_ck + 2 (other)
+                full = run_metts_chain(tb3b.prob, 4.0, prop, AlternatingXZBasis(); n_steps = n_ck + 2,
+                    rng = Xoshiro(99), seed_mode = :cold_dmrg, ψ_gs = tb3b.ψ_gs)
+                cfg = withenv(env..., "ITE_PROBE_CKPT_DIR" => ckdir) do
+                    drvB.parse_zx_config([joinpath(dir, "out$(n_ck)")])
+                end
+                res = drvB.run_probe_zx_arms(cfg)
+                lines = readlines(res.csv)
+                @test lines[1] == hdr && length(lines) == 8
+                @test basename(res.csv) == "probe_zx_arms_U8_b4_task1.csv"
+                rows = Dict(r.arm => r for r in res.rows)
+                @test sort(collect(keys(rows))) == sort(["z_prod", "z_ref", "z_mdqn16", "z_n4", "z_clamped", "x_prod", "x_n4"])
+                @test all(r -> r.status == "ok", res.rows)
+                other_b = first_b == "z" ? "x" : "z"
+                @test res.provenance[Symbol(first_b)] == "checkpoint:chain_0001.jls:step=$(n_ck):direct_$(first_b)"
+                @test res.provenance[Symbol(other_b)] == "checkpoint:chain_0001.jls:step=$(n_ck):$(first_b)_prod_to_$(other_b)"
+                for (b, rec) in ((first_b, full.records[n_ck + 1]), (other_b, full.records[n_ck + 2]))
+                    rp = rows["$(b)_prod"]
+                    @test rec.used_qn == (b == "z")
+                    # Production arm == production code path, bit for bit.  Exception: a
+                    # checkpointed dense X state (odd step) is rebound to the probe's fresh
+                    # site indices (as on a production resume), and dense contractions then
+                    # round differently (relative ~1e-11 here); the production beta = 128
+                    # checkpoints are at step 50, i.e. Z, where both paths are exact.
+                    if n_ck == 11 && b == "x"
+                        @test isapprox(rp.D, rec.observable; rtol = 1e-9)
+                        @test isapprox(rp.E_rel, rec.energy_rel; rtol = 1e-9)
+                        @test isapprox(rp.truncerr_sum, rec.truncerr_sum; rtol = 1e-3)
+                    else
+                        @test rp.D == rec.observable && rp.E_rel == rec.energy_rel
+                        @test rp.truncerr_sum == rec.truncerr_sum
+                        @test rp.max_qn_shift_ratio == rec.max_qn_shift_ratio
+                    end
+                    @test rp.peak_chi == rec.peak_chi_state && rp.qn_bisections == rec.qn_bisections
+                    @test 0.0 <= rp.infidelity_vs_prod <= 1e-14 && rp.dD_vs_prod == 0.0
+                end
+                @test rows["z_ref"].infidelity_vs_ref <= 1e-14 && rows["x_n4"].infidelity_vs_ref <= 1e-14
+                @test rows["z_prod"].infidelity_vs_ref >= 0.0 && isfinite(rows["z_prod"].infidelity_vs_ref)
+                @test rows["z_prod"].maxdim_qn == 4 && rows["z_mdqn16"].maxdim_qn == 16 && rows["z_ref"].maxdim_qn == 16
+                @test rows["z_n4"].n_sub == 4 && rows["z_ref"].n_sub == 4 && rows["x_n4"].n_sub == 4 && rows["x_prod"].n_sub == 2
+                @test rows["z_clamped"].qn_shift_rule == "clamped" && rows["z_prod"].qn_shift_rule == "unclamped"
+                @test all(r -> r.basis == string(r.arm[1]) && r.ref_arm == (r.basis == "z" ? "z_ref" : "x_n4"), res.rows)
+                @test all(r -> isfinite(r.dD_vs_prod) && r.wall_s >= 0.0, res.rows)
+                # the refined arms really change the state (production Z saturates at 4)
+                @test rows["z_prod"].peak_chi == 4 && rows["z_mdqn16"].peak_chi > 4
+                @test rows["z_mdqn16"].infidelity_vs_prod > 1e-10 && rows["z_n4"].infidelity_vs_prod > 1e-10
+                @test rows["x_n4"].infidelity_vs_prod > 1e-10
+                @test rows["z_prod"].truncerr_max > rows["z_mdqn16"].truncerr_max
+            end
+            # option validation
+            cfg_bad = withenv(env..., "ITE_PROBE_CKPT_DIR" => joinpath(dir, "ck12"), "ITE_PROBE_MAXDIM_QN_ALT" => "4") do
+                drvB.parse_zx_config([joinpath(dir, "out_bad")])
+            end
+            @test_throws ArgumentError drvB.run_probe_zx_arms(cfg_bad)
+
+            # qn_shift_rule = :clamped takes effect when E_before > safe_shift_eta / c
+            ϕ_hot = product_mps_from_sample(tb3b.prob.sites_qn, [j <= 2 ? 2 : 1 for j in 1:length(tb3b.prob.sites_qn)])
+            p_un = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 16, cutoff = 1e-11)
+            p_cl = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 16, cutoff = 1e-11, qn_shift_rule = :clamped)
+            e_un = evolve_metts(tb3b.prob, ϕ_hot, 16.0, p_un)
+            e_cl = evolve_metts(tb3b.prob, ϕ_hot, 16.0, p_cl)
+            @test e_un.used_qn && e_cl.used_qn
+            @test abs(e_cl.energy_rel - e_un.energy_rel) > 1e-8
         end
     end
 

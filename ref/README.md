@@ -24,6 +24,7 @@ part of the production path.  Production code lives in
 | `m7_crossover_time.sh` | sequential timed reps of a job list (plain julia inside SLURM, `scripts/jrun` otherwise); run by the `m7time` stage of `hpc/paper_samenode.sbatch` |
 | `m7_crossover_time_jobs.txt` | the timed points of the cost-audit report §5.2 (`--time-jobs` output with a header) |
 | `probe_solver_diag.jl` | replay of a METTS Dense-X trapezoid trajectory with solver diagnostics over `krylovdim` × `gmres_maxiter` × `nsweeps` arms (stage `probe_solver_diag` of `hpc/anderson_metts.sbatch`; report §7 a) |
+| `probe_zx_arms.jl` | METTS-B single-step Z/X arm probe for the $\beta = 128$ paired Z↔X offset: from a production checkpoint, the same Z state under `maxdim_qn`, `n` and QN-shift-rule arms and the same X state under an `n` arm; D, E_rel, χ, discarded weight, paired deltas, infidelities (stage `probe_zx_arms` of `hpc/anderson_metts.sbatch`) |
 | `tdvp_backstep_probe.jl` | one 2TDVP step of growing $\Delta\tau$ on $L = 8$ Heisenberg: the backward one-site substep amplifies the upper spectrum in imaginary time (report §6.1) |
 
 ## Local machine benchmark
