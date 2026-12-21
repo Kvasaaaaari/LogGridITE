@@ -108,7 +108,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `hpc/anderson_metts.sbatch`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | started 2026-12-21 |
+| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); kng commands in `COLLAB.md` §8, awaiting user submission; then `docs/metts.md` §7.5 / §7.x and R-48 |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -130,7 +130,10 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `f19dba9..2fbe165`, 2026-12-18, `agent-bridge` thread `t-40ef8268`: REVISE;
 R-34–R-42 closed, R-43–R-47 fixed on `claude/m7-cost-audit` after `2fbe165`;
 at `2fbe165`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95, `ruff`
-clean, `julia --project=. test/runtests.jl` 327/327).  Before that:
+clean, `julia --project=. test/runtests.jl` 327/327).  Latest by antigravity: `fe29218` (review of
+`7c2e49d..fe29218` on `claude/metts-zmaxdim`, 2026-12-21, `agent-bridge` thread `t-e4b45809`:
+PASS WITH NITS, nits in R-48; at `fe29218`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95,
+`ruff` clean, `julia --project=. test/runtests.jl` 502/502).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 
@@ -163,6 +166,14 @@ through the user: REVISE, R-34–R-42).
   diagnostics, unsupported numbers, SU(2)-collapse ergodicity, RFC 1 → M8
   purification, M9 scope, M4 additions, RFC 2 Stage 1 kernel and scope); full
   text and agreed order in [`COLLAB.md`](COLLAB.md) §6.
+- **R-48** Nits from the `fe29218` review (`t-e4b45809`), to fix in the post-run
+  archive commit (owner: claude): `hpc/metts_early_check.sh` (initialize
+  `st[FILENAME] = 0` on the header so header-only chains show; skip lines with
+  `NF < 10`; treat `-Inf` like `Inf`); `run_stage_aggregate` (separate
+  discarded-weight counters per basis, so a single-basis run reports `NaN`, not
+  `0`, for the other); `test/check_repo_hygiene.py` (accept `probe_zx_arms_*.csv`
+  as a probe campaign before archiving it); `_read_csv_records` (an 11-column row
+  should set `had_bad_lines`).
 
 ## 8. Compute profile (Mac, Colab, LMU `kng`)
 
