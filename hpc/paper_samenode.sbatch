@@ -30,6 +30,21 @@
 #     --job-name=m7-time hpc/paper_samenode.sbatch
 # (OUT defaults to $SCRATCH/imaginary_time_evo/runs/m7-time-kng for this stage.)
 #
+# TELUM-1 Phase 0 T4 payoff timings (docs/telum_migration.md §9; Heisenberg L = 32 and
+# Hubbard L = 8 DMRG ground states at equal discarded weight, not the L = 100 settings
+# above): the ITensor U(1) arm (root env, OpenBLAS), then the Telum SU(2) and U(1) arms
+# (env/telum) with MKL, as `using Telum` loads it on x86_64, and again with OpenBLAS
+# (T4_BLAS=openblas), one julia process at a time; 1 thread and BLAS 1 thread; T4_TIMING=1
+# adds the wall time per two-site update and min / median of 5 reps (warm-up excluded) of
+# one effective-operator application and one truncated SVD at the central bond.
+# env/telum is precompiled inside the job into the per-job depot layer.  Once per
+# env/telum/Manifest.toml change, on a login node (git sources, MKL_jll artifact):
+#   source env/init_modules.sh && julia --project=env/telum -e 'using Pkg; Pkg.instantiate()'
+#   ITE_STAGE=telumt4 sbatch --cpus-per-task=4 --mem=8G --time=03:00:00 \
+#     --job-name=telum-t4 hpc/paper_samenode.sbatch
+# (OUT defaults to $SCRATCH/imaginary_time_evo/runs/telum-t4-kng for this stage;
+# ITE_T4_SYSTEMS, ITE_T4_CUTOFFS override heis32,hub8 and 1e-6,1e-8,1e-10.)
+#
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --constraint=... hpc/paper_samenode.sbatch
 #
@@ -48,9 +63,11 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | sdiag | m7time | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | sdiag | m7time | telumt4 | all
 ITE_M7_JOBS="${ITE_M7_JOBS:-ref/m7_crossover_time_jobs.txt}"
 ITE_M7_REPS="${ITE_M7_REPS:-3}"
+ITE_T4_SYSTEMS="${ITE_T4_SYSTEMS:-heis32,hub8}"
+ITE_T4_CUTOFFS="${ITE_T4_CUTOFFS:-1e-6,1e-8,1e-10}"
 ITE_REF_MODE="${ITE_REF_MODE:-hybrid}"
 ITE_N_REF="${ITE_N_REF:-16}"
 ITE_MAXDIM_REF="${ITE_MAXDIM_REF:-300}"
@@ -61,9 +78,9 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|bench|fig1|radau|sdiag|m7time|all) ;;
+    ref|bench|fig1|radau|sdiag|m7time|telumt4|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, sdiag, m7time, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, sdiag, m7time, telumt4, or all)" >&2
         exit 1
         ;;
 esac
@@ -72,6 +89,9 @@ REPO="${REPO:-$WORK/imaginary_time_evo}"
 RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
 if [ "$ITE_STAGE" = "m7time" ]; then
     OUT="${OUT:-$RUNS/m7-time-kng}"
+fi
+if [ "$ITE_STAGE" = "telumt4" ]; then
+    OUT="${OUT:-$RUNS/telum-t4-kng}"
 fi
 OUT="${OUT:-$RUNS/paper-itensor-L${N}-P${P}-fig12-samenode}"
 
@@ -543,6 +563,38 @@ if [ "$ITE_STAGE" = "m7time" ]; then
     [ -f "$ITE_M7_JOBS" ] || { echo "ERROR: missing job list $ITE_M7_JOBS" >&2; exit 1; }
     cp -f "$ITE_M7_JOBS" "$OUT/"
     M7_OUT="$OUT" M7_CACHE="$OUT/cache" ref/m7_crossover_time.sh "$ITE_M7_JOBS" "$ITE_M7_REPS"
+fi
+
+if [ "$ITE_STAGE" = "telumt4" ]; then
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE telumt4: systems $ITE_T4_SYSTEMS, cutoffs $ITE_T4_CUTOFFS"
+    echo "================================================================================"
+    # LurCGT keeps its Clebsch-Gordan SQLite cache under $HOME by default: use a
+    # node-local per-job directory instead (removed with the job depot layer).
+    LURCGT_TMP="${TMPDIR:-/tmp}/lurcgt-${SLURM_JOB_ID:-local}"
+    trap 'rm -rf "${JOB_DEPOT:-}" "$LURCGT_TMP"' EXIT
+    export LURCGT_RUN_MODE=local
+    export LURCGT_LOCALDB_DIR="$LURCGT_TMP/local" LURCGT_GLOBALDB_DIR="$LURCGT_TMP/global"
+    export MKL_NUM_THREADS="${ITE_BLAS_THREADS}" MKL_DYNAMIC=FALSE
+    export T4_TIMING=1
+    # the T4 scripts append to an existing CSV: refuse to mix two jobs in one file
+    for f in "$OUT/t4_itensor.csv" "$OUT/t4_telum_mkl.csv" "$OUT/t4_telum_openblas.csv"; do
+        if [ -e "$f" ]; then
+            echo "ERROR: $f exists; set OUT to a new directory" >&2
+            exit 1
+        fi
+    done
+    {
+        echo "telum_manifest_sha256=$(sha256sum env/telum/Manifest.toml | cut -c1-16)"
+        echo "lurcgt_dir=$LURCGT_TMP mkl_threads=$MKL_NUM_THREADS"
+    } | tee -a "$MANIFEST_FILE"
+    julia --project=env/telum -e 'using Pkg; Pkg.precompile()'
+    julia --project=. ref/telum_t4_itensor.jl "$OUT/t4_itensor.csv" \
+        "$ITE_T4_SYSTEMS" "$ITE_T4_CUTOFFS" > "$OUT/t4_itensor.log" 2>&1
+    for blas in mkl openblas; do
+        T4_BLAS="$blas" julia --project=env/telum ref/telum_t4_payoff.jl "$OUT/t4_telum_${blas}.csv" \
+            "$ITE_T4_SYSTEMS" su2,u1 "$ITE_T4_CUTOFFS" > "$OUT/t4_telum_${blas}.log" 2>&1
+    done
 fi
 
 echo "[$(date -Is)] paper_samenode.sbatch ($ITE_STAGE) finished cleanly on $(hostname)."
