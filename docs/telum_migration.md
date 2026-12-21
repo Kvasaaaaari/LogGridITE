@@ -700,7 +700,7 @@ tensors, χ ≤ 200, cutoff 1e-11, production arm of job `18760390`, both tasks
 
 | part of a step | trapezoid, L = 100 | trapezoid, Dense-X | spectral, L = 100 | measured in T4 |
 |---|---|---|---|---|
-| operator application (matvec) | 48 % | 51–52 % | 67 / 67 % | yes, central bond, `Float64` |
+| operator application (matvec) | 48 % | 51–52 % | 66 / 67 % | yes, central bond, `Float64` |
 | GMRES remainder (`inner`, `add`, orthogonalisation) | 21 % | 9 % | 25 / 20 % | no: T4 uses Lanczos, its vector operations only inside `t_update_s` |
 | right-hand side (`apply` + compressed sum) or spectral setup | 18 % | 30 % | < 1 % | no |
 | factorisation and truncation | 8 % | 6 % | 4 / 5 % | partly: `svd`, while ITensor uses `eigen` at these cutoffs (§9.2) |
@@ -708,8 +708,8 @@ tensors, χ ≤ 200, cutoff 1e-11, production arm of job `18760390`, both tasks
 
 - For the L = 100 trapezoid, 44 % of the walltime (GMRES remainder, right-hand
   side, environments) has no usable T4 measurement.
-- A faster matvec alone is not enough: with a free matvec the L = 100 trapezoid
-  would gain at most 1.9×, spectral about 3×.
+- A faster matvec alone is not enough: even a free matvec would make the L = 100
+  trapezoid only about 1.9× faster, and spectral about 3×.
 - The two steppers differ: the right-hand side matters for the trapezoid only,
   spectral spends about 90 % in matvec and GMRES remainder.
 - The spectral stage index, the `:schur` solver and one-site sweeps are not in T4.
@@ -730,7 +730,7 @@ approved work:
 | 2 | Time `apply` + compressed sum early, also with the single-MPO right-hand side of §5.2 | 18 % (L = 100) and 30 % (Dense-X) of the ITensor trapezoid (Table 9.4a); Telum has neither `apply` nor a compressed sum (§3.0 #3) | [kng] for ITensor; not measured for Telum |
 | 3 | Record time, GC and compile time per update (median, not sweep mean) | `t_update_s` unusable for Telum (§9.2) | needed before any sweep-level timing |
 | 4 | One-pass truncation: cut the first pass's `U, S, Vd` instead of a second `svd` | second pass in 42–50 of 62 (heis32) and 6 of 14 (hub8) updates per sweep; saves at most about 2× in the SVD | [theory] for the gain |
-| 4b | Truncate through `eigen` of the density matrix, as ITensor does at cutoff > 1e-12 | Telum has `eigen` for rank-2 tensors (`src/eig.jl:487` **[src]**) and its eigenvalue list gives the discarded weight before the cut; `discard_eigen` keeps the *smallest* eigenvalues and may shift the cut (`tol = 0.1` by default), so it needs $-\rho$ and `tol = 0` | [theory]; not tested.  Less accurate than `svd` for small singular values, hence ITensor's 1e-12 limit |
+| 4b | Truncate through `eigen` of the density matrix, as ITensor does at cutoff > 1e-12 | Telum has `eigen` for rank-2 tensors (`src/eig.jl:487` **[src]**) and its eigenvalue list gives the discarded weight before the cut (each value times its multiplet dimension, which the list also holds); `discard_eigen` keeps the *smallest* eigenvalues and may shift the cut (`tol = 0.1` by default), so it needs $-\rho$ and `tol = 0`, with roundoff of the wrong sign clamped to zero.  The two-site tensor must first be fused to a rank-2 $\rho$ (`getIdentity`) and the kept vectors unfused, which adds to the cost | [theory]; not tested.  Less accurate than `svd` for small singular values, hence ITensor's 1e-12 limit |
 | 5 | Find the rest of the hub8 SVD overhead | 6.2–7.2× ITensor at equal χ, of which the second pass explains at most about 2× | [kng]; cause unknown |
 | 6 | Block-wise `inner` and fused `add` in `vi_shim.jl`, instead of `(x' * y)[]` and out-of-place sums | GMRES remainder 21 % (trapezoid) and 20–25 % (spectral) at L = 100 in ITensor (Table 9.4a); GMRES with $m_K$ vectors needs $O(m_K^2)$ of them per local solve; today each `inner` is a full tensor contraction and each `add` allocates | [theory], from the code; not timed in T4 |
 | 7 | CG instead of GMRES for the trapezoid | with `shift = E0` (or lower) the operator is Hermitian with eigenvalues $1 + \tfrac{\Delta\tau}{2}\lambda \ge 1$ ([`trapezoid.md`](trapezoid.md) §3), and so is its projection on an orthonormal local basis; CG keeps a fixed number of vectors; KrylovKit 0.8.3 selects it with `isposdef = true` | [theory]; CG does not minimise the residual, and at the late-panel condition numbers (up to about 4.4e3, `m7-cost-audit` §4 item 7) it may lose orthogonality, so parity with GMRES needs its own test.  Not for spectral, whose stage matrix is not symmetric |

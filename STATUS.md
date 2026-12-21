@@ -109,7 +109,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | TELUM-2 (T4 kng timings, M4), branch `claude/telum-t4-kng`, `agent-bridge` thread `t-72f62e81` | `cluster_results/telum-t4-kng/`, `docs/telum_migration.md` §9, `hpc/paper_samenode.sbatch` (`telumt4` pre-check, `repo=` manifest line), `STATUS.md` §2/§6 | 2026-12-21: job `18821172` archived and analysed; TELUM-1 done (PR #4 merged as `5c1260f`).  PR #5 PASS at `5df4a71` (Antigravity, msg 100); the `linsolve` coverage table (§9.4) and the `eigen` caveat (§9.2) were added after it.  Next: the user merges PR #5 and decides on the Telum-port Phase 1 (`claude/telum-core`), not started |
+| claude | TELUM-2 (T4 kng timings, M4), branch `claude/telum-t4-kng`, `agent-bridge` thread `t-72f62e81` | `cluster_results/telum-t4-kng/`, `docs/telum_migration.md` §9, `hpc/paper_samenode.sbatch` (`telumt4` pre-check, `repo=` manifest line), `STATUS.md` §2/§6 | 2026-12-21: job `18821172` archived and analysed; TELUM-1 done (PR #4 merged as `5c1260f`).  PR #5 PASS at `5df4a71` (Antigravity, msg 100); the `linsolve` coverage table (§9.4) and the `eigen` caveat (§9.2) were added in `69576d4` and reviewed (msg 105, one wrong rounding and two nits, fixed).  Next: the user merges PR #5 and decides on the Telum-port Phase 1 (`claude/telum-core`), not started |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
