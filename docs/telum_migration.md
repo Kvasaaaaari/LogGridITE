@@ -649,6 +649,15 @@ Timing findings:
    At 1e-8 and 1e-10 sweep 1 takes 3–42 ms, except 0.50 s for hub8 1e-10
    `telum_su2` with MKL.
 
+**The SVD rows compare `svd` with `svd`, not with what ITensor's sweeps run.**
+`ITensorMPS.dmrg` and `linsolve` split bonds with `factorize`, which uses `eigen`
+of the density matrix when `cutoff > 1e-12` and `svd` otherwise (ITensors 0.9.32,
+`matrix_decomposition.jl` **[src]**; call counts on the Mac, Heisenberg L = 10:
+36 of 36 updates use `eigen` at cutoff 1e-6, 1e-10 and 1e-11, 36 of 36 use `svd`
+at 1e-13).  The ITensor sweeps of T4 therefore used `eigen`, which was not
+benchmarked, and the SVD ratios do not measure ITensor's actual truncation cost.
+The matvec rows are not affected.
+
 Caveats: the Telum SVD benchmark times `svd_truncate` (two passes when it
 truncates, §3.4 #13) against one ITensor `svd`; the micro-benchmarks are at the
 central bond while `t_update_s` averages over all bonds, so
@@ -678,27 +687,50 @@ the timed sweeps; one job on one node.
 
 ### 9.4 What T4 means for the `linsolve` port
 
-T4 is DMRG.  It covers the matvec, SVD and environment kernels that the
-trapezoid `linsolve` also uses (environments only inside `t_update_s`), but not
-the right-hand side (`apply` + compressed sum).  In the ITensor Dense-X replay
-the right-hand side took 30 % of the walltime, next to 51 % for operator
-applications and 9 % for the GMRES remainder
+T4 is DMRG, so it covers `linsolve` only in part.
+
+**Table 9.4a** [kng] — walltime shares of the ITensor steppers (not FLOP counts)
+and what T4 measured.  L = 100: Heisenberg with QN, cutoff 1e-10, job `18760409`
+(EPYC 7352, the CPU model of the T4 job); trapezoid n = 4 (χ ≤ 108); spectral
+p = 6 `hw_auto` / p = 4 `fast-v2` (stage χ ≤ 165).  Dense-X: METTS replay, dense
+tensors, χ ≤ 200, cutoff 1e-11, production arm of job `18760390`, both tasks
+(Xeon E5-2650L).  Shares are from the `*_solverdiag.csv` and `*_substeps.csv` files
 ([`reports/m7-cost-audit-2026-12-17.md`](../reports/m7-cost-audit-2026-12-17.md)
-§4 item 6; dense tensors, χ = 200, so only indicative here).
+§3, §4 items 6–7).
+
+| part of a step | trapezoid, L = 100 | trapezoid, Dense-X | spectral, L = 100 | measured in T4 |
+|---|---|---|---|---|
+| operator application (matvec) | 48 % | 51–52 % | 67 / 67 % | yes, central bond, `Float64` |
+| GMRES remainder (`inner`, `add`, orthogonalisation) | 21 % | 9 % | 25 / 20 % | no: T4 uses Lanczos, its vector operations only inside `t_update_s` |
+| right-hand side (`apply` + compressed sum) or spectral setup | 18 % | 30 % | < 1 % | no |
+| factorisation and truncation | 8 % | 6 % | 4 / 5 % | partly: `svd`, while ITensor uses `eigen` at these cutoffs (§9.2) |
+| environments | 5 % | 4–5 % | 3 / 4 % | no: only inside `t_update_s`, unusable for Telum |
+
+- For the L = 100 trapezoid, 44 % of the walltime (GMRES remainder, right-hand
+  side, environments) has no usable T4 measurement.
+- A faster matvec alone is not enough: with a free matvec the L = 100 trapezoid
+  would gain at most 1.9×, spectral about 3×.
+- The two steppers differ: the right-hand side matters for the trapezoid only,
+  spectral spends about 90 % in matvec and GMRES remainder.
+- The spectral stage index, the `:schur` solver and one-site sweeps are not in T4.
+- The shares are those of ITensor.  Telum's will differ, since its kernels do not
+  slow down or speed up by one common factor (Table 9.2b).
 
 For χ ≤ 103, neither kernel of Telum SU(2) beats ITensor U(1) (§9.2, findings
-2–3; one tie), and the SU(2) matvec is slower than Telum's own U(1) one.  The paper
-runs use larger bonds (χ = 100–200), where T4 has no data.  Whether SU(2) pays there is open.
+2–3; one tie), and the SU(2) matvec is slower than Telum's own U(1) one.  The
+paper runs use larger bonds (χ = 100–200), where T4 has no data.  Whether SU(2)
+pays there is open.
 
 Candidate Phase 1 measurements and optimisations.  These are proposals, not
 approved work:
 
 | # | Candidate | Evidence | Status |
 |---|---|---|---|
-| 1 | Kernel benchmark at χ = 100–200: matvec, `svd_truncate`, `inner`, `add`, environment update, for ITensor U(1), Telum U(1) and SU(2) | Table 9.2b: SU(2) matvec slower at every χ measured, no consistent trend | [kng] up to χ = 103; larger χ not measured |
-| 2 | Time `apply` + compressed sum early, also with the single-MPO right-hand side of §5.2 | 30 % of the ITensor Dense-X replay; Telum has neither `apply` nor a compressed sum (§3.0 #3) | [kng] for ITensor dense; not measured for Telum |
+| 1 | Kernel benchmark at χ = 100–200: matvec, `inner`, `add`, environment update, and truncation by `svd` and by `eigen`, for ITensor U(1), Telum U(1) and SU(2) | Table 9.2b: SU(2) matvec slower at every χ measured, no consistent trend | [kng] up to χ = 103; larger χ not measured |
+| 2 | Time `apply` + compressed sum early, also with the single-MPO right-hand side of §5.2 | 18 % (L = 100) and 30 % (Dense-X) of the ITensor trapezoid (Table 9.4a); Telum has neither `apply` nor a compressed sum (§3.0 #3) | [kng] for ITensor; not measured for Telum |
 | 3 | Record time, GC and compile time per update (median, not sweep mean) | `t_update_s` unusable for Telum (§9.2) | needed before any sweep-level timing |
 | 4 | One-pass truncation: cut the first pass's `U, S, Vd` instead of a second `svd` | second pass in 42–50 of 62 (heis32) and 6 of 14 (hub8) updates per sweep; saves at most about 2× in the SVD | [theory] for the gain |
+| 4b | Truncate through `eigen` of the density matrix, as ITensor does at cutoff > 1e-12 | Telum has `eigen` for rank-2 tensors (`src/eig.jl:487` **[src]**) and its eigenvalue list gives the discarded weight before the cut; `discard_eigen` keeps the *smallest* eigenvalues and may shift the cut (`tol = 0.1` by default), so it needs $-\rho$ and `tol = 0` | [theory]; not tested.  Less accurate than `svd` for small singular values, hence ITensor's 1e-12 limit |
 | 5 | Find the rest of the hub8 SVD overhead | 6.2–7.2× ITensor at equal χ, of which the second pass explains at most about 2× | [kng]; cause unknown |
-| 6 | Block-wise `inner` and fused `add` in `vi_shim.jl`, instead of `(x' * y)[]` and out-of-place sums | GMRES with $m_K$ vectors needs $O(m_K^2)$ of them per local solve; today each `inner` is a full tensor contraction and each `add` allocates | [theory], from the code; not timed in T4 |
+| 6 | Block-wise `inner` and fused `add` in `vi_shim.jl`, instead of `(x' * y)[]` and out-of-place sums | GMRES remainder 21 % (trapezoid) and 20–25 % (spectral) at L = 100 in ITensor (Table 9.4a); GMRES with $m_K$ vectors needs $O(m_K^2)$ of them per local solve; today each `inner` is a full tensor contraction and each `add` allocates | [theory], from the code; not timed in T4 |
 | 7 | CG instead of GMRES for the trapezoid | with `shift = E0` (or lower) the operator is Hermitian with eigenvalues $1 + \tfrac{\Delta\tau}{2}\lambda \ge 1$ ([`trapezoid.md`](trapezoid.md) §3), and so is its projection on an orthonormal local basis; CG keeps a fixed number of vectors; KrylovKit 0.8.3 selects it with `isposdef = true` | [theory]; CG does not minimise the residual, and at the late-panel condition numbers (up to about 4.4e3, `m7-cost-audit` §4 item 7) it may lose orthogonality, so parity with GMRES needs its own test.  Not for spectral, whose stage matrix is not symmetric |
