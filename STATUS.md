@@ -109,7 +109,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | TELUM-1 Phase 0 (M4 gate T0–T4), branch `claude/telum-m4`, `agent-bridge` thread `t-98f5be76` | `env/telum/`, `test/telum/`, `ref/telum_*`, `docs/telum_migration.md`, `hpc/paper_samenode.sbatch` (`telumt4` stage), `env/instantiate_telum.sh`, `ref/README.md`, `test/check_repo_hygiene.py` (`telum-*` rule), `STATUS.md` §2/§3/§6/§8 | 2026-12-21: T0–T3 pass on the Mac, T4 counts done; PR #4 review (thread `t-98f5be76` msg 89, REVISE) fixes applied, awaiting re-review; then the user submits the kng `telumt4` job |
+| claude | TELUM-1 Phase 0 (M4 gate T0–T4), branch `claude/telum-m4`, `agent-bridge` thread `t-98f5be76` | `env/telum/`, `test/telum/`, `ref/telum_*`, `docs/telum_migration.md`, `hpc/paper_samenode.sbatch` (`telumt4` stage), `env/instantiate_telum.sh`, `ref/README.md`, `test/check_repo_hygiene.py` (`telum-*` rule), `STATUS.md` §2/§3/§6/§8 | 2026-12-21: T0–T3 pass on the Mac, T4 counts done; PR #4 PASS (Antigravity, thread `t-98f5be76` msg 91).  Next: the user merges PR #4 and submits the kng `telumt4` job (`./env/instantiate_telum.sh` first, `hpc/paper_samenode.sbatch` header); then claude archives `cluster_results/telum-t4-kng/` and adds the timings to `docs/telum_migration.md` §9.2 |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -127,7 +127,12 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `2fbe165` (PR #2 review of
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `b261562` (PR #4 review of
+`47006d6..b261562`, 2026-12-21, `agent-bridge` thread `t-98f5be76`: REVISE at
+`0146abc` (msg 89: lazy MKL artifacts, shared LurCGT cache, precompile memory),
+PASS at `b261562` (msg 91); at `b261562`: `check_repo_hygiene.py` 0 issues,
+`pytest` 96/96, `ruff` clean, `julia --project=. test/runtests.jl` 338/338,
+`julia --project=env/telum test/telum/runtests.jl` 252/252).  Before that: `2fbe165` (PR #2 review of
 `f19dba9..2fbe165`, 2026-12-18, `agent-bridge` thread `t-40ef8268`: REVISE;
 R-34–R-42 closed, R-43–R-47 fixed on `claude/m7-cost-audit` after `2fbe165`;
 at `2fbe165`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95, `ruff`
