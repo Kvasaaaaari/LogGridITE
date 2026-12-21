@@ -160,6 +160,28 @@ according to `hasqns(ϕ)` (`src/metts.jl`) `[RECON]`, `[IMPL]`:
   with the real `Float64` dense MPO `prob.H_dense`, allowing the chain to cross
   all grand-canonical particle-number and total-fermion-parity sectors.
 
+**Separate bond caps (METTS-A, 2026-12-21).**  `TrapezoidPropagator` and
+`SpectralPropagator` take `maxdim` for dense steps and `maxdim_qn` for QN-Z
+steps (`nothing` = `maxdim`; driver env `ITE_MAXDIM_QN`, unset → `ITE_MAXDIM`).
+The cap of a step covers its whole trapezoid substep: the right-hand side
+(`apply`, `+`/`truncate`) and `linsolve`.  With `maxdim_qn` unset the chain
+CSV values are bit-identical to `main` at `7c2e49d` (`test/runtests.jl`,
+"METTS-A").  The aggregate reports the saturation rate per basis
+(`maxdim_sat_rate_qn` against `maxdim_qn`, `maxdim_sat_rate_dense` against
+`maxdim`) besides the pooled `maxdim_sat_rate`.
+
+**Discarded weight.**  Each chain CSV row carries `truncerr_sum` and
+`truncerr_max`: sum and maximum, over the bonds × sweeps of every `linsolve`
+call of the step's accepted trapezoid substeps, of the per-bond discarded
+weight `spec.truncerr` that ITensors reports for the two-site SVD (relative to
+the norm of the two-site tensor; read by
+`SolverDiagnostics.TruncationObserver`, no numerical effect).  It contains the
+truncation from both `cutoff` and the cap, so it is at most `cutoff` per bond
+when no bond reaches the cap.  **Not included:** the truncations of the
+right-hand side (`apply(H, ψ; alg = "densitymatrix")` and the `+`/`truncate`
+compression in `trapezoid_rhs`, which do not return a spectrum), and substeps
+rejected by the QN bisection guard.  `SpectralPropagator` records `NaN`.
+
 ### 3.2 Fixed-$\tau_1$ logarithmic panel grid
 
 Unlike the Heisenberg Figs. 1–2 grid (`panel_edges(τmax, P)` with fixed panel
@@ -343,7 +365,8 @@ estimation without external statistics packages `[IMPL]`:
   4-term Cornish–Fisher expansion for $\mathrm{df} > 30$).
 - **Resumable checkpointing and dynamic walltime guard** (`run_metts_chain`,
   `src/metts.jl`): writes append-only per-chain CSV rows (including
-  `qn_bisections` and `max_qn_shift_ratio`) and atomic `.jls` checkpoints
+  `qn_bisections`, `max_qn_shift_ratio`, `truncerr_sum` and `truncerr_max`;
+  older 10-column CSVs still parse, with `NaN` weights) and atomic `.jls` checkpoints
   (state + RNG + step counter); on resume after a premature kill, trailing
   CSV rows beyond the last committed checkpoint step (including
   partial/corrupt lines) are scrubbed via atomic rewrite before continuing.
@@ -379,6 +402,7 @@ and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.
 | Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
 | Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact block-diagonal $(N, S_z)$ ED (`E0`, `D0`, `D_gc`, `D_parity_gs`, `D_canonical` at $N_B = 3, 4$, cross-checked to $< 10^{-9}$ against NumPy ED in [`reports/review-m3b-2026-12-12.md`](../reports/review-m3b-2026-12-12.md) §2) and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
 | Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, `METTSProblem` site-basis order validation, and QN dynamic-shift dual pole guard (bisection, depth-2 error, and budget exhaustion in both `_trapezoid_substep` and `_spectral_substep`) | `test/runtests.jl` | **VERIFIED** |
+| METTS-A: `maxdim_qn` unset reproduces `main` chain values; `maxdim_qn` changes only QN-Z steps; discarded weight 0 without truncation (`cutoff = 0`), `<= cutoff` per bond below the cap, `> 0` at a forced small `maxdim_qn`, unchanged by `diagnostics = true`; new chain/summary CSV columns and per-basis saturation ($N_B = 3$) | `test/runtests.jl` | **VERIFIED** |
 | Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.4 below | **PARTIAL** ($\beta = 32$ archived in §7.1; clean-provenance $\beta = 128$ in §7.2 and $\beta \in \{2, 8\}$ in §7.3; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png); $\beta = 128$ post-collapse $X$-state `maxdim` and $\beta = 256$ gate probes archived in §7.4; $\beta = 256$ production pending; [`STATUS.md`](../STATUS.md) M3b) |
 
 ### 7.1 Archived $N_B = 29, U = 8, \beta = 32$ `kng` campaign (`18658232–18658234`)

@@ -46,7 +46,7 @@ using ITensorMPS
 using LinearAlgebra
 using Printf: @printf
 using ..SolverDiagnostics: LocalSolveLog, instrumented_linsolve, summarize_local_solves,
-                           linear_rel_residual
+                           linear_rel_residual, TruncationObserver
 
 export trapezoid_rhs, trapezoid_step
 
@@ -196,7 +196,11 @@ Steps:
 
 Returns a named tuple `(; state, rhs, info)` with the new MPS `state`, the
 right-hand side `rhs` (useful for residual checks) and a small `info`
-named tuple containing `nsweeps` and the final `maxlinkdim`.
+named tuple containing `nsweeps`, the final `maxlinkdim`, and the discarded
+weight of the `linsolve` sweeps: `n_trunc` bond updates with sum
+`truncerr_sum` and maximum `truncerr_max` of the per-bond relative discarded
+weight (`SolverDiagnostics.TruncationObserver`; the truncations of the
+right-hand side, step 1, are not included).
 
 With `diagnostics = true` the numerics are unchanged and `info` gains a field
 `diag` with the per-local-solve record `log`
@@ -286,10 +290,13 @@ function trapezoid_step(
         verbosity = 0,
     )
     diag = nothing
+    # Reads the discarded weight of every linsolve bond update (no numerical effect).
+    trunc = TruncationObserver()
     if diagnostics
         log = LocalSolveLog(; krylovdim, maxiter = gmres_maxiter)
         x, t_linsolve = instrumented_linsolve(
-            log, H, b, x0, a0, c; nsweeps, maxdim, cutoff, updater_kwargs, outputlevel
+            log, H, b, x0, a0, c; nsweeps, maxdim, cutoff, updater_kwargs, outputlevel,
+            observer = trunc,
         )
         t_res0 = time_ns()
         global_rel_residual = linear_rel_residual(H, x, b, a0, c)
@@ -300,7 +307,8 @@ function trapezoid_step(
         )
     else
         x = ITensorMPS.linsolve(
-            H, b, x0, a0, c; nsweeps, maxdim, cutoff, updater_kwargs, outputlevel
+            H, b, x0, a0, c; nsweeps, maxdim, cutoff, updater_kwargs, outputlevel,
+            (observer!) = trunc,
         )
     end
 
@@ -309,7 +317,10 @@ function trapezoid_step(
     end
 
     χ_fin = maxlinkdim(x)
-    info = (; nsweeps, maxlinkdim = χ_fin, state_maxlinkdim = χ_fin, shift = Float64(shift))
+    info = (;
+        nsweeps, maxlinkdim = χ_fin, state_maxlinkdim = χ_fin, shift = Float64(shift),
+        n_trunc = trunc.n, truncerr_sum = trunc.sum, truncerr_max = trunc.max,
+    )
     return (;
         state = x,
         rhs = b,

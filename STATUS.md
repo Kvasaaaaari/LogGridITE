@@ -108,6 +108,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
+| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `hpc/anderson_metts.sbatch`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | started 2026-12-21 |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`

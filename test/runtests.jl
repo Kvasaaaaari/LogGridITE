@@ -856,6 +856,170 @@ end
         end
     end
 
+    @testset "METTS-A: separate QN-Z maxdim_qn & discarded weight (N_B = 3)" begin
+        drv = _AndersonProbeDriverTest
+        bath3a = small_anderson_bath(3)
+        tb3a = build_anderson_metts_problem(bath3a.eps, bath3a.V, 8.0; geometry = :two_branch_fermion, hybrid_qn = true, dmrg_nsweeps = 6)
+        csv_hdr = "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio,truncerr_sum,truncerr_max"
+
+        # (a) Default behaviour unchanged: chain values of `main` at 7c2e49d (same script,
+        #     seeds and parameters; columns step, observable, energy_rel, peak_chi_state,
+        #     used_qn, max_qn_shift_ratio).  ITE_MAXDIM_QN unset -> maxdim_qn == maxdim.
+        main_ref = Dict(
+            32 => [
+                (1, 5.269814074713036e-02, 8.035450707967738e-02, 6, 1, 2.274172e-02),
+                (2, 5.974949280560067e-02, 1.548101137697948e-01, 14, 0, 0.0),
+                (3, 5.878853883821705e-02, 7.074509961594093e-01, 6, 1, 1.458061e-01),
+                (4, 3.857129090157344e-02, 5.311031328834213e-01, 16, 0, 0.0),
+                (5, 2.485494264836586e-02, 2.885745249755916e-01, 6, 1, 9.125236e-03),
+                (6, 3.932227217132688e-02, 4.466795462999333e-01, 14, 0, 0.0),
+            ],
+            4 => [
+                (1, 5.411755369343976e-02, 8.762645167676900e-02, 4, 1, 2.261229e-02),
+                (2, 6.008770699219850e-02, 1.578750881702699e-01, 4, 0, 0.0),
+                (3, 5.721065396900918e-02, 7.576862814566917e-01, 4, 1, 1.381915e-01),
+                (4, 3.742139287009349e-02, 5.387096648412858e-01, 4, 0, 0.0),
+                (5, 2.485932229486422e-02, 2.890908099617504e-01, 4, 1, 9.036668e-03),
+                (6, 3.820285908103340e-02, 4.720814477043495e-01, 4, 0, 0.0),
+            ],
+        )
+        cfg_def = withenv("ITE_MAXDIM" => "32", "ITE_MAXDIM_QN" => nothing) do
+            drv._parse_config([mktempdir()])
+        end
+        @test cfg_def.maxdim_qn == cfg_def.maxdim == 32
+        @test drv._make_propagator(cfg_def).maxdim_qn == 32
+        cfg_qn = withenv("ITE_MAXDIM" => "32", "ITE_MAXDIM_QN" => "48") do
+            drv._parse_config([mktempdir()])
+        end
+        @test cfg_qn.maxdim == 32 && cfg_qn.maxdim_qn == 48
+        mktempdir() do dir
+            for md in (32, 4)
+                prop_def = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = md, cutoff = 1e-11, nsweeps = 1)
+                prop_eq = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = md, maxdim_qn = md, cutoff = 1e-11, nsweeps = 1)
+                csv = joinpath(dir, "chain_md$(md).csv")
+                r_def = run_metts_chain(tb3a.prob, 4.0, prop_def, AlternatingXZBasis(); n_steps = 6,
+                    rng = Xoshiro(7), seed_mode = :cold_dmrg, ψ_gs = tb3a.ψ_gs, csv_path = csv)
+                r_eq = run_metts_chain(tb3a.prob, 4.0, prop_eq, AlternatingXZBasis(); n_steps = 6,
+                    rng = Xoshiro(7), seed_mode = :cold_dmrg, ψ_gs = tb3a.ψ_gs)
+                for (rec, ref) in zip(r_def.records, main_ref[md])
+                    @test rec.step == ref[1]
+                    @test isapprox(rec.observable, ref[2]; rtol = 1e-9, atol = 1e-13)
+                    @test isapprox(rec.energy_rel, ref[3]; rtol = 1e-9, atol = 1e-13)
+                    @test rec.peak_chi_state == ref[4] && rec.used_qn == (ref[5] == 1)
+                    @test isapprox(rec.max_qn_shift_ratio, ref[6]; rtol = 1e-5, atol = 1e-12)
+                end
+                # explicit maxdim_qn == maxdim is the same code path, bit for bit
+                @test [r.observable for r in r_eq.records] == [r.observable for r in r_def.records]
+                @test [r.truncerr_sum for r in r_eq.records] == [r.truncerr_sum for r in r_def.records]
+                # (d) chain CSV header and round trip of the new columns
+                lines = readlines(csv)
+                @test lines[1] == csv_hdr
+                @test length(lines) == 7 && all(l -> length(split(l, ',')) == 12, lines)
+                back = ImaginaryTimeEvo.METTS._read_csv_records(csv)
+                @test !back.had_bad_lines
+                @test [r.truncerr_max for r in back.records] ≈ [r.truncerr_max for r in r_def.records] rtol = 1e-5
+            end
+        end
+
+        # (b) maxdim_qn != maxdim changes only the QN-Z branch
+        sites_q = tb3a.prob.sites_qn
+        Lq = length(sites_q)
+        ϕ_z = product_mps_from_sample(sites_q, [isodd(j) ? 1 : 2 for j in 1:Lq])
+        ϕ_x = seed_initial_state(Xoshiro(5), tb3a.prob; mode = :hot_x_random).state
+        @test hasqns(ϕ_z) && !hasqns(ϕ_x)
+        p4 = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 4, cutoff = 1e-11)
+        p4_q16 = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 4, maxdim_qn = 16, cutoff = 1e-11)
+        p16_q4 = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 16, maxdim_qn = 4, cutoff = 1e-11)
+        p16 = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 16, cutoff = 1e-11)
+        ez4, ez4q16, ez16q4 = (evolve_metts(tb3a.prob, ϕ_z, 4.0, p) for p in (p4, p4_q16, p16_q4))
+        ex4, ex4q16, ex16q4, ex16 = (evolve_metts(tb3a.prob, ϕ_x, 4.0, p) for p in (p4, p4_q16, p16_q4, p16))
+        @test ez4.peak_chi_state == 4 && ez4q16.peak_chi_state > 4
+        @test ez4q16.energy_rel != ez4.energy_rel
+        # the QN branch sees only maxdim_qn ...
+        @test ez16q4.energy_rel == ez4.energy_rel && ez16q4.truncerr_sum == ez4.truncerr_sum
+        @test inner(ez16q4.state, ez4.state) ≈ 1.0 atol = 1e-12
+        # ... and the dense branch only maxdim
+        @test ex4q16.energy_rel == ex4.energy_rel && ex4q16.truncerr_sum == ex4.truncerr_sum
+        @test ex16q4.energy_rel == ex16.energy_rel && ex16q4.peak_chi_state == ex16.peak_chi_state
+        @test_throws ArgumentError evolve_metts(tb3a.prob, ϕ_z, 4.0, TrapezoidPropagator(maxdim_qn = 0))
+        @test_throws ArgumentError evolve_metts(tb3a.prob, ϕ_z, 4.0, TrapezoidPropagator(qn_shift_rule = :foo))
+
+        # (c) discarded weight: no truncation below the cap (cutoff = 0) gives 0; a forced
+        #     small maxdim_qn gives > 0 on the QN branch only; with cutoff > 0 and no bond
+        #     at the cap, every per-bond weight is <= cutoff.
+        p_exact = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 64, cutoff = 0.0)
+        p_q2 = TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 64, maxdim_qn = 2, cutoff = 0.0)
+        ez_exact = evolve_metts(tb3a.prob, ϕ_z, 4.0, p_exact)
+        ex_exact = evolve_metts(tb3a.prob, ϕ_x, 4.0, p_exact)
+        @test ez_exact.peak_chi_state < 64 && ex_exact.peak_chi_state < 64
+        @test ez_exact.truncerr_max <= 1e-14 && ex_exact.truncerr_max <= 1e-14
+        ez_q2 = evolve_metts(tb3a.prob, ϕ_z, 4.0, p_q2)
+        ex_q2 = evolve_metts(tb3a.prob, ϕ_x, 4.0, p_q2)
+        @test ez_q2.peak_chi_state == 2 && ez_q2.truncerr_max > 1e-8 && ez_q2.truncerr_sum >= ez_q2.truncerr_max
+        @test ex_q2.truncerr_sum == ex_exact.truncerr_sum
+        ex64 = evolve_metts(tb3a.prob, ϕ_x, 4.0, TrapezoidPropagator(tau1 = 0.05, n = 2, maxdim = 64, cutoff = 1e-11))
+        @test ex64.peak_chi_state < 64 && 0.0 < ex64.truncerr_max <= 1e-11
+        # trapezoid_step reports the same discarded weight with diagnostics = true
+        Hq3 = tb3a.prob.H_qn
+        st_plain = trapezoid_step(Hq3, ϕ_z, 0.4; maxdim = 2, cutoff = 1e-11)
+        st_diag = trapezoid_step(Hq3, ϕ_z, 0.4; maxdim = 2, cutoff = 1e-11, diagnostics = true)
+        @test st_plain.info.n_trunc >= length(ϕ_z) - 1
+        @test st_plain.info.truncerr_max > 0 && st_plain.info.truncerr_sum >= st_plain.info.truncerr_max
+        @test st_diag.info.truncerr_sum == st_plain.info.truncerr_sum
+        @test st_diag.info.n_trunc == st_plain.info.n_trunc
+
+        # (d) aggregate: per-basis saturation against maxdim_qn (QN-Z) and maxdim (dense),
+        #     new summary columns, and old 10-column chain CSVs still parse (NaN weights)
+        mktempdir() do dir
+            run_dir = joinpath(dir, "agg_qn")
+            mkpath(joinpath(run_dir, "chains"))
+            for cid in 1:2
+                open(joinpath(run_dir, "chains", "chain_$(lpad(cid, 4, '0')).csv"), "w") do io
+                    println(io, csv_hdr)
+                    for st in 1:6
+                        used_qn = isodd(st) ? 1 : 0
+                        # QN-Z: chi 150 = maxdim_qn on st = 1 of both chains (2 of 6 Z rows);
+                        # dense: chi 120 = maxdim on st = 2 of chain 1 (1 of 6 X rows).
+                        chi = used_qn == 1 ? (st == 1 ? 150 : 140) : ((st == 2 && cid == 1) ? 120 : 110)
+                        obs = 0.059 + 1e-4 * cid + 1e-5 * st
+                        tmax = used_qn == 1 ? 3e-9 : 7e-10
+                        println(io, "$st,$obs,0.03,$chi,$chi,$used_qn,1.0,0.01,0,0.1,1e-8,$tmax")
+                    end
+                end
+            end
+            cfg_agg = withenv(
+                "ITE_STAGE" => "aggregate", "ITE_NB" => "3", "ITE_U" => "8", "ITE_BETA" => "4",
+                "ITE_STEPS_PER_CHAIN" => "6", "ITE_BURN_IN" => "2",
+                "ITE_MAXDIM" => "120", "ITE_MAXDIM_QN" => "150",
+            ) do
+                drv._parse_config([run_dir])
+            end
+            res = drv.run_stage_aggregate(cfg_agg)
+            @test res.sat_rate_qn ≈ 2 / 6 && res.sat_rate_dense ≈ 1 / 6 && res.sat_rate ≈ 3 / 12
+            @test res.truncerr_max_qn ≈ 3e-9 && res.truncerr_max_dense ≈ 7e-10
+            sl = readlines(res.summary_path)
+            row = Dict(split(sl[1], ',') .=> split(sl[2], ','))
+            @test endswith(sl[1], ",qn_pole_gate,maxdim_qn,maxdim_sat_rate_qn,maxdim_sat_rate_dense,truncerr_max_qn,truncerr_max_dense")
+            @test parse(Int, row["maxdim"]) == 120 && parse(Int, row["maxdim_qn"]) == 150
+            @test parse(Float64, row["maxdim_sat_rate_qn"]) ≈ 2 / 6 atol = 1e-6
+            @test parse(Float64, row["maxdim_sat_rate_dense"]) ≈ 1 / 6 atol = 1e-6
+            @test parse(Float64, row["maxdim_sat_rate"]) ≈ 3 / 12 atol = 1e-6
+            # same chains, old 10-column format: weights unknown -> NaN, rates unchanged
+            old_dir = joinpath(dir, "agg_old")
+            mkpath(joinpath(old_dir, "chains"))
+            for f in readdir(joinpath(run_dir, "chains"))
+                open(joinpath(old_dir, "chains", f), "w") do io
+                    for l in readlines(joinpath(run_dir, "chains", f))
+                        println(io, join(split(l, ',')[1:10], ','))
+                    end
+                end
+            end
+            res_old = drv.run_stage_aggregate(merge(cfg_agg, (; outdir = old_dir)))
+            @test isnan(res_old.truncerr_max_qn) && isnan(res_old.truncerr_max_dense)
+            @test res_old.sat_rate_qn ≈ res.sat_rate_qn && res_old.sat_rate_dense ≈ res.sat_rate_dense
+        end
+    end
+
     @testset "R-22 aggregate post-burn-in QN pole-ratio gate" begin
         drv = _AndersonProbeDriverTest
         hdr = "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio"

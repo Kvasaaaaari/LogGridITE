@@ -79,6 +79,7 @@ ITE_TAU1="${ITE_TAU1:-0.01}"
 ITE_N="${ITE_N:-4}"
 ITE_SPECTRAL_P="${ITE_SPECTRAL_P:-3}"
 ITE_MAXDIM="${ITE_MAXDIM:-200}"
+ITE_MAXDIM_QN="${ITE_MAXDIM_QN:-}"
 ITE_CUTOFF="${ITE_CUTOFF:-1e-11}"
 ITE_NSWEEPS="${ITE_NSWEEPS:-}"
 ITE_GMRES_TOL="${ITE_GMRES_TOL:-1e-6}"
@@ -169,6 +170,7 @@ export ITE_PREP_HOT_CHECK ITE_PREP_COMPARE
 export ITE_PREP_MAXDIM_PROBE ITE_PREP_MAXDIM_MODE ITE_PREP_MAXDIM_NTRAJ
 export ITE_PREP_MAXDIM_WARMUP ITE_PREP_MAXDIM_NSWEEPS_CHECK ITE_WALLTIME_MARGIN_S
 export ITE_PROBE_CKPT_DIR ITE_PROBE_MAXDIMS ITE_PROBE_N_ALT ITE_PROBE_KDS ITE_PROBE_MAXITERS
+[ -n "$ITE_MAXDIM_QN" ] && export ITE_MAXDIM_QN
 [ -n "$ITE_PROBE_NSWEEPS" ] && export ITE_PROBE_NSWEEPS
 [ -n "$ITE_NSWEEPS" ] && export ITE_NSWEEPS
 [ -n "$ITE_DYNAMIC_SHIFT" ] && export ITE_DYNAMIC_SHIFT
@@ -189,7 +191,7 @@ if [ "$ITE_STAGE" = "aggregate" ] || [ "${SLURM_ARRAY_TASK_ID:-1}" = "1" ]; then
         echo "julia=$(julia --version)"
         echo "threads=$JULIA_NUM_THREADS blas=$OPENBLAS_NUM_THREADS mkl=$MKL_NUM_THREADS threaded_blocksparse=$ITE_THREADED_BLOCKSPARSE precompile_auto=${JULIA_PKG_PRECOMPILE_AUTO:-default}"
         echo "depot=$JULIA_DEPOT_PATH"
-        echo "params=geometry=$ITE_GEOMETRY stepper=$ITE_STEPPER basis=$ITE_BASIS seed=$ITE_SEED_MODE base_seed=$ITE_BASE_SEED NB=$ITE_NB U=$ITE_U beta=$ITE_BETA tau1=$ITE_TAU1 n=$ITE_N p=$ITE_SPECTRAL_P nsweeps=${ITE_NSWEEPS:-default} maxdim=$ITE_MAXDIM cutoff=$ITE_CUTOFF dmrg_nsweeps=$ITE_DMRG_NSWEEPS dmrg_cutoff=$ITE_DMRG_CUTOFF tol=$ITE_GMRES_TOL hybrid_qn=$ITE_HYBRID_QN dynamic_shift=${ITE_DYNAMIC_SHIFT:-default} qn_dynamic_shift=$ITE_QN_DYNAMIC_SHIFT qn_substeps=$ITE_QN_SUBSTEPS steps=$ITE_STEPS_PER_CHAIN burn_in=$ITE_BURN_IN reuse_cache=$ITE_REUSE_DMRG_CACHE cache_path=${ITE_DMRG_CACHE_PATH:-default} hot_check=$ITE_PREP_HOT_CHECK panel_log=$ITE_PREP_PANEL_LOG probe_maxdims=$ITE_PROBE_MAXDIMS probe_n_alt=$ITE_PROBE_N_ALT probe_kds=$ITE_PROBE_KDS probe_maxiters=$ITE_PROBE_MAXITERS probe_nsweeps=${ITE_PROBE_NSWEEPS:-default} probe_ckpt_dir=${ITE_PROBE_CKPT_DIR:-none} maxdim_probe=${ITE_PREP_MAXDIM_PROBE:-none} maxdim_mode=$ITE_PREP_MAXDIM_MODE maxdim_ntraj=$ITE_PREP_MAXDIM_NTRAJ maxdim_warmup=$ITE_PREP_MAXDIM_WARMUP nsweeps_check=${ITE_PREP_MAXDIM_NSWEEPS_CHECK:-none}"
+        echo "params=geometry=$ITE_GEOMETRY stepper=$ITE_STEPPER basis=$ITE_BASIS seed=$ITE_SEED_MODE base_seed=$ITE_BASE_SEED NB=$ITE_NB U=$ITE_U beta=$ITE_BETA tau1=$ITE_TAU1 n=$ITE_N p=$ITE_SPECTRAL_P nsweeps=${ITE_NSWEEPS:-default} maxdim=$ITE_MAXDIM maxdim_qn=${ITE_MAXDIM_QN:-default} cutoff=$ITE_CUTOFF dmrg_nsweeps=$ITE_DMRG_NSWEEPS dmrg_cutoff=$ITE_DMRG_CUTOFF tol=$ITE_GMRES_TOL hybrid_qn=$ITE_HYBRID_QN dynamic_shift=${ITE_DYNAMIC_SHIFT:-default} qn_dynamic_shift=$ITE_QN_DYNAMIC_SHIFT qn_substeps=$ITE_QN_SUBSTEPS steps=$ITE_STEPS_PER_CHAIN burn_in=$ITE_BURN_IN checkpoint_every=$ITE_CHECKPOINT_EVERY reuse_cache=$ITE_REUSE_DMRG_CACHE cache_path=${ITE_DMRG_CACHE_PATH:-default} hot_check=$ITE_PREP_HOT_CHECK panel_log=$ITE_PREP_PANEL_LOG probe_maxdims=$ITE_PROBE_MAXDIMS probe_n_alt=$ITE_PROBE_N_ALT probe_kds=$ITE_PROBE_KDS probe_maxiters=$ITE_PROBE_MAXITERS probe_nsweeps=${ITE_PROBE_NSWEEPS:-default} probe_ckpt_dir=${ITE_PROBE_CKPT_DIR:-none} maxdim_probe=${ITE_PREP_MAXDIM_PROBE:-none} maxdim_mode=$ITE_PREP_MAXDIM_MODE maxdim_ntraj=$ITE_PREP_MAXDIM_NTRAJ maxdim_warmup=$ITE_PREP_MAXDIM_WARMUP nsweeps_check=${ITE_PREP_MAXDIM_NSWEEPS_CHECK:-none}"
     } | tee "$MANIFEST_FILE"
     cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 fi
