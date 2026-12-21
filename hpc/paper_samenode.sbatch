@@ -99,6 +99,16 @@ fi
 OUT="${OUT:-$RUNS/paper-itensor-L${N}-P${P}-fig12-samenode}"
 
 cd "$REPO"
+# job 18816759 ran telumt4 in a checkout without the Telum files and failed after 8 s:
+# check them before any julia call (the manifest block below runs julia --version)
+if [ "$ITE_STAGE" = "telumt4" ]; then
+    for f in env/telum/Manifest.toml ref/telum_t4_itensor.jl; do
+        if [ ! -f "$f" ]; then
+            echo "ERROR: $REPO/$f is missing (branch $(git branch --show-current 2>/dev/null || true), commit $(git rev-parse --short HEAD 2>/dev/null || echo unknown)); check out a commit with the telumt4 files or set REPO" >&2
+            exit 1
+        fi
+    done
+fi
 source env/init_modules.sh
 
 if [ -n "${SLURM_JOB_ID:-}" ]; then
@@ -135,6 +145,7 @@ MANIFEST_FILE="$OUT/manifest-samenode-${ITE_STAGE}-${SLURM_JOB_ID:-local}.txt"
     echo "job=${SLURM_JOB_ID:-none} partition=${SLURM_JOB_PARTITION:-none} cpus=${SLURM_CPUS_PER_TASK:-1}"
     echo "date=$(date -Is)"
     echo "stage=$ITE_STAGE"
+    echo "repo=$REPO"
     echo "commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)"
     echo "dirty=$(git status --porcelain 2>/dev/null | wc -l)"
     echo "julia=$(julia --version)"
