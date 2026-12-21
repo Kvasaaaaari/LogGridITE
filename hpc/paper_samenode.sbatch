@@ -37,10 +37,13 @@
 # (T4_BLAS=openblas), one julia process at a time; 1 thread and BLAS 1 thread; T4_TIMING=1
 # adds the wall time per two-site update and min / median of 5 reps (warm-up excluded) of
 # one effective-operator application and one truncated SVD at the central bond.
-# env/telum is precompiled inside the job into the per-job depot layer.  Once per
-# env/telum/Manifest.toml change, on a login node (git sources, MKL_jll artifact):
-#   source env/init_modules.sh && julia --project=env/telum -e 'using Pkg; Pkg.instantiate()'
-#   ITE_STAGE=telumt4 sbatch --cpus-per-task=4 --mem=8G --time=03:00:00 \
+# env/telum is precompiled inside the job into the per-job depot layer (2 precompile
+# tasks); each Telum process starts from an empty LurCGT Clebsch-Gordan cache, so the
+# MKL and OpenBLAS runs pay the same cold first sweep.  Once per
+# env/telum/Manifest.toml change, on a login node (git sources, and the lazy MKL_jll,
+# IntelOpenMP_jll and oneTBB_jll artifacts that Pkg.instantiate skips):
+#   ./env/instantiate_telum.sh
+#   ITE_STAGE=telumt4 sbatch --cpus-per-task=4 --mem=16G --time=03:00:00 \
 #     --job-name=telum-t4 hpc/paper_samenode.sbatch
 # (OUT defaults to $SCRATCH/imaginary_time_evo/runs/telum-t4-kng for this stage;
 # ITE_T4_SYSTEMS, ITE_T4_CUTOFFS override heis32,hub8 and 1e-6,1e-8,1e-10.)
@@ -569,12 +572,12 @@ if [ "$ITE_STAGE" = "telumt4" ]; then
     echo "================================================================================"
     echo "[$(date -Is)] STAGE telumt4: systems $ITE_T4_SYSTEMS, cutoffs $ITE_T4_CUTOFFS"
     echo "================================================================================"
-    # LurCGT keeps its Clebsch-Gordan SQLite cache under $HOME by default: use a
-    # node-local per-job directory instead (removed with the job depot layer).
+    # LurCGT keeps its Clebsch-Gordan SQLite cache under $HOME by default and merges a
+    # process's cache into LURCGT_GLOBALDB_DIR at exit (atexit hook): give every Telum
+    # process its own node-local directory below LURCGT_TMP (removed with the job depot).
     LURCGT_TMP="${TMPDIR:-/tmp}/lurcgt-${SLURM_JOB_ID:-local}"
     trap 'rm -rf "${JOB_DEPOT:-}" "$LURCGT_TMP"' EXIT
     export LURCGT_RUN_MODE=local
-    export LURCGT_LOCALDB_DIR="$LURCGT_TMP/local" LURCGT_GLOBALDB_DIR="$LURCGT_TMP/global"
     export MKL_NUM_THREADS="${ITE_BLAS_THREADS}" MKL_DYNAMIC=FALSE
     export T4_TIMING=1
     # the T4 scripts append to an existing CSV: refuse to mix two jobs in one file
@@ -586,13 +589,17 @@ if [ "$ITE_STAGE" = "telumt4" ]; then
     done
     {
         echo "telum_manifest_sha256=$(sha256sum env/telum/Manifest.toml | cut -c1-16)"
-        echo "lurcgt_dir=$LURCGT_TMP mkl_threads=$MKL_NUM_THREADS"
+        echo "lurcgt_dir=$LURCGT_TMP/<step> mkl_threads=$MKL_NUM_THREADS precompile_tasks=2"
     } | tee -a "$MANIFEST_FILE"
-    julia --project=env/telum -e 'using Pkg; Pkg.precompile()'
+    cp -f "$MANIFEST_FILE" "$OUT/manifest.txt"
+    # precompile workers default to min(cpus + 1, 16), each a full julia process
+    LURCGT_LOCALDB_DIR="$LURCGT_TMP/precompile/local" LURCGT_GLOBALDB_DIR="$LURCGT_TMP/precompile/global" \
+        JULIA_NUM_PRECOMPILE_TASKS=2 julia --project=env/telum -e 'using Pkg; Pkg.precompile()'
     julia --project=. ref/telum_t4_itensor.jl "$OUT/t4_itensor.csv" \
         "$ITE_T4_SYSTEMS" "$ITE_T4_CUTOFFS" > "$OUT/t4_itensor.log" 2>&1
     for blas in mkl openblas; do
-        T4_BLAS="$blas" julia --project=env/telum ref/telum_t4_payoff.jl "$OUT/t4_telum_${blas}.csv" \
+        LURCGT_LOCALDB_DIR="$LURCGT_TMP/$blas/local" LURCGT_GLOBALDB_DIR="$LURCGT_TMP/$blas/global" \
+            T4_BLAS="$blas" julia --project=env/telum ref/telum_t4_payoff.jl "$OUT/t4_telum_${blas}.csv" \
             "$ITE_T4_SYSTEMS" su2,u1 "$ITE_T4_CUTOFFS" > "$OUT/t4_telum_${blas}.log" 2>&1
     done
 fi

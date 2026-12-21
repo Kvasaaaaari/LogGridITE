@@ -32,12 +32,17 @@ using Printf
 using LinearAlgebra
 import OpenBLAS_jll
 
+const TIMING = get(ENV, "T4_TIMING", "0") == "1"
+
 if get(ENV, "T4_BLAS", "") == "openblas"
     BLAS.lbt_forward(OpenBLAS_jll.libopenblas_path; clear=true)
 end
+if TIMING   # timed runs pin the BLAS thread count (ITE_BLAS_THREADS, default 1)
+    BLAS.set_num_threads(parse(Int, get(ENV, "ITE_BLAS_THREADS", "1")))
+    BLAS.get_num_threads() == parse(Int, get(ENV, "ITE_BLAS_THREADS", "1")) ||
+        error("BLAS uses $(BLAS.get_num_threads()) threads")
+end
 @info "BLAS" config = BLAS.get_config() threads = BLAS.get_num_threads() julia_threads = Threads.nthreads()
-
-const TIMING = get(ENV, "T4_TIMING", "0") == "1"
 const NSWEEPS = parse(Int, get(ENV, "T4_NSWEEPS", "16"))
 const ETOL = parse(Float64, get(ENV, "T4_ETOL", "1e-10"))
 const NKRYLOV = parse(Int, get(ENV, "T4_NKRYLOV", "10"))
