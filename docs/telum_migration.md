@@ -378,8 +378,8 @@ at $L = 8$ (Phase 0 T2, §9.1).
 
 ## 6. Verification plan
 
-Items 1–3 and the counts of item 5 ran in TELUM-1 Phase 0 (§9); the
-timings of item 5 wait for the kng job of §9; items 4 and 6 belong to M5/M6.
+Items 1–3 and the counts of item 5 ran in TELUM-1 Phase 0 (§9), the timings
+of item 5 in the kng job `18821172` (§9.2); items 4 and 6 belong to M5/M6.
 
 1. **Environment smoke test:** `using Telum` on `x86_64 + MKL` (Colab High-RAM
    CPU / `kng`) and (optionally) OpenBLAS fallback check on `aarch64-darwin`.
@@ -531,10 +531,10 @@ per arm: ITensor (OpenBLAS), Telum with MKL, Telum with OpenBLAS (vendor from th
 `BLAS` line of each log).  The recorded `telum_manifest_sha256` matches
 `env/telum/Manifest.toml` at that commit.
 
-**Consistency with the Mac run** (`ref/telum_t4_mac.csv`, all 144 rows): D, χ,
-matvec, second-pass and SVD-cost columns are identical, energies agree to 1e-13.
-The contraction counter differs by at most 1.5 % (sweep 1) and 7e-5 (last
-sweeps), also between the MKL and OpenBLAS runs on the same node.  Telum skips a
+**Consistency with the Mac run** (all 144 rows of the three kng CSVs against
+`ref/telum_t4_mac.csv`): D, χ, matvec, second-pass and SVD-cost columns are
+identical, energies agree to 1e-13.  The contraction counter differs by at most
+1.5 % in sweep 1, 4.4e-4 in sweep 2 and 7.2e-5 from sweep 3 on, also between the MKL and OpenBLAS runs on the same node.  Telum skips a
 block only if it is exactly zero (`iszero(sum(abs2, rmt))`, `src/TLArray.jl:437`
 **[src]**), so roundoff can decide whether a block that cancels by symmetry is
 counted; this explanation is inferred from the source, not traced block by block.
@@ -582,6 +582,12 @@ ITensor.  The cause is not identified:
   slowest sweep of a point is at most 1.51× the fastest, and no last sweep
   compiles anything.  This does not exclude a cause specific to the kng node or
   its Julia 1.13.1.
+- Waiting (I/O, preemption) alone does not explain it.  If the rest of the job
+  used at most 2 CPUs (precompilation runs 2 workers), `sacct`'s TotalCPU of
+  57:18 leaves at most about 350 s off the CPU in the two Telum runs.  Without
+  the cold sweeps 1–2 at 1e-6, their sweeps take about 830 s more than
+  `n_mv * t_matvec + t_svd` per update; part of that is regular vector and
+  environment work.  GC or compilation inside the process stays possible.
 
 The stage records only sweep means, so the slow updates cannot be removed
 afterwards.  The analysis below rests on the micro-benchmarks; the `update` rows
@@ -629,9 +635,9 @@ Timing findings:
    (OpenBLAS / MKL) goes 0.61 / 0.59, 0.68 / 0.57, 0.40 / 0.37 for heis32
    (χ_c = 19, 29, 49), away from SU(2), and 0.61 / 0.50, 0.57 / 0.55,
    0.58 / 0.56 for hub8 (36, 68, 99), flat or slightly towards it.  The SU(2)
-   SVD gain over U(1) rises for heis32 (1.08 → 1.77 / 1.48 → 2.05) but not for
-   hub8.  The data do not bracket a crossover, so none is quoted, and nothing
-   here extrapolates to χ = 100–200 or M8 sizes.
+   SVD gain over U(1) goes 1.08, 1.99, 1.77 (OpenBLAS) and 1.48, 1.66, 2.05 (MKL)
+   for heis32 and peaks at 1e-8 for hub8.  The data do not bracket a crossover,
+   so none is quoted, and nothing here extrapolates to χ = 100–200 or M8 sizes.
 5. **MKL against OpenBLAS** on this EPYC node: matvec 0.94–1.23, SVD 0.74–1.15
    (MKL / OpenBLAS), no consistent winner.
 6. **Cold start.**  Only the first cutoff (1e-6) of each system and arm starts
@@ -695,4 +701,4 @@ approved work:
 | 4 | One-pass truncation: cut the first pass's `U, S, Vd` instead of a second `svd` | second pass in 42–50 of 62 (heis32) and 6 of 14 (hub8) updates per sweep; saves at most about 2× in the SVD | [theory] for the gain |
 | 5 | Find the rest of the hub8 SVD overhead | 6.2–7.2× ITensor at equal χ, of which the second pass explains at most about 2× | [kng]; cause unknown |
 | 6 | Block-wise `inner` and fused `add` in `vi_shim.jl`, instead of `(x' * y)[]` and out-of-place sums | GMRES with $m_K$ vectors needs $O(m_K^2)$ of them per local solve; today each `inner` is a full tensor contraction and each `add` allocates | [theory], from the code; not timed in T4 |
-| 7 | CG instead of GMRES for the trapezoid | with `shift = E0` the operator is Hermitian with eigenvalues $1 + \tfrac{\Delta\tau}{2}\lambda \ge 1$ ([`trapezoid.md`](trapezoid.md) §3), and so is its projection on an orthonormal local basis; CG keeps a fixed number of vectors; KrylovKit 0.8.3 selects it with `isposdef = true` | [theory]; the stopping behaviour differs from GMRES, so parity needs its own test.  Not for spectral, whose stage matrix is not symmetric |
+| 7 | CG instead of GMRES for the trapezoid | with `shift = E0` (or lower) the operator is Hermitian with eigenvalues $1 + \tfrac{\Delta\tau}{2}\lambda \ge 1$ ([`trapezoid.md`](trapezoid.md) §3), and so is its projection on an orthonormal local basis; CG keeps a fixed number of vectors; KrylovKit 0.8.3 selects it with `isposdef = true` | [theory]; CG does not minimise the residual, and at the late-panel condition numbers (up to about 4.4e3, `m7-cost-audit` §4 item 7) it may lose orthogonality, so parity with GMRES needs its own test.  Not for spectral, whose stage matrix is not symmetric |

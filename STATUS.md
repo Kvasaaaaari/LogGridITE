@@ -26,7 +26,7 @@ short: one line per item, details live in the linked document.
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
 | M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed, pending pre-submit review); $\beta = 256$ production unblocked; numbering provisional (Q2) |
-| M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime gate T0–T3 passed 2026-12-21 on the Mac, T4 counts and kng timings recorded (job `18821172`): at χ ≤ 103 the Telum SU(2) matvec is slower than the Telum U(1) and the ITensor U(1) one, the SU(2) SVD slower than ITensor's; sweep-level Telum times unusable (§9.2 there).  Phase 1 order: user decision (§9.4 there) |
+| M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime gate T0–T3 passed 2026-12-21 on the Mac, T4 counts and kng timings recorded (job `18821172`): at χ ≤ 103 the Telum SU(2) matvec is slower than the Telum U(1) and the ITensor U(1) one, the SU(2) SVD slower than ITensor's (one tie); sweep-level Telum times unusable (§9.2 there).  Order of the Telum-port Phase 1: user decision (§9.4 there) |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
 | M7 | TDVP finite-step study | recommendation backed by dense and scaling checks | not started |
@@ -109,7 +109,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | TELUM-2 (T4 kng timings, M4), branch `claude/telum-t4-kng`, `agent-bridge` thread `t-72f62e81` | `cluster_results/telum-t4-kng/`, `docs/telum_migration.md` §9, `hpc/paper_samenode.sbatch` (`telumt4` pre-check, `repo=` manifest line), `STATUS.md` §2/§6 | 2026-12-21: job `18821172` archived and analysed; TELUM-1 done (PR #4 merged as `5c1260f`).  Next: Antigravity review, the user merges and decides on Phase 1 (`claude/telum-core`), not started |
+| claude | TELUM-2 (T4 kng timings, M4), branch `claude/telum-t4-kng`, `agent-bridge` thread `t-72f62e81` | `cluster_results/telum-t4-kng/`, `docs/telum_migration.md` §9, `hpc/paper_samenode.sbatch` (`telumt4` pre-check, `repo=` manifest line), `STATUS.md` §2/§6 | 2026-12-21: job `18821172` archived and analysed; TELUM-1 done (PR #4 merged as `5c1260f`).  PR #5 PASS (Antigravity, msg 100).  Next: the user merges PR #5 and decides on the Telum-port Phase 1 (`claude/telum-core`), not started |
 
 Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
@@ -127,7 +127,11 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `b261562` (PR #4 review of
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `5df4a71` (PR #5 review of
+`5c1260f..5df4a71`, 2026-12-21, `agent-bridge` thread `t-72f62e81` msg 100: PASS,
+five nits fixed after `5df4a71`; at `5df4a71`: `check_repo_hygiene.py` 0 issues,
+`pytest` 96/96, `ruff` clean, Julia suites not run in that sandbox).  Before
+that: `b261562` (PR #4 review of
 `47006d6..b261562`, 2026-12-21, `agent-bridge` thread `t-98f5be76`: REVISE at
 `0146abc` (msg 89: lazy MKL artifacts, shared LurCGT cache, precompile memory),
 PASS at `b261562` (msg 91); at `b261562`: `check_repo_hygiene.py` 0 issues,

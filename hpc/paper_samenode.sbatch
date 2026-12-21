@@ -102,7 +102,7 @@ cd "$REPO"
 # job 18816759 ran telumt4 in a checkout without the Telum files and failed after 8 s:
 # check them before any julia call (the manifest block below runs julia --version)
 if [ "$ITE_STAGE" = "telumt4" ]; then
-    for f in env/telum/Manifest.toml ref/telum_t4_itensor.jl; do
+    for f in env/telum/Manifest.toml ref/telum_t4_itensor.jl ref/telum_t4_payoff.jl; do
         if [ ! -f "$f" ]; then
             echo "ERROR: $REPO/$f is missing (branch $(git branch --show-current 2>/dev/null || true), commit $(git rev-parse --short HEAD 2>/dev/null || echo unknown)); check out a commit with the telumt4 files or set REPO" >&2
             exit 1
