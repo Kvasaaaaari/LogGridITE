@@ -191,7 +191,8 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
 
     # cluster_results/: kebab-case campaign dirs with compare_meta.csv (Fig 1/2),
     # metts_summary.csv (full METTS campaigns), or prep probe CSVs without chains/
-    # (pre-production METTS probes), plus manifest*.txt
+    # (pre-production METTS probes), *_runs.csv (m7-*) or t4_*.csv (telum-*),
+    # plus manifest*.txt
     cr_dir = root / "cluster_results"
     if cr_dir.exists():
         for p in cr_dir.iterdir():
@@ -201,7 +202,9 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
             is_metts_dir = bool(re.match(r"^[a-z0-9-]+-metts-[a-z0-9-]+$", p.name))
             # m7-*: cost-audit runs of ref/m7_crossover.jl (pilot/scan/time *_runs.csv)
             is_m7_dir = bool(re.match(r"^m7-[a-z0-9-]+$", p.name))
-            if not (is_lp_dir or is_metts_dir or is_m7_dir):
+            # telum-*: TELUM-1 runs (e.g. telum-t4-kng from the telumt4 sbatch stage, t4_*.csv)
+            is_telum_dir = bool(re.match(r"^telum-[a-z0-9-]+$", p.name))
+            if not (is_lp_dir or is_metts_dir or is_m7_dir or is_telum_dir):
                 errors.append(f"cluster_results/ dir violates naming spec: {p.name}")
             if is_lp_dir and not (p / "compare_meta.csv").is_file():
                 errors.append(f"cluster_results/{p.name} missing compare_meta.csv")
@@ -220,6 +223,8 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
                     errors.append(f"cluster_results/{p.name} missing metts_summary.csv")
             if is_m7_dir and not list(p.rglob("*_runs.csv")):
                 errors.append(f"cluster_results/{p.name} missing *_runs.csv")
+            if is_telum_dir and not list(p.glob("t4_*.csv")):
+                errors.append(f"cluster_results/{p.name} missing t4_*.csv")
             if not list(p.glob("manifest*.txt")):
                 errors.append(f"cluster_results/{p.name} missing manifest*.txt")
 

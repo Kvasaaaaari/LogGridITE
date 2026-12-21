@@ -36,7 +36,8 @@ function truncation_rank(s::AbstractVector, d::AbstractVector; cutoff::Real=0.0,
     tail = reverse(cumsum(reverse(vcat(w, 0.0))))[2:end]   # discarded if k kept
     k, nstates = 0, 0
     while k < length(s)
-        (k + 1 > maxmult || nstates + d[k+1] > maxdim) && break
+        # the first multiplet is kept even if it alone exceeds maxdim (NDTensors: n >= 1)
+        k >= 1 && (k + 1 > maxmult || nstates + d[k+1] > maxdim) && break
         k >= 1 && tail[k] <= cutoff * total && break
         k += 1
         nstates += d[k]

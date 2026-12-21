@@ -102,6 +102,9 @@ const TEMPLATES = (
         @test truncation_rank(sm, dm; cutoff=0.3) == 2
         @test truncation_rank(sm, dm; cutoff=0.0, maxdim=8) == 2
         @test truncation_rank(sm, dm; cutoff=0.0, maxmult=1) == 1
+        # at least one multiplet, even if it alone exceeds maxdim or maxmult = 0
+        @test truncation_rank([1.0, 0.5], [3, 1]; maxdim=2) == 1
+        @test truncation_rank(sm, dm; cutoff=0.0, maxmult=0) == 1
         @test_throws ArgumentError truncation_rank(sm, dm; rule=:other)
     end
 

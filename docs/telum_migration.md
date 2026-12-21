@@ -363,8 +363,8 @@ H = build_MPO(qss, L)   # oplus(qss, (3, 4)) + boundary getsub with zero_qlabels
 From `src/localspaces/Spin.jl` (`get_SU2_symmops`), `q.S` uses spherical
 components `sp = -S^+/√2`, `sz = S^z`, `sm = S^-/√2` scaled via `sqrt(S*(S+1))`
 so `S'·S` corresponds to unit-normalized $\mathbf{S}_i\cdot\mathbf{S}_j$
-**[src]**, which still must be confirmed numerically against $E_0 =
--3.374932598688$ at $L = 8$ **[unverified: runtime]**.
+**[src]**; confirmed numerically: $|E_0 - (-3.374932598688)| = 1.1\times10^{-13}$
+at $L = 8$ (Phase 0 T2, §9.1).
 
 ### 5.4 Methods
 
@@ -526,7 +526,14 @@ arm and the two Telum arms with MKL and with OpenBLAS, 1 thread, BLAS 1
 thread, per-update wall time and a 5-rep micro-benchmark of one
 effective-operator application and one truncated SVD at the central bond.
 Antigravity reviews the commands; the user submits.  MKL on AMD EPYC nodes
-(`th-cl-rome*`) may be slow, which is why OpenBLAS is timed too.
+(`th-cl-rome*`) may be slow, which is why OpenBLAS is timed too.  Reading
+the timings: the Telum SVD micro-benchmark times `svd_truncate`, which runs
+two SVD passes when it truncates (§3.4 #13), against one `svd` in the ITensor
+arm; the timed sweeps keep Telum's cost counters on (one integer increment per
+reduced block); each Telum process starts with an empty LurCGT cache, so the
+first sweep includes Clebsch-Gordan generation for both BLAS runs.
+Login-node setup for `env/telum`: `./env/instantiate_telum.sh` (fetches the
+lazy MKL artifacts that `Pkg.instantiate` skips).
 
 ### 9.3 Files and notes for Phase 1
 

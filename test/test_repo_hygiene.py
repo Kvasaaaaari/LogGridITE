@@ -227,3 +227,18 @@ def test_cluster_results_metts_solver_diag_probe_needs_no_summary(tmp_path: Path
     errors: list[str] = []
     check_naming_and_artifacts(tmp_path, errors)
     assert errors == ["cluster_results/anderson-metts-u8-b128-other missing metts_summary.csv"]
+
+
+def test_cluster_results_telum_dirs_need_t4_csv_and_manifest(tmp_path: Path) -> None:
+    good = tmp_path / "cluster_results" / "telum-t4-kng"
+    good.mkdir(parents=True)
+    (good / "t4_telum_mkl.csv").write_text("system,L\nheis32,32\n", encoding="utf-8")
+    (good / "manifest-samenode-telumt4-1.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    empty = tmp_path / "cluster_results" / "telum-empty"
+    empty.mkdir(parents=True)
+    (empty / "manifest.txt").write_text("commit=abc\n", encoding="utf-8")
+
+    errors: list[str] = []
+    check_naming_and_artifacts(tmp_path, errors)
+    assert errors == ["cluster_results/telum-empty missing t4_*.csv"]
