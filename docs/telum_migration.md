@@ -1,7 +1,7 @@
 # Porting guide: ITensors.jl / ITensorMPS.jl → Telum.jl
 
 **Status:** planning document & Milestone M4 source capability audit, verified against the sources on 2026-12-05;
-TELUM-1 Phase 0 runtime gate (T0–T3) passed on the Mac on 2026-12-21, T4 counts recorded, kng timings pending (§9).
+TELUM-1 Phase 0 runtime gate (T0–T3) passed on the Mac on 2026-12-21, T4 counts and kng timings (job `18821172`) recorded (§9).
 **No production code has been ported yet** (test and `ref/` code only).
 The superseded Chinese first draft (`ref/telum_migration_zh.md`) has been removed
 (preserved in git history); §8 lists what was corrected relative to it.
@@ -441,7 +441,8 @@ Ticket TELUM-1 (`agent-bridge` thread `t-98f5be76`), branch `claude/telum-m4`.
 Platform: Mac (Apple M4, `aarch64-apple-darwin`), Julia 1.13.2, `env/telum`
 (Telum `1e3109c`, LurCGT `1375987`, `KrylovKit 0.8.3`, `VectorInterface
 0.4.9`; `MKL_jll` is not available on this platform, so BLAS is OpenBLAS).
-All numbers below are values or operation counts; no Mac walltime is used.
+The Mac numbers below are values or operation counts; no Mac walltime is used.
+Walltimes (§9.2) come from the kng job `18821172` only.
 
 ```bash
 julia --project=env/telum -e 'using Pkg; Pkg.instantiate()'   # once
@@ -460,7 +461,7 @@ julia --project=env/telum test/telum/runtests.jl              # T1-T3, 250 tests
 
 T0–T3 pass, so the gate to Phase 1 (`claude/telum-core`) is open.
 
-### 9.2 T4 payoff record (counts; timings pending on kng)
+### 9.2 T4 payoff record (counts and kng timings)
 
 Open Heisenberg L = 32 (dimer / Néel start) and open Hubbard L = 8, t = 1,
 U = 4, μ = U/2 (N = 8, S = 0 / S^z = 0; ED E0 = −20.235806999130), two-site
@@ -515,25 +516,140 @@ Findings:
 4. **Arithmetic per sweep, U(1)/SU(2):** contraction 5.3, 6.7, 8.1 (heis32)
    and 3.0, 3.4, 3.3 (hub8); SVD 9.5, 10.4, 12.0 and 4.3, 4.0, 4.2.  The
    counters see only reduced blocks, not LurCGT's Clebsch-Gordan and
-   X-symbol work, permutations or allocation, so the walltime gain will be
-   smaller; the kng job measures it.
+   X-symbol work, permutations or allocation; the walltimes below show no
+   matvec gain at these sizes.
 5. **Second SVD passes** (adapter, §3.4 #13): 42–50 of 62 updates per sweep
    for heis32 and 6 of 14 for hub8.
 
-**Timings (kng, prepared, not run):** stage `telumt4` of
-`hpc/paper_samenode.sbatch` (command in its header): one job, the ITensor
-arm and the two Telum arms with MKL and with OpenBLAS, 1 thread, BLAS 1
-thread, per-update wall time and a 5-rep micro-benchmark of one
-effective-operator application and one truncated SVD at the central bond.
-Antigravity reviews the commands; the user submits.  MKL on AMD EPYC nodes
-(`th-cl-rome*`) may be slow, which is why OpenBLAS is timed too.  Reading
-the timings: the Telum SVD micro-benchmark times `svd_truncate`, which runs
-two SVD passes when it truncates (§3.4 #13), against one `svd` in the ITensor
-arm; the timed sweeps keep Telum's cost counters on (one integer increment per
-reduced block); each Telum process starts with an empty LurCGT cache, so the
-first sweep includes Clebsch-Gordan generation for both BLAS runs.
-Login-node setup for `env/telum`: `./env/instantiate_telum.sh` (fetches the
-lazy MKL artifacts that `Pkg.instantiate` skips).
+#### Timings (kng job `18821172`)
+
+Stage `telumt4` of `hpc/paper_samenode.sbatch` on `th-cl-rome05n4` (EPYC 7352),
+`commit = 5c1260f`, `dirty = 0`, COMPLETED 0:0 in 00:54:22, Julia 1.13.1, 1 thread,
+BLAS 1 thread; data in
+[`cluster_results/telum-t4-kng/`](../cluster_results/telum-t4-kng/).  One process
+per arm: ITensor (OpenBLAS), Telum with MKL, Telum with OpenBLAS (vendor from the
+`BLAS` line of each log).  The recorded `telum_manifest_sha256` matches
+`env/telum/Manifest.toml` at that commit.
+
+**Consistency with the Mac run** (`ref/telum_t4_mac.csv`, all 144 rows): D, χ,
+matvec, second-pass and SVD-cost columns are identical, energies agree to 1e-13.
+The contraction counter differs by at most 1.5 % (sweep 1) and 7e-5 (last
+sweeps), also between the MKL and OpenBLAS runs on the same node.  Telum skips a
+block only if it is exactly zero (`iszero(sum(abs2, rmt))`, `src/TLArray.jl:437`
+**[src]**), so roundoff can decide whether a block that cancels by symmetry is
+counted; this explanation is inferred from the source, not traced block by block.
+ITensor's `maxdisc` differs only in sweep-1 rows at the 1e-15 level.
+
+**Table 9.2a** [kng] — times in ms.  "update" is `t_update_s`, the mean over all
+bonds of one two-site update in the last sweep, with the lowest sweep from
+sweep 3 on in parentheses; matvec and SVD are medians of 5 repetitions after a
+warm-up call at the central bond (median ≤ 1.11 × minimum).
+
+| system | cutoff | arm | D_c / χ_c | update, OpenBLAS | update, MKL | matvec, OpenBLAS / MKL | SVD, OpenBLAS / MKL |
+|---|---|---|---|---|---|---|---|
+| heis32 | 1e-6 | itensor_u1 | – / 19 | 9.6 (9.6) | – | 0.53 / – | 0.30 / – |
+| heis32 | 1e-6 | telum_u1 | 19 / 19 | 70.4 (11.9) | 12.0 (12.0) | 0.38 / 0.39 | 0.42 / 0.43 |
+| heis32 | 1e-6 | telum_su2 | 7 / 19 | 197.8 (197.8) | 121.5 (121.5) | 0.88 / 0.91 | 0.39 / 0.29 |
+| heis32 | 1e-8 | itensor_u1 | – / 29 | 11.5 (10.9) | – | 0.55 / – | 0.43 / – |
+| heis32 | 1e-8 | telum_u1 | 29 / 29 | 127.7 (86.2) | 88.9 (13.4) | 0.53 / 0.58 | 1.13 / 1.09 |
+| heis32 | 1e-8 | telum_su2 | 11 / 29 | 212.6 (212.6) | 388.1 (215.9) | 0.81 / 0.97 | 0.57 / 0.66 |
+| heis32 | 1e-10 | itensor_u1 | – / 49 | 13.4 (12.6) | – | 0.78 / – | 0.60 / – |
+| heis32 | 1e-10 | telum_u1 | 49 / 49 | 15.5 (15.5) | 86.7 (86.7) | 0.73 / 0.76 | 1.46 / 1.61 |
+| heis32 | 1e-10 | telum_su2 | 18 / 50 | 154.2 (123.4) | 119.8 (119.8) | 1.96 / 2.07 | 0.83 / 0.78 |
+| hub8 | 1e-6 | itensor_u1 | – / 36 | 42.9 (42.9) | – | 4.81 / – | 1.23 / – |
+| hub8 | 1e-6 | telum_u1 | 36 / 36 | 616.3 (616.3) | 294.4 (294.4) | 4.19 / 3.93 | 7.64 / 6.72 |
+| hub8 | 1e-6 | telum_su2 | 20 / 42 | 977.8 (732.9) | 1309.0 (1283.7) | 7.85 / 9.67 | 5.41 / 4.83 |
+| hub8 | 1e-8 | itensor_u1 | – / 68 | 47.8 (45.8) | – | 5.31 / – | 1.46 / – |
+| hub8 | 1e-8 | telum_u1 | 68 / 68 | 434.6 (63.5) | 159.5 (61.9) | 4.82 / 4.78 | 10.53 / 9.48 |
+| hub8 | 1e-8 | telum_su2 | 32 / 72 | 1144.6 (1144.6) | 120.3 (120.3) | 9.32 / 9.67 | 6.57 / 5.43 |
+| hub8 | 1e-10 | itensor_u1 | – / 99 | 52.7 (52.7) | – | 6.20 / – | 1.82 / – |
+| hub8 | 1e-10 | telum_u1 | 99 / 99 | 424.4 (67.1) | 75.9 (75.9) | 5.92 / 5.68 | 11.65 / 11.12 |
+| hub8 | 1e-10 | telum_su2 | 47 / 103 | 480.7 (480.7) | 601.9 (601.9) | 10.78 / 11.05 | 7.67 / 8.27 |
+
+**`t_update_s` of the Telum arms is not a steady-state cost.**  Sweeps whose
+contraction counts agree within 2 % differ by up to 25× (heis32 1e-6 `telum_u1`,
+OpenBLAS: 303 ms in sweep 4, 11.9 ms in sweep 5), against at most 1.4× for
+ITensor.  The cause is not identified:
+
+- The MKL and OpenBLAS runs do the same work, but their slow sweeps differ.
+  Compilation and cache misses are set by types and sectors, so on their own
+  they would hit both runs alike.
+- `telum_u1` is affected too, and Abelian symmetries skip the Clebsch-Gordan
+  code (Telum `src/contract.jl:1285-1361`, LurCGT `src/CGTSVD.jl:88` **[src]**),
+  so LurCGT is not the cause there.
+- A replay of the 12 Telum points on the Mac (Julia 1.13.2, OpenBLAS; script and
+  output in the PR description) does not reproduce it: from sweep 3 on, the
+  slowest sweep of a point is at most 1.51× the fastest, and no last sweep
+  compiles anything.  This does not exclude a cause specific to the kng node or
+  its Julia 1.13.1.
+
+The stage records only sweep means, so the slow updates cannot be removed
+afterwards.  The analysis below rests on the micro-benchmarks; the `update` rows
+of Table 9.2b are listed for completeness and support no conclusion on Telum.
+
+**Table 9.2b** [kng] — ratios of the times in Table 9.2a (> 1: the second arm is
+faster).  *Library*: both OpenBLAS, same χ.  *Symmetry*: same BLAS.  *Net*:
+ITensor always OpenBLAS, SU(2) with OpenBLAS / MKL.  *Counts* are the per-sweep
+operation-count ratios of finding 4 (all bonds), the times are at the central bond.
+
+| system | cutoff | χ_c, U(1) / SU(2) | quantity | library, U(1) / ITensor | symmetry, U(1) / SU(2), OpenBLAS / MKL | counts, U(1) / SU(2) | net, ITensor / SU(2), OpenBLAS / MKL |
+|---|---|---|---|---|---|---|---|
+| heis32 | 1e-6 | 19 / 19 | matvec | 0.70 | 0.43 / 0.43 | 5.3 | 0.61 / 0.59 |
+| heis32 | 1e-6 | 19 / 19 | SVD | 1.44 | 1.08 / 1.48 | 9.5 | 0.75 / 1.01 |
+| heis32 | 1e-6 | 19 / 19 | update (not usable) | 7.31 | 0.36 / 0.10 | – | 0.05 / 0.08 |
+| heis32 | 1e-8 | 29 / 29 | matvec | 0.96 | 0.65 / 0.60 | 6.7 | 0.68 / 0.57 |
+| heis32 | 1e-8 | 29 / 29 | SVD | 2.66 | 1.99 / 1.66 | 10.4 | 0.75 / 0.65 |
+| heis32 | 1e-8 | 29 / 29 | update (not usable) | 11.07 | 0.60 / 0.23 | – | 0.05 / 0.03 |
+| heis32 | 1e-10 | 49 / 50 | matvec | 0.94 | 0.37 / 0.37 | 8.1 | 0.40 / 0.37 |
+| heis32 | 1e-10 | 49 / 50 | SVD | 2.45 | 1.77 / 2.05 | 12.0 | 0.72 / 0.76 |
+| heis32 | 1e-10 | 49 / 50 | update (not usable) | 1.16 | 0.10 / 0.72 | – | 0.09 / 0.11 |
+| hub8 | 1e-6 | 36 / 42 | matvec | 0.87 | 0.53 / 0.41 | 3.0 | 0.61 / 0.50 |
+| hub8 | 1e-6 | 36 / 42 | SVD | 6.20 | 1.41 / 1.39 | 4.3 | 0.23 / 0.25 |
+| hub8 | 1e-6 | 36 / 42 | update (not usable) | 14.38 | 0.63 / 0.22 | – | 0.04 / 0.03 |
+| hub8 | 1e-8 | 68 / 72 | matvec | 0.91 | 0.52 / 0.49 | 3.4 | 0.57 / 0.55 |
+| hub8 | 1e-8 | 68 / 72 | SVD | 7.22 | 1.60 / 1.75 | 4.0 | 0.22 / 0.27 |
+| hub8 | 1e-8 | 68 / 72 | update (not usable) | 9.09 | 0.38 / 1.33 | – | 0.04 / 0.40 |
+| hub8 | 1e-10 | 99 / 103 | matvec | 0.95 | 0.55 / 0.51 | 3.3 | 0.58 / 0.56 |
+| hub8 | 1e-10 | 99 / 103 | SVD | 6.42 | 1.52 / 1.34 | 4.2 | 0.24 / 0.22 |
+| hub8 | 1e-10 | 99 / 103 | update (not usable) | 8.06 | 0.88 / 0.13 | – | 0.11 / 0.09 |
+
+Timing findings:
+
+1. **Library overhead (same χ, OpenBLAS).**  The Telum U(1) matvec takes
+   0.70–0.96 of the ITensor time.  The Telum U(1) SVD is slower: 1.4–2.7×
+   (heis32) and 6.2–7.2× (hub8).  The second pass can account for at most about
+   2× of this, so hub8 has at least a factor 3 from another source.
+2. **Symmetry gain (same BLAS).**  The SU(2) matvec is *slower* than the U(1) one
+   at every point, 1.5–2.7×, although its operation count is 3.0–8.1× lower.
+   The SU(2) SVD is 1.1–2.1× faster, against 4.0–12× in counts.
+3. **Net.**  ITensor U(1) is faster than Telum SU(2): matvec 1.5–2.7×, SVD
+   1.3–1.5× (heis32) and 3.7–4.6× (hub8).  The one exception is the heis32 1e-6
+   SVD with MKL, a tie (1.01).
+4. **Trend with χ.**  There is no consistent one.  The net matvec ratio
+   (OpenBLAS / MKL) goes 0.61 / 0.59, 0.68 / 0.57, 0.40 / 0.37 for heis32
+   (χ_c = 19, 29, 49), away from SU(2), and 0.61 / 0.50, 0.57 / 0.55,
+   0.58 / 0.56 for hub8 (36, 68, 99), flat or slightly towards it.  The SU(2)
+   SVD gain over U(1) rises for heis32 (1.08 → 1.77 / 1.48 → 2.05) but not for
+   hub8.  The data do not bracket a crossover, so none is quoted, and nothing
+   here extrapolates to χ = 100–200 or M8 sizes.
+5. **MKL against OpenBLAS** on this EPYC node: matvec 0.94–1.23, SVD 0.74–1.15
+   (MKL / OpenBLAS), no consistent winner.
+6. **Cold start.**  Only the first cutoff (1e-6) of each system and arm starts
+   cold; `telum_su2` runs before `telum_u1` and pays for the code they share.  Its
+   sweep 1 takes per update 1.04 s (ITensor), 1.67–1.76 s (`telum_u1`) and
+   1.88–1.93 s (`telum_su2`) for heis32; for hub8 0.015 s (ITensor, mostly
+   compiled by heis32), 4.3–4.8 s and 5.9–7.3 s.  It contains Julia compilation
+   and, for `telum_su2`, the empty LurCGT cache, which this data cannot separate.
+   At 1e-8 and 1e-10 sweep 1 takes 3–42 ms, except 0.50 s for hub8 1e-10
+   `telum_su2` with MKL.
+
+Caveats: the Telum SVD benchmark times `svd_truncate` (two passes when it
+truncates, §3.4 #13) against one ITensor `svd`; the micro-benchmarks are at the
+central bond while `t_update_s` averages over all bonds, so
+`t_update - n_mv * t_matvec - t_svd` is not a clean measure of the
+vector-operation cost; Telum uses the hand-written `lanczos_ground` with two
+Gram-Schmidt passes, ITensor uses KrylovKit; Telum's cost counters stay on in
+the timed sweeps; one job on one node.
 
 ### 9.3 Files and notes for Phase 1
 
@@ -553,3 +669,29 @@ lazy MKL artifacts that `Pkg.instantiate` skips).
   `env/telum/Project.toml` for `src/telum/`.
 - The root test suite does not run `test/telum/`; CI or the verify list in
   `AGENTS.md` needs the `env/telum` command above once Phase 1 code lands.
+
+### 9.4 What T4 means for the `linsolve` port
+
+T4 is DMRG.  It covers the matvec, SVD and environment kernels that the
+trapezoid `linsolve` also uses (environments only inside `t_update_s`), but not the right-hand side (`apply` + compressed
+sum).  In the ITensor Dense-X replay the right-hand side took 30 % of the
+walltime, next to 51 % for operator applications and 9 % for the GMRES remainder
+([`reports/m7-cost-audit-2026-12-17.md`](../reports/m7-cost-audit-2026-12-17.md)
+§4 item 6; dense tensors, χ = 200, so only indicative here).
+
+For χ ≤ 103, neither kernel of Telum SU(2) beats ITensor U(1) (§9.2, findings
+2–3; one tie), and the SU(2) matvec is slower than Telum's own U(1) one.  The paper
+runs use larger bonds (χ = 100–200), where T4 has no data.  Whether SU(2) pays there is open.
+
+Candidate Phase 1 measurements and optimisations.  These are proposals, not
+approved work:
+
+| # | Candidate | Evidence | Status |
+|---|---|---|---|
+| 1 | Kernel benchmark at χ = 100–200: matvec, `svd_truncate`, `inner`, `add`, environment update, for ITensor U(1), Telum U(1) and SU(2) | Table 9.2b: SU(2) matvec slower at every χ measured, no consistent trend | [kng] up to χ = 103; larger χ not measured |
+| 2 | Time `apply` + compressed sum early, also with the single-MPO right-hand side of §5.2 | 30 % of the ITensor Dense-X replay; Telum has neither `apply` nor a compressed sum (§3.0 #3) | [kng] for ITensor dense; not measured for Telum |
+| 3 | Record time, GC and compile time per update (median, not sweep mean) | `t_update_s` unusable for Telum (§9.2) | needed before any sweep-level timing |
+| 4 | One-pass truncation: cut the first pass's `U, S, Vd` instead of a second `svd` | second pass in 42–50 of 62 (heis32) and 6 of 14 (hub8) updates per sweep; saves at most about 2× in the SVD | [theory] for the gain |
+| 5 | Find the rest of the hub8 SVD overhead | 6.2–7.2× ITensor at equal χ, of which the second pass explains at most about 2× | [kng]; cause unknown |
+| 6 | Block-wise `inner` and fused `add` in `vi_shim.jl`, instead of `(x' * y)[]` and out-of-place sums | GMRES with $m_K$ vectors needs $O(m_K^2)$ of them per local solve; today each `inner` is a full tensor contraction and each `add` allocates | [theory], from the code; not timed in T4 |
+| 7 | CG instead of GMRES for the trapezoid | with `shift = E0` the operator is Hermitian with eigenvalues $1 + \tfrac{\Delta\tau}{2}\lambda \ge 1$ ([`trapezoid.md`](trapezoid.md) §3), and so is its projection on an orthonormal local basis; CG keeps a fixed number of vectors; KrylovKit 0.8.3 selects it with `isposdef = true` | [theory]; the stopping behaviour differs from GMRES, so parity needs its own test.  Not for spectral, whose stage matrix is not symmetric |
