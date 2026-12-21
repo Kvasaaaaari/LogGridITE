@@ -1,0 +1,13 @@
+host=th-cl-rome05n4.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18821172 partition=cluster cpus=4
+date=2026-12-21T22:30:39+01:00
+stage=telumt4
+commit=5c1260f31297d9595ad3c63e32bb981aa5058733
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18821172:/project/theorie/z/Zhiyue.Chen/.julia:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12
+telum_manifest_sha256=04a8bc79ca18d23f
+lurcgt_dir=/scratch-local/slurm-job-tmp-18821172/lurcgt-18821172/<step> mkl_threads=1 precompile_tasks=2

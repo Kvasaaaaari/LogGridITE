@@ -1,0 +1,31 @@
+┌ Info: BLAS
+│   config =
+│    LinearAlgebra.BLAS.LBTConfig
+│    Libraries: 
+│    └ [ILP64] libopenblas64_.so
+│   threads = 1
+└   julia_threads = 1
+┌ Info: done
+│   sys = "heis32"
+│   cutoff = 1.0e-6
+└   E = -13.997268033945332
+┌ Info: done
+│   sys = "heis32"
+│   cutoff = 1.0e-8
+└   E = -13.997314901188444
+┌ Info: done
+│   sys = "heis32"
+│   cutoff = 1.0e-10
+└   E = -13.997315609301205
+┌ Info: done
+│   sys = "hub8"
+│   cutoff = 1.0e-6
+└   E = -20.235795480763862
+┌ Info: done
+│   sys = "hub8"
+│   cutoff = 1.0e-8
+└   E = -20.235806702315813
+┌ Info: done
+│   sys = "hub8"
+│   cutoff = 1.0e-10
+└   E = -20.235806995968662

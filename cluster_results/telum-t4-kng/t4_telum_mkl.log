@@ -1,0 +1,81 @@
+┌ Info: BLAS
+│   config =
+│    LinearAlgebra.BLAS.LBTConfig
+│    Libraries: 
+│    ├ [ILP64] libmkl_rt.so
+│    └ [ LP64] libmkl_rt.so
+│   threads = 1
+└   julia_threads = 1
+┌ Info: done
+│   sys = "heis32"
+│   arm = "su2"
+│   cutoff = 1.0e-6
+│   E = -13.99728932751064
+└   elapsed_s = 488.3
+┌ Info: done
+│   sys = "heis32"
+│   arm = "u1"
+│   cutoff = 1.0e-6
+│   E = -13.997268033945339
+└   elapsed_s = 193.3
+┌ Info: done
+│   sys = "heis32"
+│   arm = "su2"
+│   cutoff = 1.0e-8
+│   E = -13.997315120096893
+└   elapsed_s = 96.1
+┌ Info: done
+│   sys = "heis32"
+│   arm = "u1"
+│   cutoff = 1.0e-8
+│   E = -13.997314901188393
+└   elapsed_s = 21.2
+┌ Info: done
+│   sys = "heis32"
+│   arm = "su2"
+│   cutoff = 1.0e-10
+│   E = -13.997315612936776
+└   elapsed_s = 35.2
+┌ Info: done
+│   sys = "heis32"
+│   arm = "u1"
+│   cutoff = 1.0e-10
+│   E = -13.997315609301223
+└   elapsed_s = 20.7
+┌ Info: done
+│   sys = "hub8"
+│   arm = "su2"
+│   cutoff = 1.0e-6
+│   E = -20.23579951128716
+└   elapsed_s = 236.3
+┌ Info: done
+│   sys = "hub8"
+│   arm = "u1"
+│   cutoff = 1.0e-6
+│   E = -20.23579548076387
+└   elapsed_s = 116.1
+┌ Info: done
+│   sys = "hub8"
+│   arm = "su2"
+│   cutoff = 1.0e-8
+│   E = -20.235806882226363
+└   elapsed_s = 26.3
+┌ Info: done
+│   sys = "hub8"
+│   arm = "u1"
+│   cutoff = 1.0e-8
+│   E = -20.2358067023158
+└   elapsed_s = 7.0
+┌ Info: done
+│   sys = "hub8"
+│   arm = "su2"
+│   cutoff = 1.0e-10
+│   E = -20.235806996350284
+└   elapsed_s = 23.6
+┌ Info: done
+│   sys = "hub8"
+│   arm = "u1"
+│   cutoff = 1.0e-10
+│   E = -20.23580699596866
+└   elapsed_s = 34.4
+Start generating fundamental irreps of symmetry SU{2}...
