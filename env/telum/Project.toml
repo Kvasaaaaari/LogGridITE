@@ -1,0 +1,21 @@
+[deps]
+KrylovKit = "0b1a1467-8014-51b9-945f-bf0ae24f4b77"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+LurCGT = "4f3ab192-95b7-495a-a0ca-04b4b33dd828"
+OpenBLAS_jll = "4536629a-c528-5b80-bd46-f80d51c5b363"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SparseArrayKit = "a9a3c162-d163-4c15-8926-b8794fbefed2"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+Telum = "206e1281-4cfe-4f93-80c6-84968ba7c8d5"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+VectorInterface = "409d34a3-91d5-4945-b6ec-7529ddf182d8"
+
+[sources]
+LurCGT = {rev = "1375987561c3393cf7b45e66a129ecb6a4fae1d7", url = "https://github.com/lurlurlurrrrr/LurCGT.jl"}
+Telum = {rev = "1e3109c21689e5f49c7b751e587118543f035ad9", url = "https://github.com/ssblee/Telum.jl"}
+
+[compat]
+KrylovKit = "0.8.3"
+VectorInterface = "0.4"
+julia = "1.10"
