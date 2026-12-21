@@ -110,7 +110,16 @@ shared memory; neither agent keeps state elsewhere.
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
 | claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); kng commands in `COLLAB.md` §8, awaiting user submission; then `docs/metts.md` §7.5 / §7.x and R-48 |
 
-Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
+Last reviewed commit — by claude: `b1665d1` (catch-up review, 2026-12-21, of the two
+ranges by antigravity that had no recorded review: `6330388..e661bf3` (`52d91da`,
+`e661bf3`; `agent-bridge` thread `t-5403ab47`) and `4b0a960..b1665d1` (thread
+`t-81bf167b` msg 52): PASS WITH NITS, nits in R-49.  Main $\beta \in \{2, 8\}$ physics
+numbers of `docs/metts.md` §7.3 recomputed from the committed chain CSVs (split-R̂ and
+$\tau_{\mathrm{int}}$ not recomputed); the
+R-22 gate reproduced on `18670813` (1279 post-burn-in QN rows, max `0.3470`, 0
+violations).  Code read only: Julia, `pytest`, `ruff` and hygiene not rerun; `sacct`,
+walltime-per-host and RSS figures not checked).
+Earlier by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
 filed R-22–R-24; Stage 2 of `0506490` PASS WITH NITS (R-25): every number in
 `docs/metts.md` §7.4 and the `STATUS.md` M3b/R-21 lines recomputed from the committed
@@ -174,6 +183,24 @@ through the user: REVISE, R-34–R-42).
   `0`, for the other); `test/check_repo_hygiene.py` (accept `probe_zx_arms_*.csv`
   as a probe campaign before archiving it); `_read_csv_records` (an 11-column row
   should set `had_bad_lines`).
+- **R-49** Nits from the catch-up review of `6330388..e661bf3` and `4b0a960..b1665d1`
+  (line numbers at `fe29218`; owner: antigravity; none affects the submitted
+  $\beta = 256$ array `18814823`):
+  (1) `run_stage_aggregate` (`scripts/run_anderson_metts.jl:781-800, 845`) reports
+  `qn_pole_gate = PASS` when no row carries `max_qn_shift_ratio`: the archived
+  $\beta = 32$ chains (`18658233`, 8 columns) would pass with 0 rows checked.  Write the
+  number of post-burn-in QN rows checked and report `NA` when it is 0.
+  (2) `hpc/anderson_metts.sbatch:194` writes a manifest only for array task 1, so a
+  resume array without task 1 (`COLLAB.md` §8.5) records no commit or `dirty` count.
+  Until fixed, save a manifest by hand for such a resume.
+  (3) DMRG cache checks: `prep` and `probe_x_maxdim` (`:318-321`, `:979-982`) compare
+  geometry, `N_B` and `U` but not the stored bath `eps`, `V`; `metts` (`:673`) and
+  `aggregate` (`:745`) compare nothing.  Use one shared check in all four stages.
+  (4) `ITE_SAFE_SHIFT_ETA` is not in the manifest `params=` line, and `aggregate` does
+  not check that its value equals the one the chains ran with.
+  Note for `docs/metts.md` §7.5: the gate bounds pole proximity, not time-step accuracy.
+  At ratio $r$ the trapezoid factor $(1+r)/(1-r)$ exceeds $e^{2r}$ by 3.1 % at
+  $r = 0.347$ and by 20.5 % at $r = 0.6$.
 
 ## 8. Compute profile (Mac, Colab, LMU `kng`)
 
