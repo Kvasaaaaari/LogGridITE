@@ -759,7 +759,8 @@ function run_stage_aggregate(cfg)
     # max per-bond linsolve discarded weight per basis (columns 11-12; NaN/absent in old CSVs)
     truncerr_max_qn = 0.0
     truncerr_max_dense = 0.0
-    n_truncerr = 0
+    n_truncerr_qn = 0
+    n_truncerr_dense = 0
     n_incomplete = 0
     total_qn_bis = 0
     max_qn_srat = 0.0
@@ -802,10 +803,11 @@ function run_stage_aggregate(cfg)
             if length(parts) >= 12
                 tm = tryparse(Float64, parts[12])
                 if !isnothing(tm) && isfinite(tm)
-                    n_truncerr += 1
                     if qn_v != 0
+                        n_truncerr_qn += 1
                         truncerr_max_qn = max(truncerr_max_qn, tm)
                     else
+                        n_truncerr_dense += 1
                         truncerr_max_dense = max(truncerr_max_dense, tm)
                     end
                 end
@@ -834,10 +836,8 @@ function run_stage_aggregate(cfg)
     n_dense_rows = length(all_qn) - n_qn_rows
     sat_rate_qn = n_qn_rows == 0 ? NaN : count(sat_flags .& all_qn) / n_qn_rows
     sat_rate_dense = n_dense_rows == 0 ? NaN : count(sat_flags .& .!all_qn) / n_dense_rows
-    if n_truncerr == 0
-        truncerr_max_qn = NaN
-        truncerr_max_dense = NaN
-    end
+    n_truncerr_qn == 0 && (truncerr_max_qn = NaN)
+    n_truncerr_dense == 0 && (truncerr_max_dense = NaN)
     t_med = isempty(steady_times) ? NaN : median(steady_times)
     t_mean = isempty(steady_times) ? NaN : mean(steady_times)
     rel_drop = isfinite(D0) && D0 > 0 ? 1.0 - agg.mean / D0 : NaN

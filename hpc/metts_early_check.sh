@@ -16,7 +16,8 @@
 cd "$1/chains" || exit 1
 awk -F, -v qcap="${QCAP:-300}" -v xcap="${XCAP:-200}" -v burn="${BURN:-10}" -v eta="${ETA:-0.6}" \
     -v ecrit="${ECRIT:-0.069}" -v nsteps="${NSTEPS:-50}" '
-FNR == 1 { nch++; next }
+FNR == 1 { nch++; st[FILENAME] = 0; next }   # header-only chains count as 0 steps
+NF < 10 { next }                             # partial line of a running chain
 {
   st[FILENAME] = $1; t[FILENAME] += $7 + $8
   if ($6 == 1) {
@@ -24,7 +25,7 @@ FNR == 1 { nch++; next }
     if (NF >= 12 && $12 != "NaN") { ntz++; if ($12 + 0 > tzmax) tzmax = $12 + 0 }
     if ($1 > burn) {
       nzp++; if ($4 >= qcap) zsp++
-      if ($10 == "NaN" || $10 == "Inf" || $10 + 0 > eta) viol++
+      if ($10 == "NaN" || $10 == "Inf" || $10 == "-Inf" || $10 + 0 > eta) viol++
       if ($10 + 0 > smax) smax = $10 + 0
       if ($3 + 0 >= ecrit) ehi++
     }
@@ -35,7 +36,7 @@ FNR == 1 { nch++; next }
 }
 END {
   smin = 1e9; for (f in st) { if (st[f] < smin) smin = st[f]; if (st[f] > smx) smx = st[f]
-                              p = t[f] * nsteps / st[f] / 3600; if (p > pmax) pmax = p }
+                              if (st[f] > 0) { p = t[f] * nsteps / st[f] / 3600; if (p > pmax) pmax = p } }
   printf "chains=%d  steps done min/max=%d/%d  projected walltime max=%.1f h (sum of step times, no startup)\n", nch, smin, smx, pmax
   printf "QN-Z: %d steps, saturated at maxdim_qn=%d: %d (%.2f%%), post-burn-in %d/%d (%.2f%%)  bisections=%d  max truncerr=%s\n", nz, qcap, zs, nz ? 100 * zs / nz : 0, zsp, nzp, nzp ? 100 * zsp / nzp : 0, bis, ntz ? sprintf("%.2e", tzmax) : "n/a"
   printf "dense-X: %d steps, saturated at maxdim=%d: %d (%.2f%%)  max truncerr=%s\n", nx, xcap, xs, nx ? 100 * xs / nx : 0, ntx ? sprintf("%.2e", txmax) : "n/a"

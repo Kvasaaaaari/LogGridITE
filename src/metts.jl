@@ -1091,7 +1091,10 @@ function _read_csv_records(path::AbstractString)
         end
         tsum_v = NaN
         tmax_v = NaN
-        if length(parts) >= 12
+        if length(parts) == 11  # row cut between the two discarded-weight columns
+            had_bad_lines = true
+            continue
+        elseif length(parts) >= 12
             ts = tryparse(Float64, parts[11])
             tm = tryparse(Float64, parts[12])
             if isnothing(ts) || isnothing(tm)

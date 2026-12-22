@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from check_repo_hygiene import (
@@ -219,6 +220,11 @@ def test_cluster_results_metts_solver_diag_probe_needs_no_summary(tmp_path: Path
     (probe / "solver_diag_U8_b128_task1_runs.csv").write_text("arm,krylovdim\nkd10_mi1_ns1,10\n", encoding="utf-8")
     (probe / "manifest-probe_solver_diag-1_1.txt").write_text("commit=abc\n", encoding="utf-8")
 
+    zx = tmp_path / "cluster_results" / "anderson-metts-u8-b128-probe-zx-arms"
+    zx.mkdir(parents=True)
+    (zx / "probe_zx_arms_U8_b128_task1.csv").write_text("task_id,basis,arm\n1,z,z_prod\n", encoding="utf-8")
+    (zx / "manifest-probe_zx_arms-1_1.txt").write_text("commit=abc\n", encoding="utf-8")
+
     other = tmp_path / "cluster_results" / "anderson-metts-u8-b128-other"
     other.mkdir(parents=True)
     (other / "diag_U8.csv").write_text("arm\n", encoding="utf-8")
@@ -227,3 +233,25 @@ def test_cluster_results_metts_solver_diag_probe_needs_no_summary(tmp_path: Path
     errors: list[str] = []
     check_naming_and_artifacts(tmp_path, errors)
     assert errors == ["cluster_results/anderson-metts-u8-b128-other missing metts_summary.csv"]
+
+
+def test_metts_early_check_counts_partial_and_header_only_chains(tmp_path: Path) -> None:
+    header = (
+        "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,"
+        "qn_bisections,max_qn_shift_ratio,truncerr_sum,truncerr_max\n"
+    )
+    chains = tmp_path / "chains"
+    chains.mkdir()
+    rows = "".join(
+        f"{st},0.059,0.03,150,150,{st % 2},100.0,0.0,0,{ratio},1e-8,1e-11\n"
+        for st, ratio in ((11, "0.1"), (12, "0.0"), (13, "-Inf"))
+    )
+    # chain 1: 3 rows (one non-finite ratio) and a partial last line; chain 2: header only
+    (chains / "chain_0001.csv").write_text(header + rows + "14,0.059,0.0", encoding="utf-8")
+    (chains / "chain_0002.csv").write_text(header, encoding="utf-8")
+    script = Path(__file__).resolve().parents[1] / "hpc" / "metts_early_check.sh"
+    out = subprocess.run(["sh", str(script), str(tmp_path)], capture_output=True, text=True, check=True).stdout
+    assert "chains=2  steps done min/max=0/13" in out
+    assert "dense-X: 1 steps" in out
+    assert "gate violations (> 0.60 or non-finite)=1" in out
+    assert "ACTION: gate violation" in out

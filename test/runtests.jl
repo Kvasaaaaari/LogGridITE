@@ -922,6 +922,11 @@ end
                 back = ImaginaryTimeEvo.METTS._read_csv_records(csv)
                 @test !back.had_bad_lines
                 @test [r.truncerr_max for r in back.records] ≈ [r.truncerr_max for r in r_def.records] rtol = 1e-5
+                # a row cut after column 11 is a bad line, not an old-format row (R-48)
+                cut = joinpath(dirname(csv), "cut.csv")
+                write(cut, join(vcat(lines[1:(end - 1)], join(split(lines[end], ',')[1:11], ',')), '\n'))
+                back_cut = ImaginaryTimeEvo.METTS._read_csv_records(cut)
+                @test back_cut.had_bad_lines && length(back_cut.records) == 5
             end
         end
 
@@ -1021,6 +1026,20 @@ end
             res_old = drv.run_stage_aggregate(merge(cfg_agg, (; outdir = old_dir)))
             @test isnan(res_old.truncerr_max_qn) && isnan(res_old.truncerr_max_dense)
             @test res_old.sat_rate_qn ≈ res.sat_rate_qn && res_old.sat_rate_dense ≈ res.sat_rate_dense
+            # dense-only chains: the QN-Z weight is NaN (not 0), the dense one is kept (R-48)
+            dense_dir = joinpath(dir, "agg_dense")
+            mkpath(joinpath(dense_dir, "chains"))
+            for f in readdir(joinpath(run_dir, "chains"))
+                open(joinpath(dense_dir, "chains", f), "w") do io
+                    for l in readlines(joinpath(run_dir, "chains", f))
+                        c = split(l, ',')
+                        c[1] == "step" || (c[6] = "0")
+                        println(io, join(c, ','))
+                    end
+                end
+            end
+            res_dense = drv.run_stage_aggregate(merge(cfg_agg, (; outdir = dense_dir)))
+            @test isnan(res_dense.truncerr_max_qn) && res_dense.truncerr_max_dense ≈ 3e-9
         end
     end
 
