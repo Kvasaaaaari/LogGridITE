@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 5-point curve including $\beta = 256$ in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed); clean-provenance $\beta = 256$ (§7.5, jobs `18814823–18814824`, suppression `0.0142% ± 0.0083%`, `3.4σ`, paired $Z \leftrightarrow X$ `t = -1.02`); $\beta = 128$ Z/X arm probe (§7.6, job `18814825`): no tested setting explains the `-2.83σ` offset; $\beta = 256$ time-step check (§7.7, job `18850238`): suppression stands, `3.6σ` after correction; $\beta = 256$ solver check (job `18850237`): error of $D$ at most `1.7e-8`; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts_runs.md`](docs/metts_runs.md) §1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 5-point curve including $\beta = 256$ in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed); clean-provenance $\beta = 256$ (§5, jobs `18814823–18814824`, suppression `0.0142% ± 0.0083%`, `3.4σ`, paired $Z \leftrightarrow X$ `t = -1.02`); $\beta = 128$ Z/X arm probe (§6, job `18814825`): no tested setting explains the `-2.83σ` offset; $\beta = 256$ time-step check (§7, job `18850238`): suppression stands, `3.6σ` after correction; $\beta = 256$ solver check (job `18850237`): error of $D$ at most `1.7e-8`; combined results and open points in [`docs/metts.md`](docs/metts.md) §7–§10; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime gate T0–T3 passed 2026-12-21 on the Mac, T4 counts recorded, kng T4 timings prepared (`telumt4` stage), not run (§9 there) |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -44,6 +44,7 @@ M4 may run in parallel with M1–M3.  The order M5→M9 is indicative only
 | D2 | Telum code in `src/telum/`, tests in `test/telum/` during M4–M6; promote to `src/` at M6 cutover; no empty placeholder dirs | 2026-11 (old `AGENTS.md`) |
 | D3 | Naming per §1 | 2026-12-12 |
 | D4 | Claude and Antigravity both implement and cross-review (§5) | 2026-12-12 |
+| D5 | METTS serves for now only as an accuracy benchmark; it is not part of the development route (M5–M9) | 2026-12-22 (user) |
 
 Open questions (owner: user):
 
@@ -66,7 +67,7 @@ One canonical document per topic; any other place links instead of restating.
 | Claude ↔ Antigravity exchange & review notes | [`COLLAB.md`](COLLAB.md) |
 | method overview / tutorial | [`docs/algorithm_overview.md`](docs/algorithm_overview.md), [`ref/algorithm_tutorial.md`](ref/algorithm_tutorial.md) |
 | trapezoid / spectral / Heun (formula level) | [`docs/trapezoid.md`](docs/trapezoid.md), [`docs/spectral.md`](docs/spectral.md), [`docs/heun.md`](docs/heun.md) |
-| METTS / Anderson | [`docs/metts.md`](docs/metts.md), [`test/mps_bench/README.md`](test/mps_bench/README.md) |
+| METTS / Anderson | [`docs/metts.md`](docs/metts.md) (method, results), [`docs/metts_runs.md`](docs/metts_runs.md) (run records), [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | $L = 100$ results (only place for these numbers) | [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md) |
 | small-system ED checks (only place for these numbers) | [`test/mps_bench/README.md`](test/mps_bench/README.md) |
 | Telum port | [`docs/telum_migration.md`](docs/telum_migration.md), [`ref/telum_symmetry_comparison.md`](ref/telum_symmetry_comparison.md), [`ref/opsum_mpo_design.md`](ref/opsum_mpo_design.md) |
@@ -109,14 +110,13 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); jobs `18814823–18814825` done, results in `docs/metts.md` §7.5–§7.6 and R-48 fixed (2026-12-22, reviewed); METTS-B step 5 (`18850237`) and $\beta = 256$ time-step check (`18850238`) done, results in `docs/metts.md` §7.7 (reviewed); open: merge by user |
 | claude | TELUM-1 Phase 0 (M4 gate T0–T4), branch `claude/telum-m4`, `agent-bridge` thread `t-98f5be76` | `env/telum/`, `test/telum/`, `ref/telum_*`, `docs/telum_migration.md`, `hpc/paper_samenode.sbatch` (`telumt4` stage), `env/instantiate_telum.sh`, `ref/README.md`, `test/check_repo_hygiene.py` (`telum-*` rule), `STATUS.md` §2/§3/§6/§8 | 2026-12-21: T0–T3 pass on the Mac, T4 counts done; PR #4 PASS (Antigravity, thread `t-98f5be76` msg 91).  Next: the user merges PR #4 and submits the kng `telumt4` job (`./env/instantiate_telum.sh` first, `hpc/paper_samenode.sbatch` header); then claude archives `cluster_results/telum-t4-kng/` and adds the timings to `docs/telum_migration.md` §9.2 |
 
 Last reviewed commit — by claude: `b1665d1` (catch-up review, 2026-12-21, of the two
 ranges by antigravity that had no recorded review: `6330388..e661bf3` (`52d91da`,
 `e661bf3`; `agent-bridge` thread `t-5403ab47`) and `4b0a960..b1665d1` (thread
 `t-81bf167b` msg 52): PASS WITH NITS, nits in R-49.  Main $\beta \in \{2, 8\}$ physics
-numbers of `docs/metts.md` §7.3 recomputed from the committed chain CSVs (split-R̂ and
+numbers of `docs/metts_runs.md` §3 recomputed from the committed chain CSVs (split-R̂ and
 $\tau_{\mathrm{int}}$ not recomputed); the
 R-22 gate reproduced on `18670813` (1279 post-burn-in QN rows, max `0.3470`, 0
 violations).  Code read only: Julia, `pytest`, `ruff` and hygiene not rerun; `sacct`,
@@ -124,7 +124,7 @@ walltime-per-host and RSS figures not checked).
 Earlier by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
 filed R-22–R-24; Stage 2 of `0506490` PASS WITH NITS (R-25): every number in
-`docs/metts.md` §7.4 and the `STATUS.md` M3b/R-21 lines recomputed from the committed
+`docs/metts_runs.md` §4 and the `STATUS.md` M3b/R-21 lines recomputed from the committed
 CSVs, manifests, `sacct.txt` and `slurm-18690468.log` of `18715630_[1-8]`, `18715632`,
 `18690467_[1-12]`, `18690468` and the `18670813` chains (paired $\Delta D(Z-X) =
 -1.6458\times 10^{-5}$, `t = -2.83`); at `0506490`: `check_repo_hygiene.py` 0 issues,
@@ -137,7 +137,7 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `b261562` (PR #4 review of
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Also by antigravity: `b261562` (PR #4 review of
 `47006d6..b261562`, 2026-12-21, `agent-bridge` thread `t-98f5be76`: REVISE at
 `0146abc` (msg 89: lazy MKL artifacts, shared LurCGT cache, precompile memory),
 PASS at `b261562` (msg 91); at `b261562`: `check_repo_hygiene.py` 0 issues,
@@ -153,7 +153,12 @@ PASS WITH NITS, nits in R-48; at `fe29218`: `check_repo_hygiene.py` 0 issues, `p
 (`fe29218..2e5ad71`, 2026-12-22, same thread: commits PASS WITH NITS, `COLLAB.md` §9.1
 PASS, §9.2 PASS WITH NITS, nits applied; Julia 505/505, `pytest` 96/96, `ruff` clean,
 hygiene 0 issues), then `d0eafae` (`2e5ad71..d0eafae`, 2026-12-22, same thread: PASS,
-wording notes applied; same checks and counts).  Before that:
+wording notes applied; same checks and counts), then `3b22578` (`d0eafae..3b22578`,
+2026-12-22, same thread: PASS; `pytest` 97/97, `ruff` clean, hygiene 0 issues; merged as
+PR #7, `f7668dd`), then `703a64b` (`f7668dd..703a64b`, 2026-12-22, thread `t-ae06dfc2`:
+PASS WITH NITS, nits applied; `pytest` 97/97, `ruff` clean, hygiene 0 issues), then
+`6cfdd55` (`b798c25..6cfdd55`, 2026-12-22, same thread: PASS WITH NITS; the $\beta = 32$
+Monte Carlo point was rerun because of its warm-up nit; same checks and counts).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 
@@ -201,9 +206,16 @@ through the user: REVISE, R-34–R-42).
   `aggregate` (`:745`) compare nothing.  Use one shared check in all four stages.
   (4) `ITE_SAFE_SHIFT_ETA` is not in the manifest `params=` line, and `aggregate` does
   not check that its value equals the one the chains ran with.
-  Note for `docs/metts.md` §7.5: the gate bounds pole proximity, not time-step accuracy.
+  Note for `docs/metts_runs.md` §5: the gate bounds pole proximity, not time-step accuracy.
   At ratio $r$ the trapezoid factor $(1+r)/(1-r)$ exceeds $e^{2r}$ by 3.1 % at
   $r = 0.347$ and by 20.5 % at $r = 0.6$.
+
+- **R-50** Ask the authors of arXiv:2606.02930 (user, by email) which collapse basis
+  their Fig. 3 chains use and whether $N_\uparrow$, $N_\downarrow$ stay fixed.  Our suppression
+  at $U = 8$ is larger than theirs by `3.3`–`4.3σ` at $\beta = 2, 8, 32$.  A fixed sector would
+  explain all of it at $\beta = 2$ and $8$ and about two thirds at $\beta = 32$ (rest `1.1σ`;
+  `docs/metts.md` §7.4).  Low
+  priority under D5.
 
 ## 8. Compute profile (Mac, Colab, LMU `kng`)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env julia
 #
 # METTS-B: single-step Z/X arm probe for the β = 128 paired Z↔X offset
-# (docs/metts.md §7.2: ΔD(Z - X) = -1.6458e-5, t = -2.83).
+# (docs/metts_runs.md §2: ΔD(Z - X) = -1.6458e-5, t = -2.83).
 #
 # Question: does one of four knobs move D of a single METTS step at the
 # 1e-5 level?  QN-Z truncation (`maxdim_qn`), the trapezoid substep count
