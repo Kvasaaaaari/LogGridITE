@@ -21,3 +21,15 @@ first panel,12,inter,spec6 n=1 sweeps=4 cutoff=1e-08,,0.125,global_rel_residual,
 first panel,12,super,spec4 n=1 sweeps=2 cutoff=1e-08,,0.125,global_rel_residual,3.92e-04
 first panel,12,super,spec6 n=1 sweeps=2 cutoff=1e-08,,0.125,global_rel_residual,4.38e-04
 first panel,12,super,spec6 n=1 sweeps=4 cutoff=1e-08,,0.125,global_rel_residual,4.38e-04
+DMRG seed,4,inter,spec4 n=1 cutoff=1e-06 seed 2,spec4 n=1 cutoff=1e-06 seed 1,0.125,relative change of err,0.0e+00
+DMRG seed,4,inter,spec4 n=1 cutoff=1e-06 seed 2,spec4 n=1 cutoff=1e-06 seed 1,0.25,relative change of err,0.0e+00
+DMRG seed,4,inter,spec4 n=1 cutoff=1e-06 seed 2,spec4 n=1 cutoff=1e-06 seed 1,0.5,relative change of err,0.0e+00
+DMRG seed,4,inter,spec4 n=1 cutoff=1e-06 seed 2,spec4 n=1 cutoff=1e-06 seed 1,1,relative change of err,0.0e+00
+DMRG seed,4,inter,bugE5 n=4 cutoff=1e-06 seed 2,bugE5 n=4 cutoff=1e-06 seed 1,0.125,relative change of err,8.2e-02
+DMRG seed,4,inter,bugE5 n=4 cutoff=1e-06 seed 2,bugE5 n=4 cutoff=1e-06 seed 1,0.25,relative change of err,-1.2e-01
+DMRG seed,4,inter,bugE5 n=4 cutoff=1e-06 seed 2,bugE5 n=4 cutoff=1e-06 seed 1,0.5,relative change of err,-9.0e-02
+DMRG seed,4,inter,bugE5 n=4 cutoff=1e-06 seed 2,bugE5 n=4 cutoff=1e-06 seed 1,1,relative change of err,-7.3e-02
+DMRG seed,4,inter,bugE4 n=4 cutoff=1e-06 seed 2,bugE4 n=4 cutoff=1e-06 seed 1,0.125,relative change of err,4.0e-02
+DMRG seed,4,inter,bugE4 n=4 cutoff=1e-06 seed 2,bugE4 n=4 cutoff=1e-06 seed 1,0.25,relative change of err,6.7e-02
+DMRG seed,4,inter,bugE4 n=4 cutoff=1e-06 seed 2,bugE4 n=4 cutoff=1e-06 seed 1,0.5,relative change of err,4.5e-02
+DMRG seed,4,inter,bugE4 n=4 cutoff=1e-06 seed 2,bugE4 n=4 cutoff=1e-06 seed 1,1,relative change of err,4.5e-02
