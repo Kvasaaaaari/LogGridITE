@@ -1,0 +1,8 @@
+# Timed points of ref/dm_layout_probe.jl (kng, ITE_STAGE=dmlayout of
+# hpc/paper_samenode.sbatch, via ref/dm_layout_time.sh).
+# Format: ref <L> <taumax> <P> <cutoff>
+#         run <L> <layout> <taumax> <P> <ed|ref> <method>:<n>:<cutoff>
+run 6 inter 1 4 ed spec4:1:1e-6
+run 6 super 1 4 ed spec4:1:1e-6
+run 6 inter 1 4 ed bugE4:4:1e-6
+run 6 super 1 4 ed bugE4:4:1e-6
