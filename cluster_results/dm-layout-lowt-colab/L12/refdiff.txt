@@ -1,0 +1,18 @@
+n2_c1e-10.jls n2_c1e-9.jls
+tau=0.125 overlap_error=6.13e-04 E_a-E_b=-3.7e-04 chi=46,40
+tau=0.25 overlap_error=9.37e-04 E_a-E_b=-1.5e-03 chi=102,74
+tau=0.5 overlap_error=1.26e-03 E_a-E_b=-2.7e-03 chi=170,132
+tau=1 overlap_error=1.53e-03 E_a-E_b=-2.4e-03 chi=472,328
+tau=2 overlap_error=1.50e-03 E_a-E_b=-8.3e-04 chi=1246,890
+n2_c1e-10.jls n4_c1e-10.jls
+tau=0.125 overlap_error=2.24e-04 E_a-E_b=-3.4e-04 chi=46,50
+tau=0.25 overlap_error=4.08e-04 E_a-E_b=-1.2e-03 chi=102,108
+tau=0.5 overlap_error=6.09e-04 E_a-E_b=-2.1e-03 chi=170,168
+tau=1 overlap_error=7.08e-04 E_a-E_b=-1.5e-03 chi=472,476
+tau=2 overlap_error=7.05e-04 E_a-E_b=-4.9e-04 chi=1246,1232
+n2_c1e-10.jls n2_c1e-11.jls
+tau=0.125 overlap_error=1.78e-04 E_a-E_b=3.2e-05 chi=46,70
+tau=0.25 overlap_error=2.69e-04 E_a-E_b=1.9e-04 chi=102,124
+tau=0.5 overlap_error=3.19e-04 E_a-E_b=4.2e-04 chi=170,230
+tau=1 overlap_error=3.89e-04 E_a-E_b=4.4e-04 chi=472,684
+tau=2 overlap_error=4.06e-04 E_a-E_b=1.5e-04 chi=1246,1772

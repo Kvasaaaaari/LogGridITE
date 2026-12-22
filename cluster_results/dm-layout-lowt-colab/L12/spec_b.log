@@ -1,0 +1,1 @@
+RUN L=12 inter spec4  n=2 cut=1e-09 rep=1 panels=5 wall=897.68 max_err=3.72e-03 |dE|=2.1e-03 chi=886 chi_exp=562 gamma(last)=1.00 chi_aux=1062 nmatvec=11683 macs=1.09e+12 ceil=0.04 rss=2423 MiB

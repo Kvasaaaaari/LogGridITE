@@ -1,0 +1,1 @@
+start=2026-12-22T16:16:13 platform=colab-highmem host=d14654a11f05 cpu=AMD_EPYC_7B12 job=- commit=73756abc8b75e1594666f58b84404e24559831bf dirty=0 julia=1.13.2 threads=1 blas=1 heap_size_hint=3221225472 depot=/root/.julia jrun_slots=7 M7_CUTOFF=- M7_NMIN=- M7_NMAX=- pid=12211 argv=run 6 inter 4 6 1e-8 out/dm-layout-lowt-colab/L6/spec_b ed spec4:2:1e-9 spec4:4:1e-9

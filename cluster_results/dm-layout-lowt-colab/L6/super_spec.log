@@ -1,0 +1,2 @@
+RUN L=6 super spec4  n=1 cut=1e-07 rep=1 panels=6 wall=759.82 max_err=5.21e-03 |dE|=4.3e-04 chi=494 chi_exp=279 gamma(last)=1.00 chi_aux=606 nmatvec=2399 macs=1.74e+11 ceil=0.45 rss=3015 MiB
+RUN L=6 super spec4  n=2 cut=1e-08 rep=1 panels=6 wall=1464.82 max_err=2.03e-03 |dE|=2.0e-04 chi=750 chi_exp=640 gamma(last)=1.00 chi_aux=832 nmatvec=3607 macs=3.68e+11 ceil=0.24 rss=3152 MiB
