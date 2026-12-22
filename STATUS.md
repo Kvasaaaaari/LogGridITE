@@ -109,7 +109,6 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); jobs `18814823–18814825` done, results in `docs/metts.md` §7.5–§7.6 and R-48 fixed (2026-12-22, reviewed); METTS-B step 5 (`18850237`) and $\beta = 256$ time-step check (`18850238`) done, results in `docs/metts.md` §7.7 (reviewed); open: merge by user |
 | claude | TELUM-1 Phase 0 (M4 gate T0–T4), branch `claude/telum-m4`, `agent-bridge` thread `t-98f5be76` | `env/telum/`, `test/telum/`, `ref/telum_*`, `docs/telum_migration.md`, `hpc/paper_samenode.sbatch` (`telumt4` stage), `env/instantiate_telum.sh`, `ref/README.md`, `test/check_repo_hygiene.py` (`telum-*` rule), `STATUS.md` §2/§3/§6/§8 | 2026-12-21: T0–T3 pass on the Mac, T4 counts done; PR #4 PASS (Antigravity, thread `t-98f5be76` msg 91).  Next: the user merges PR #4 and submits the kng `telumt4` job (`./env/instantiate_telum.sh` first, `hpc/paper_samenode.sbatch` header); then claude archives `cluster_results/telum-t4-kng/` and adds the timings to `docs/telum_migration.md` §9.2 |
 
 Last reviewed commit — by claude: `b1665d1` (catch-up review, 2026-12-21, of the two
@@ -137,7 +136,7 @@ numbers independently reproduced from committed CSVs and the local `18662807` lo
 `julia --project=. test/runtests.jl` 199/199; earlier: `b4b1efe` PASS via `t-134d5405`,
 `15d21d6` PASS WITH NITS, R-12–R-16 confirmed closed); by antigravity: `28220d8`
 (2026-12-12; reviewed `2e90bf2`, `28220d8`; `check_repo_hygiene.py` 0 issues,
-`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Latest by antigravity: `b261562` (PR #4 review of
+`pytest` 11/11, `ruff check .` clean, `julia --project=. test/runtests.jl` 178/178 at `28220d8`, 199/199 after `713f122`).  Also by antigravity: `b261562` (PR #4 review of
 `47006d6..b261562`, 2026-12-21, `agent-bridge` thread `t-98f5be76`: REVISE at
 `0146abc` (msg 89: lazy MKL artifacts, shared LurCGT cache, precompile memory),
 PASS at `b261562` (msg 91); at `b261562`: `check_repo_hygiene.py` 0 issues,
@@ -153,7 +152,9 @@ PASS WITH NITS, nits in R-48; at `fe29218`: `check_repo_hygiene.py` 0 issues, `p
 (`fe29218..2e5ad71`, 2026-12-22, same thread: commits PASS WITH NITS, `COLLAB.md` §9.1
 PASS, §9.2 PASS WITH NITS, nits applied; Julia 505/505, `pytest` 96/96, `ruff` clean,
 hygiene 0 issues), then `d0eafae` (`2e5ad71..d0eafae`, 2026-12-22, same thread: PASS,
-wording notes applied; same checks and counts).  Before that:
+wording notes applied; same checks and counts), then `3b22578` (`d0eafae..3b22578`,
+2026-12-22, same thread: PASS; `pytest` 97/97, `ruff` clean, hygiene 0 issues; merged as
+PR #7, `f7668dd`).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 
