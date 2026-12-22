@@ -25,9 +25,12 @@
 # Modes (from the repository root, 1 julia thread, 1 BLAS thread):
 #   julia --project=. ref/dm_layout_probe.jl check <L> [<layout> [<method>:<n>...]]
 #       MPO, tau = 0 state and short trajectories against dense ED (L <= 6)
-#   julia --project=. ref/dm_layout_probe.jl ref <L> <taumax> <P> <cutoff> <file.jls>
-#       reference trajectory (spec6, n = 2, interleaved, bond cap 4096), for L too large for
-#       ED; for L <= 6 it prints its error against ED
+#   julia --project=. ref/dm_layout_probe.jl ref <L> <taumax> <P> <cutoff> <file.jls> [<n>=2] [<nsweeps>=4]
+#       reference trajectory (spec6, interleaved, bond cap 4096), for L too large for ED; for
+#       L <= 6 it prints its error against ED.  Two sweeps are not enough in the interleaved
+#       layout: at L = 12 they leave a global residual of 9e-3 on the first panel
+#   julia --project=. ref/dm_layout_probe.jl refdiff <a.jls> <b.jls>
+#       overlap error between two references at their common panel edges
 #   julia --project=. ref/dm_layout_probe.jl run <L> <layout> <taumax> <P> <cutoff> \
 #         <outdir> <ed | file.jls | none> <method>:<n>[:<cutoff>]...
 #       one CSV row per panel in <outdir>/dm_layout_panels.csv; a repeated job is a new `rep`
@@ -382,7 +385,7 @@ function dm_check(L, layouts, jobs)
     return nothing
 end
 
-function dm_ref(L, τmax, P, cutoff, file)
+function dm_ref(L, τmax, P, cutoff, file, n = 2, nsweeps = 4)
     m = dm_model(L, "inter")
     edges = panel_edges(τmax, P)
     maxdim = 4096
@@ -392,9 +395,9 @@ function dm_ref(L, τmax, P, cutoff, file)
     Es = Float64[]
     chi_stage = 0
     for k in 1:P
-        for _ in 1:2
-            # settings of "spec6" in ref/m7_crossover.jl except for the cap
-            r = spectral_step(m.H_s, ψ, (edges[k + 1] - edges[k]) / 2; p = 6, maxdim, cutoff, nsweeps = 2,
+        for _ in 1:n
+            # settings of "spec6" in ref/m7_crossover.jl except for the cap and the sweeps
+            r = spectral_step(m.H_s, ψ, (edges[k + 1] - edges[k]) / n; p = 6, maxdim, cutoff, nsweeps,
                 nsweeps_1site = 1, tol_sweep1 = 1e-4, gmres_tol = 1e-9, krylovdim = 20,
                 spectral_width = m.Emax - m.E0, endpoint = :hw_auto, normalize_state = true)
             ψ = r.state
@@ -408,8 +411,22 @@ function dm_ref(L, τmax, P, cutoff, file)
         flush(stdout)
     end
     mkpath(dirname(abspath(file)))
-    serialize(file * ".tmp", (; L, U = DM_U, edges, cutoff, maxdim, states, E = Es, commit = COMMIT_TAG))
+    serialize(file * ".tmp", (; L, U = DM_U, edges, cutoff, maxdim, n, nsweeps, states, E = Es, commit = COMMIT_TAG))
     mv(file * ".tmp", file; force = true)
+    return nothing
+end
+
+function dm_refdiff(fa, fb)
+    A, B = deserialize(fa), deserialize(fb)
+    (A.L == B.L && A.U == B.U) || error("references of different systems")
+    for (i, τ) in enumerate(A.edges[2:end])
+        j = findfirst(≈(τ), B.edges[2:end])
+        isnothing(j) && continue
+        a, b = A.states[i], B.states[j]
+        b = MPS([replaceind(b[k], siteind(b, k), siteind(a, k)) for k in eachindex(a)])
+        @printf("tau=%g overlap_error=%.2e E_a-E_b=%.1e chi=%d,%d\n", τ, overlap_error(a, b), A.E[i] - B.E[j],
+            maxlinkdim(a), maxlinkdim(b))
+    end
     return nothing
 end
 
@@ -449,11 +466,13 @@ function dm_main(a)
         dm_check(parse(Int, a[2]), length(a) >= 3 ? a[3:3] : ["inter", "super"],
             length(a) >= 4 ? a[4:end] : ["spec4:1", "trap:4", "bugF:4"])
     elseif mode == "ref"
-        dm_ref(parse(Int, a[2]), parse(Float64, a[3]), parse(Int, a[4]), parse(Float64, a[5]), a[6])
+        dm_ref(parse(Int, a[2]), parse(Float64, a[3]), parse(Int, a[4]), parse(Float64, a[5]), a[6], parse.(Int, a[7:end])...)
+    elseif mode == "refdiff"
+        dm_refdiff(a[2], a[3])
     elseif mode == "run"
         dm_run(parse(Int, a[2]), a[3], parse(Float64, a[4]), parse(Int, a[5]), parse(Float64, a[6]), a[7], a[8], a[9:end])
     else
-        error("usage: ref/dm_layout_probe.jl check | ref | run  (see the file header)")
+        error("usage: ref/dm_layout_probe.jl check | ref | refdiff | run  (see the file header)")
     end
 end
 
