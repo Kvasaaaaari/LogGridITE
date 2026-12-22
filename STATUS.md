@@ -44,6 +44,7 @@ M4 may run in parallel with M1–M3.  The order M5→M9 is indicative only
 | D2 | Telum code in `src/telum/`, tests in `test/telum/` during M4–M6; promote to `src/` at M6 cutover; no empty placeholder dirs | 2026-11 (old `AGENTS.md`) |
 | D3 | Naming per §1 | 2026-12-12 |
 | D4 | Claude and Antigravity both implement and cross-review (§5) | 2026-12-12 |
+| D5 | METTS serves for now only as an accuracy benchmark; it is not part of the development route (M5–M9) | 2026-12-22 (user) |
 
 Open questions (owner: user):
 
@@ -206,6 +207,12 @@ through the user: REVISE, R-34–R-42).
   Note for `docs/metts_runs.md` §5: the gate bounds pole proximity, not time-step accuracy.
   At ratio $r$ the trapezoid factor $(1+r)/(1-r)$ exceeds $e^{2r}$ by 3.1 % at
   $r = 0.347$ and by 20.5 % at $r = 0.6$.
+
+- **R-50** Ask the authors of arXiv:2606.02930 (user, by email) which collapse basis
+  their Fig. 3 chains use and whether $N_\uparrow$, $N_\downarrow$ stay fixed.  Our suppression
+  at $U = 8$ is larger than theirs by `3.3`–`4.3σ` at $\beta = 2, 8, 32$.  A fixed sector would
+  explain $\beta = 2$ and $8$, and about half of $\beta = 32$ (`docs/metts.md` §7.4).  Low
+  priority under D5.
 
 ## 8. Compute profile (Mac, Colab, LMU `kng`)
 

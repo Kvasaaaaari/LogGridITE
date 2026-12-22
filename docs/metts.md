@@ -506,6 +506,90 @@ X steps give less noise than Z steps.  Every X product state puts the impurity i
 equal-weight superposition of its four occupations, with $D = 1/4$ at $\tau = 0$, which
 removes the skewed tail of the Z samples.
 
+### 7.4 Comparison with the paper
+
+The table compares the suppression $s = 1 - D(T)/D(0)$ with Fig. 3 of the paper at
+$U = 8$.  The paper prints no table, so its values were read from the vector graphics of
+the figure (arXiv v1).  Both columns give 95 % CIs of the sampling error.
+
+| $\beta$ | Paper | This work | Difference |
+|---|---|---|---|
+| 2 | `39.57% ± 0.40%` | `40.91% ± 0.53%` | `4.1σ` |
+| 8 | `10.15% ± 0.15%` | `10.76% ± 0.24%` | `4.3σ` |
+| 32 | `0.936% ± 0.031%` | `1.048% ± 0.059%` | `3.3σ` |
+| 128 | `0.0537% ± 0.0056%` | `0.0722% ± 0.0153%` | `2.3σ` |
+| 256 | `0.0124% ± 0.0029%` | `0.0142% ± 0.0083%` | `0.4σ` |
+
+The shape of the curve and the $T^2$ law agree, and the scale $T_*$ agrees within about
+`15%`.  Our suppression is
+nevertheless larger at every temperature, and at $\beta = 2$, $8$ and $32$ the
+difference is not statistical.
+
+**Settings.**  Bath, $\varepsilon_d = -U/2$, first panel `0.01`, `n = 4`, one sweep and
+Krylov dimension 10 are the same.  The paper covers $U \in \{8, 10, 12, 15\}$ down to
+$\beta = 1024$ with about 50 000 to 15 000 samples per point; we have $U = 8$ down to
+$\beta = 256$ with 5920 to 2531.  The scaling collapse with $T_K(U)$ is therefore not
+reproduced.
+
+> **Status of the explanation: inferred, not confirmed.**  The paper does not state its
+> collapse basis or its ensemble.  Asking the authors is item R-50 in
+> [`STATUS.md`](../STATUS.md) §7.
+
+**Suspected cause: a fixed particle number.**  Write $N = N_\uparrow + N_\downarrow$ and
+$M = N_\uparrow - N_\downarrow$.
+
+- *A Z collapse cannot change $N$ or $M$.*  $\hat H$ conserves both, so the evolved state
+  has the same $N$ and $M$ as its product state, and so has every occupation pattern it
+  can collapse to.  A chain that collapses only in Z keeps the values of its first state
+  forever.  The paper starts each chain from a product state sampled from the ground
+  state, which has $N = 30$, $M = 0$.  With Z collapses only, it would sample the
+  **canonical** average of this one sector.
+- *An X collapse changes them.*  An X product state is a superposition of all
+  occupations, so the next Z collapse can end in another sector.  Our alternating chains
+  sample the **grand canonical** average over all sectors (§2).
+
+**Why the fixed sector has a larger $D$.**  In the grand canonical average most of the
+weight lies in sectors with $M \ne 0$: $\langle M^2\rangle$ is `14.0`, `10.8` and `8.0` at
+$\beta = 2$, $8$, $32$.  A net spin polarises the impurity like a magnetic field, and two
+electrons of equal spin cannot share the impurity orbital, so $D$ falls.  By spin
+symmetry the leading effect is quadratic,
+
+$$
+D(M) \approx D_{M=0} - \kappa M^2, \qquad
+D_{\mathrm{sector}} - D_{\mathrm{gc}} \approx \kappa\,\langle M^2\rangle .
+$$
+
+Fixing $M = 0$ removes the states with $M \ne 0$, which raises $D$ and lowers $s$: the sign seen in the table.  Fluctuations of $N$ matter much less, because
+$U$ suppresses the charge response of the impurity.  The effect vanishes for
+$T \to 0$, where only the ground-state sector is left, and for an infinite bath, where one
+unit of $M$ costs nothing.  The bath fit replaces a grand canonical continuum, so the
+grand canonical average is the one that represents the original impurity model.
+
+**Check without MPS.**  [`ref/anderson_sector_dqmc.py`](../ref/anderson_sector_dqmc.py)
+computes both averages for the same 29-site bath by determinant quantum Monte Carlo.  It
+agrees with exact diagonalisation at $N_B = 3$ ($\beta = 2$, $8$).  Errors are `1σ`; data in
+[`anderson_sector_dqmc.csv`](../test/fig/data/anderson_sector_dqmc.csv).
+
+| $\beta$ | $D_{\mathrm{sector}} - D_{\mathrm{gc}}$ | $M = 0$ only, any $N$ | $\kappa\langle M^2\rangle$ | $D_{\mathrm{paper}} - D_{\mathrm{ours}}$ | Left unexplained |
+|---|---|---|---|---|---|
+| 2 | `(8.8 ± 0.1)e-4` | `8.1e-4` | `8.0e-4` | `(8.0 ± 2.0)e-4` | `-0.4σ` |
+| 8 | `(3.3 ± 0.1)e-4` | `3.2e-4` | `3.0e-4` | `(3.6 ± 0.8)e-4` | `+0.4σ` |
+| 32 | `(3.0 ± 0.7)e-5` | `2.9e-5` | `2.7e-5` | `(6.6 ± 2.0)e-5` | `+1.7σ` |
+
+$\kappa$ comes from the sectors $M = 0$ and $|M| = 2$ at $N = 30$; $|M| = 4$ gives the
+same value within `3%`.
+
+- At $\beta = 2$ and $8$ the ensemble accounts for the whole difference.  Our suppression
+  moved to the fixed sector is `39.43%` and `10.20%`, against `39.57%` and `10.15%`.
+- At $\beta = 32$ it accounts for about half.  The rest is `1.7σ`, so this point neither
+  confirms nor excludes the explanation.
+- $\beta = 128$ and $256$ were not computed.
+- Halving the Monte Carlo time step from `0.1` to `0.05` changes the difference by about
+  `1σ` at $\beta = 2$ and $8$; at $\beta = 32$ only `0.1` was run.
+
+A Z-only chain of our own code, started in the ground-state sector, would test the
+mechanism inside METTS, but not what the paper did.
+
 ---
 
 ## 8. Accuracy
@@ -715,7 +799,9 @@ $\beta = 128$ (runs §4) without a relevant change of $D$.
 4. **Energy at $\beta = 128$ and $256$:** quote it only together with the time-step and
    $E_0$ corrections (§7.2).
 5. **Dense-X cap at $\beta = 256$:** checked on one trajectory only (§8.1).
-6. **Driver issues R-49** ([`STATUS.md`](../STATUS.md) §7): among them, the pole gate
+6. **Difference from the paper:** our suppression is larger; a fixed particle number in
+   the paper would explain $\beta = 2$ and $8$, but this is not confirmed (§7.4, R-50).
+7. **Driver issues R-49** ([`STATUS.md`](../STATUS.md) §7): among them, the pole gate
    reports `PASS` when no row carries the ratio.
 
 ---
@@ -730,6 +816,7 @@ $\beta = 128$ (runs §4) without a relevant change of $D$.
 | Anderson model helpers | [`test/mps_bench/anderson_common.jl`](../test/mps_bench/anderson_common.jl) | `load_anderson_bath`, `anderson_mpo`, `anderson_spectral_width_bound`, `anderson_exact_thermal`, `build_anderson_metts_problem` |
 | Production / cluster driver | [`scripts/run_anderson_metts.jl`](../scripts/run_anderson_metts.jl) | 3-stage `prep` / `metts` / `aggregate` driver (`hpc/anderson_metts.sbatch`) |
 | Single-step probes | [`ref/probe_zx_arms.jl`](../ref/probe_zx_arms.jl), [`ref/probe_solver_diag.jl`](../ref/probe_solver_diag.jl) | time-step, bond-cap and solver checks of §8 |
+| Ensemble check | [`ref/anderson_sector_dqmc.py`](../ref/anderson_sector_dqmc.py) | determinant Monte Carlo, grand canonical against fixed $(N_\uparrow, N_\downarrow)$ (§7.4) |
 | Fig. 3 plotting script | [`scripts/plot_anderson_metts.py`](../scripts/plot_anderson_metts.py) | Reproduces [`test/fig/figures/fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png) (`.pdf`) directly from archived CSVs |
 
 ---
