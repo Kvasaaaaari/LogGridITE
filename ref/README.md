@@ -23,7 +23,7 @@ part of the production path.  Production code lives in
 | `m7_crossover_summary.py` | tables of the cost-audit report from `m7_crossover.jl` outputs, CSV export to `test/fig/data/m7_crossover_*.csv`, timed-job list (`--time-jobs`) |
 | `m7_crossover_time.sh` | sequential timed reps of a job list (plain julia inside SLURM, `scripts/jrun` otherwise); run by the `m7time` stage of `hpc/paper_samenode.sbatch` |
 | `m7_crossover_time_jobs.txt` | the timed points of the cost-audit report §5.2 (`--time-jobs` output with a header) |
-| `dm_layout_probe.jl` | pre-M8 probe on the purified half-filled Hubbard chain: rank-adaptive BUG against two-site `linsolve` for the interleaved ($2L$ sites, $d = 4$) and the fused ($L$ sites, $d = 16$) layout of the same state; modes `check` (ED), `ref`, `run`; `DM_MACS=1` counts operations |
+| `dm_layout_probe.jl` | pre-M8 probe on the purified half-filled Hubbard chain: rank-adaptive BUG against two-site `linsolve` for the interleaved ($2L$ sites, $d = 4$) and the fused ($L$ sites, $d = 16$) layout of the same state; modes `check` (ED), `ref`, `refdiff` (two references against each other), `run`; `DM_MACS=1` counts operations |
 | `dm_layout_time.sh` | sequential timed reps of a `dm_layout_probe.jl` job list; run by the `dmlayout` stage of `hpc/paper_samenode.sbatch` |
 | `dm_layout_time_jobs.txt` | the timed points of the layout probe |
 | `dm_layout_counts_mac.csv` | errors and operation counts of the layout probe on the Mac, $L = 6$ and $12$ (timing columns empty) |

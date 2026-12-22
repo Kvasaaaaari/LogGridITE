@@ -50,7 +50,7 @@
 #   macs, macs_expand      multiply-adds of all dense block products (mul!! of NDTensors),
 #                          whole steps / the bond expansion alone
 #   eig_n3, eig_n3_expand  sum of n^3 over the Hermitian eigen blocks
-#   svd_n3                 sum of m n min(m, n) over the svd and qr blocks
+#   svd_n3, svd_n3_expand  sum of m n min(m, n) over the svd and qr blocks
 # Blocks with a single element are scaled without mul!! and are not counted.  The count
 # overwrites methods of NDTensors and replaces the global-residual diagnostic by NaN, so
 # DM_MACS runs are not for timing.
@@ -275,7 +275,7 @@ function dm_step(method, m, ψ, dt, Λ, cutoff)
         t_basis = 0.0, t_trunc = 0.0, t_env = st.S.t_env, wall, global_res = st.global_res, ops()...)
 end
 
-const DM_HEADER = "L,layout,d,U,method,n,rep,cutoff,maxdim,panel,tau,dtLambda,err,E,E_ref,chi,chi_exp,chi_aux,gamma,n_local,nmatvec,macs,macs_expand,eig_n3,eig_n3_expand,svd_n3,mK_mean,mK_max,frac_ceiling,global_res,wall_s,t_matvec,t_krylov_other,t_factor,t_env,t_expand,t_basis,t_trunc,peak_rss_mib,commit"
+const DM_HEADER = "L,layout,d,U,method,n,rep,cutoff,maxdim,panel,tau,dtLambda,err,E,E_ref,chi,chi_exp,chi_aux,gamma,n_local,nmatvec,macs,macs_expand,eig_n3,eig_n3_expand,svd_n3,svd_n3_expand,mK_mean,mK_max,frac_ceiling,global_res,wall_s,t_matvec,t_krylov_other,t_factor,t_env,t_expand,t_basis,t_trunc,peak_rss_mib,commit"
 
 """
 Run `method` with `n` substeps on each panel in `panels`.  `ref_at(k)` returns
@@ -309,6 +309,7 @@ function dm_trajectory(method, m, n, cutoff, edges, ref_at; io = nothing, rep = 
             n_local = nloc, nmatvec = tot(s -> s.S.nmatvec), macs = tot(s -> s.ops[1]),
             macs_expand = tot(s -> s.ops_expand[1]), eig_n3 = tot(s -> s.ops[2]),
             eig_n3_expand = tot(s -> s.ops_expand[2]), svd_n3 = tot(s -> s.ops[3]),
+            svd_n3_expand = tot(s -> s.ops_expand[3]),
             mK_mean = tot(s -> s.S.mK_mean * s.S.n_local) / nloc, mK_max = maximum(s -> s.S.mK_max, sts),
             frac_ceiling = tot(s -> s.S.frac_at_ceiling * s.S.n_local) / nloc,
             global_res = isempty(gres) ? NaN : maximum(gres), wall_s = tot(s -> s.wall),
@@ -395,19 +396,23 @@ function dm_ref(L, τmax, P, cutoff, file, n = 2, nsweeps = 4)
     Es = Float64[]
     chi_stage = 0
     for k in 1:P
+        res = ceil = 0.0
         for _ in 1:n
             # settings of "spec6" in ref/m7_crossover.jl except for the cap and the sweeps
             r = spectral_step(m.H_s, ψ, (edges[k + 1] - edges[k]) / n; p = 6, maxdim, cutoff, nsweeps,
                 nsweeps_1site = 1, tol_sweep1 = 1e-4, gmres_tol = 1e-9, krylovdim = 20,
-                spectral_width = m.Emax - m.E0, endpoint = :hw_auto, normalize_state = true)
+                spectral_width = m.Emax - m.E0, endpoint = :hw_auto, normalize_state = true,
+                diagnostics = true)
             ψ = r.state
             chi_stage = max(chi_stage, r.info.maxlinkdim)
+            res = max(res, r.info.diag.global_rel_residual)
+            ceil = max(ceil, r.info.diag.summary.frac_at_ceiling)
         end
         push!(states, copy(ψ))
         push!(Es, energy(m, ψ))
         errf, Eed = ed(k)
-        @printf("ref panel %d tau=%g E=%.10f chi=%d chi_stage=%d err(ED)=%.2e dE(ED)=%.1e rss=%.0f MiB\n",
-            k, edges[k + 1], Es[end], maxlinkdim(ψ), chi_stage, errf(ψ), Es[end] - Eed, peak_rss_mib())
+        @printf("ref panel %d tau=%g E=%.10f chi=%d chi_stage=%d res=%.1e ceil=%.2f err(ED)=%.2e dE(ED)=%.1e rss=%.0f MiB\n",
+            k, edges[k + 1], Es[end], maxlinkdim(ψ), chi_stage, res, ceil, errf(ψ), Es[end] - Eed, peak_rss_mib())
         flush(stdout)
     end
     mkpath(dirname(abspath(file)))
@@ -435,8 +440,10 @@ function dm_run(L, layout, τmax, P, cutoff, outdir, refspec, jobs)
     m = dm_model(L, layout)
     edges = panel_edges(τmax, P)
     ref = references(m, refspec, edges)
+    csv = joinpath(outdir, "dm_layout_panels.csv")
+    isfile(csv) && error("$csv exists: `rep` counts from 1 in every call, use a new outdir")
     write_manifest(outdir, ARGS)
-    io = open_csv(joinpath(outdir, "dm_layout_panels.csv"), DM_HEADER)
+    io = open_csv(csv, DM_HEADER)
     warm = Set{String}()
     for (i, job) in enumerate(jobs)
         rep = count(==(job), jobs[1:i])
@@ -444,7 +451,7 @@ function dm_run(L, layout, τmax, P, cutoff, outdir, refspec, jobs)
         cut = isempty(c) ? cutoff : parse(Float64, only(c))
         if get(ENV, "DM_WARMUP", "0") == "1" && !(method in warm)
             push!(warm, method)
-            dm_trajectory(method, m, 1, cutoff, edges, k -> (ψ -> NaN, NaN); panels = 1:2)
+            dm_trajectory(method, m, 1, cut, edges, k -> (ψ -> NaN, NaN); panels = 1:2)
         end
         GC.gc()
         _, rows = dm_trajectory(method, m, parse(Int, n), cut, edges, ref; io, rep)

@@ -8,10 +8,14 @@ usage:
   uv run python ref/dm_layout_summary.py timing <panels.csv>...
       min / median walltime over the reps of every point (kng, dmlayout stage), the
       minimum walltime at equal error, and the largest change of err against the Mac counts;
-      "ns / op" = minimum walltime over the weighted count of the same point on the Mac
+      the matvec and expansion shares are those of the fastest rep; "ns / op" = minimum
+      walltime over the weighted count of the same point on the Mac.  Exits if the points
+      come from more than one host (manifest-m7.txt next to each CSV)
 
 "weighted" = products + 4.5 eigen + 10 svd/qr in multiply-adds: 9 n^3 flops for a Hermitian
-eigen decomposition and 20 m n min(m, n) for an SVD, textbook upper values.
+eigen decomposition and 20 m n min(m, n) for an SVD, textbook upper values.  The svd weight is
+also applied to QR, and the svd/qr inside the BUG expansion is part of its share only if the
+CSV has the column svd_n3_expand.
 """
 
 import csv
@@ -39,12 +43,21 @@ def read(paths):
 
 def merge(out, paths):
     rows = read(paths)
-    fields = [c for c in rows[0] if c != "rep"]
+    fields = [c for c in dict.fromkeys(c for r in rows for c in r) if c != "rep"]
     with open(out, "w", newline="") as f:
         w = csv.DictWriter(f, fields, extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({**r, **dict.fromkeys(TIMING, "")})
+
+
+def complete(rows, name):
+    """Rows of one trajectory in panel order, or None if a panel is missing."""
+    rows = sorted(rows, key=lambda r: int(r["panel"]))
+    panels = [int(r["panel"]) for r in rows]
+    if len(set(panels)) != len(panels):
+        sys.exit(f"{name}: a panel appears twice, two runs share one rep number")
+    return rows if len(panels) == PANELS else None
 
 
 def points(rows):
@@ -53,8 +66,9 @@ def points(rows):
     for r in rows:
         groups[(int(r["L"]), r["layout"], r["method"], int(r["n"]), float(r["cutoff"]))].append(r)
     out = {}
-    for key, v in groups.items():
-        if len(v) != PANELS:
+    for key, group in groups.items():
+        v = complete(group, key)
+        if v is None:
             continue
 
         def col(c, v=v):
@@ -62,11 +76,12 @@ def points(rows):
 
         m, e, s = (sum(col(c)) for c in ("macs", "eig_n3", "svd_n3"))
         expand = sum(col("macs_expand")) + EIG * sum(col("eig_n3_expand"))
+        expand += SVD * sum(float(r.get("svd_n3_expand") or 0) for r in v)
         w = m + EIG * e + SVD * s
         out[key] = {
             "err": max(col("err")), "chi": max(col("chi")), "gamma": col("gamma")[-1],
             "nmatvec": sum(col("nmatvec")), "products": m, "eigen": e, "svd": s,
-            "weighted": w, "expand": expand / w,
+            "weighted": w, "expand": expand / w if w else 0.0,
         }
     return out
 
@@ -74,7 +89,7 @@ def points(rows):
 def cost_at(pts, eps, key):
     """Cost at error eps: log-log interpolation along the cheapest points; None outside them."""
     env = []
-    for p in sorted(pts, key=lambda p: p["err"]):
+    for p in sorted(pts, key=lambda p: (p["err"], p[key])):
         if not env or p[key] < env[-1][key]:
             env.append(p)
     for a, b in pairwise(env):
@@ -119,7 +134,24 @@ def tables(path):
             equal_error(pts, L, key, ".2e", (2e-2, 1e-2, 7e-3, 5e-3, 3e-3, 2e-3, 1.2e-3))
 
 
+def provenance(paths):
+    """One line on where the timed points come from; walltimes of different hosts do not mix."""
+    seen = defaultdict(set)
+    for p in paths:
+        manifest = Path(p).with_name("manifest-m7.txt")
+        if not manifest.is_file():
+            sys.exit(f"{manifest} is missing")
+        for word in manifest.read_text().split():
+            k, _, v = word.partition("=")
+            if k in ("host", "job", "commit", "dirty", "threads", "blas"):
+                seen[k].add(v)
+    if len(seen["host"]) != 1:
+        sys.exit(f"points from different hosts: {sorted(seen['host'])}")
+    return f"{len(paths)} files, " + ", ".join(f"{k} {'/'.join(sorted(v))}" for k, v in seen.items())
+
+
 def timing(paths):
+    print(provenance(paths) + "\n")
     reps = defaultdict(lambda: defaultdict(list))
     for r in read(paths):
         reps[(int(r["L"]), r["layout"], r["method"], int(r["n"]), float(r["cutoff"]))][r["rep"]].append(r)
@@ -127,12 +159,16 @@ def timing(paths):
     print("| L | layout | method | $n$ | cutoff | max err | reps | min s | median s | matvec | expansion | ns / op |")
     print("|" + "---|" * 12)
     for k in sorted(reps):
-        full = [v for v in reps[k].values() if len(v) == PANELS]
+        full = [v for v in (complete(g, (k, rep)) for rep, g in reps[k].items()) if v]
         if not full:
             continue
         wall = [sum(float(r["wall_s"]) for r in v) for v in full]
-        share = {t: 100 * sum(float(r[t]) for v in full for r in v) / sum(wall) for t in ("t_matvec", "t_expand")}
-        err = max(float(r["err"]) for r in full[0])
+        best = full[wall.index(min(wall))]
+        share = {t: 100 * sum(float(r[t]) for r in best) / min(wall) for t in ("t_matvec", "t_expand")}
+        errs = {max(float(r["err"]) for r in v) for v in full}
+        if len(errs) > 1:
+            print(f"note: the reps of {k} differ in max err: {sorted(errs)}", file=sys.stderr)
+        err = max(errs)
         pts[k] = {"err": err, "wall": min(wall)}
         per_op = "–"
         if k in mac:

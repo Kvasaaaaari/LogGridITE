@@ -153,7 +153,11 @@ MANIFEST_FILE="$OUT/manifest-samenode-${ITE_STAGE}-${SLURM_JOB_ID:-local}.txt"
     echo "julia=$(julia --version)"
     echo "threads=$JULIA_NUM_THREADS blas=$OPENBLAS_NUM_THREADS conserve_qns=$ITE_CONSERVE_QNS threaded_blocksparse=$ITE_THREADED_BLOCKSPARSE"
     echo "depot=$JULIA_DEPOT_PATH"
-    echo "ref=mode:$ITE_REF_MODE n_ref:$ITE_N_REF maxdim_ref:$ITE_MAXDIM_REF cutoff_ref:$ITE_CUTOFF_REF"
+    if [ "$ITE_STAGE" = "dmlayout" ]; then
+        echo "dm_jobs=$ITE_DM_JOBS dm_reps=$ITE_DM_REPS dm_u=${DM_U:-4}"
+    else
+        echo "ref=mode:$ITE_REF_MODE n_ref:$ITE_N_REF maxdim_ref:$ITE_MAXDIM_REF cutoff_ref:$ITE_CUTOFF_REF"
+    fi
 } | tee "$MANIFEST_FILE"
 cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 
