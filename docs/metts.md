@@ -4,7 +4,7 @@ Minimally entangled typical thermal states (METTS) sample a thermal average with
 states, each evolved in imaginary time only to $\beta/2$.  This note describes the
 METTS engine of this repository and its main application: the double occupancy $D(T)$
 of the single-impurity Anderson model with 29 bath sites, down to $\beta = 256$.  It
-reproduces the calculation of Fig. 3 and Appendix D of
+follows the calculation of Fig. 3 and Appendix D, for $U = 8$ only, of
 
 > J. P. Zima, E. M. Stoudenmire, S. R. White, O. Parcollet, J. Kaye,
 > *Fast Tensor Network Imaginary Time Evolution by Implicit Stepping on
@@ -255,6 +255,8 @@ whether
 1. the energy rose: $E_{\mathrm{after}} > E_{\mathrm{before}} + 10^{-3}$, or
 2. the pole came close: $c_{\mathrm{eff}}\max(0, \delta s - E_{\mathrm{after}}) > \eta_{\mathrm{safe}}$.
 
+Here $c_{\mathrm{eff}} = c$ for the trapezoid and
+$c_{\mathrm{eff}} = c\max_k\operatorname{Re}\mu_k$ for the spectral step, as in Eq. (7).
 Either one bisects the substep, up to depth 2 and at most 32 bisections per METTS
 step.  If the energy rise or a crossing
 $c_{\mathrm{eff}}(\delta s - E_{\mathrm{after}}) \ge 1$ persists at depth 2, or the
@@ -463,8 +465,8 @@ $\beta = 32$ and $128$, and `0.33 ± 0.05` from $\beta = 256$.
 
 **Higher temperature: slower than $T^2$.**  The last two ratios are far below 16.  We
 read this as the crossover out of the Kondo regime: heating destroys the screening of
-the impurity spin and localises the electron, which lowers $D$.  This is the
-Pomeranchuk effect discussed in the paper.  At $\beta = 2$ the suppression is already
+the impurity spin and localises the electron, which lowers $D$ (a Pomeranchuk-type
+effect; the paper does not use this term).  At $\beta = 2$ the suppression is already
 `40.9%`.
 
 ### 7.2 Energy
@@ -621,7 +623,7 @@ $(1 + r)/(1 - r)$ exceeds $e^{2r}$, by `3.7%` at $r = 0.368$.
 | Dense-X cap 200 (one state, vs. 300) | `7e-8` | `0.8%` | — |
 | Local solver | $\le$ `1.7e-8` | `0.2%` | — |
 | QN-Z cap 300 | `2e-9` | `0.02%` | — |
-| Time step through the next collapse, one transition | $\le$ `4.9e-6` | $\le$ `58%` | unknown sign, upper bound |
+| Time step through the next collapse, one transition (next Z sample) | $\le$ `4.9e-6` | $\le$ `58%` | unknown sign, upper bound |
 | Time step, accumulated over the chain | not measured | — | — |
 
 The statistical error dominates the measured terms.  `3.4σ` establishes that a

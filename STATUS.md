@@ -154,7 +154,8 @@ PASS, §9.2 PASS WITH NITS, nits applied; Julia 505/505, `pytest` 96/96, `ruff` 
 hygiene 0 issues), then `d0eafae` (`2e5ad71..d0eafae`, 2026-12-22, same thread: PASS,
 wording notes applied; same checks and counts), then `3b22578` (`d0eafae..3b22578`,
 2026-12-22, same thread: PASS; `pytest` 97/97, `ruff` clean, hygiene 0 issues; merged as
-PR #7, `f7668dd`).  Before that:
+PR #7, `f7668dd`), then `703a64b` (`f7668dd..703a64b`, 2026-12-22, thread `t-ae06dfc2`:
+PASS WITH NITS, nits applied; `pytest` 97/97, `ruff` clean, hygiene 0 issues).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 
