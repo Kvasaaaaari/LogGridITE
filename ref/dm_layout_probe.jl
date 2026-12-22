@@ -38,6 +38,7 @@
 # Env: DM_U the interaction (default 4), DM_CACHE the directory of the cached L = 6 spectrum,
 #      DM_WARMUP=1 runs the first two panels of every method once before its first trajectory,
 #      DM_MACS=1 counts operations (below; not for timed runs),
+#      M7_MAXDIM the bond cap of all steppers (here 4096 by default),
 #      DM_TLIMIT stops a trajectory after the step in which it exceeds that many seconds
 #      (pilots; finished panels are kept, the unfinished one is not written).
 #
@@ -56,6 +57,7 @@
 # DM_MACS runs are not for timing.
 #
 # Not production code (AGENTS.md: experimental code lives in ref/).
+get!(ENV, "M7_MAXDIM", "4096")     # full rank at L = 6; the 512 of ref/m7_crossover.jl binds for beta >= 8
 include(joinpath(@__DIR__, "m7_crossover.jl"))     # step!, _expand, provenance, open_csv
 using Random: Xoshiro
 
@@ -164,11 +166,29 @@ end
 
 """State vector in the `p_1 a_1 p_2 a_2 ...` product basis, for either layout."""
 function pair_vector(m, ψ::MPS)
-    T = m.layout == "inter" ? ψ[1] : ψ[1] * dag(m.Cs[1])
-    for j in 2:length(ψ)
-        T *= m.layout == "inter" ? ψ[j] : ψ[j] * dag(m.Cs[j])
+    # as a (left half) x (right half) matrix: contracting the block-sparse tensors into one
+    # 2L-index tensor takes longer than the steps it checks
+    N = length(ψ)
+    function site_array(j)
+        T = m.layout == "inter" ? ψ[j] : ψ[j] * dag(m.Cs[j])
+        phys = m.layout == "inter" ? [m.pairs[j]] : m.pairs[(2j - 1):(2j)]
+        l = j == 1 ? Index[] : [linkind(ψ, j - 1)]
+        r = j == N ? Index[] : [linkind(ψ, j)]
+        A = Array(dense(T), removeqns.([l; phys; r])...)
+        return reshape(A, prod(dim, l; init = 1), prod(dim, phys), prod(dim, r; init = 1))
     end
-    return vec(Array(dense(T), removeqns.(m.pairs)...))
+    h = N ÷ 2
+    X = ones(1, 1)
+    for j in 1:h
+        A = site_array(j)
+        X = reshape(X * reshape(A, size(A, 1), :), :, size(A, 3))
+    end
+    Y = ones(1, 1)
+    for j in N:-1:(h + 1)
+        A = site_array(j)
+        Y = reshape(reshape(A, :, size(A, 3)) * Y, size(A, 1), :)
+    end
+    return vec(X * Y)
 end
 
 # ---------------------------------------------------------------------------
@@ -205,7 +225,8 @@ function ed_reference(m)
     perm = reduce(vcat, [[j, L + j] for j in 1:L])      # (p..., a...) -> p_1 a_1 p_2 a_2 ...
     return function (τ)
         w = exp.(-τ .* (F.values .- F.values[1]))
-        ρ = F.vectors * Diagonal(w) * F.vectors'
+        k = count(>(1.0e-24), w)                         # ascending energies; drops < 1e-20 of the norm
+        ρ = Matrix(Symmetric(BLAS.syrk('U', 'N', 1.0, F.vectors[:, 1:k] .* sqrt.(w[1:k])'), :U))
         v = vec(permutedims(reshape(ρ, ntuple(_ -> 4, 2L)), perm))
         return v ./ norm(v), sum(F.values .* w .^ 2) / sum(abs2, w)
     end
@@ -333,8 +354,9 @@ function references(m, spec, edges)
         return k -> (ψ -> NaN, NaN)
     elseif spec == "ed"
         ref = ed_reference(m)
+        memo = Dict{Int, Tuple{Vector{Float64}, Float64}}()     # 128 MiB per panel at L = 6
         return function (k)
-            v, E = ref(edges[k + 1])
+            v, E = get!(() -> ref(edges[k + 1]), memo, k)
             return ψ -> overlap_error(pair_vector(m, ψ), v), E
         end
     end

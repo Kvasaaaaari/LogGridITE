@@ -11,6 +11,10 @@ usage:
       the matvec and expansion shares are those of the fastest rep; "ns / op" = minimum
       walltime over the weighted count of the same point on the Mac.  Exits if the points
       come from more than one host (manifest-m7.txt next to each CSV)
+options of tables and timing:
+  --panels <k>   totals over the first k panels (default 4).  A trajectory with taumax = 4 and
+                 P = 6 has the panel edges 1/8, 1/4, 1/2, 1, 2, 4, so k = 4, 5, 6 give beta = 2, 4, 8
+  --counts <csv> Mac counts that timing compares with (default ref/dm_layout_counts_mac.csv)
 
 "weighted" = products + 4.5 eigen + 10 svd/qr in multiply-adds: 9 n^3 flops for a Hermitian
 eigen decomposition and 20 m n min(m, n) for an SVD, textbook upper values.  The svd weight is
@@ -18,6 +22,7 @@ also applied to QR, and the svd/qr inside the BUG expansion is part of its share
 CSV has the column svd_n3_expand.
 """
 
+import argparse
 import csv
 import math
 import statistics
@@ -29,7 +34,6 @@ from pathlib import Path
 COUNTS = Path(__file__).with_name("dm_layout_counts_mac.csv")
 TIMING = ["wall_s", "t_matvec", "t_krylov_other", "t_factor", "t_env", "t_expand", "t_basis", "t_trunc"]
 EIG, SVD = 4.5, 10.0
-PANELS = 4
 SKIP = ("bug0", "bugF")  # shown in the table, not used as the BUG arm at equal error
 
 
@@ -51,23 +55,23 @@ def merge(out, paths):
             w.writerow({**r, **dict.fromkeys(TIMING, "")})
 
 
-def complete(rows, name):
-    """Rows of one trajectory in panel order, or None if a panel is missing."""
-    rows = sorted(rows, key=lambda r: int(r["panel"]))
+def complete(rows, name, npanels):
+    """The first npanels rows of one trajectory in panel order, or None if one is missing."""
+    rows = sorted((r for r in rows if int(r["panel"]) <= npanels), key=lambda r: int(r["panel"]))
     panels = [int(r["panel"]) for r in rows]
     if len(set(panels)) != len(panels):
         sys.exit(f"{name}: a panel appears twice, two runs share one rep number")
-    return rows if len(panels) == PANELS else None
+    return rows if len(panels) == npanels else None
 
 
-def points(rows):
+def points(rows, npanels=4):
     """{(L, layout, method, n, cutoff): totals over the panels}; unfinished runs are left out."""
     groups = defaultdict(list)
     for r in rows:
         groups[(int(r["L"]), r["layout"], r["method"], int(r["n"]), float(r["cutoff"]))].append(r)
     out = {}
     for key, group in groups.items():
-        v = complete(group, key)
+        v = complete(group, key, npanels)
         if v is None:
             continue
 
@@ -113,8 +117,8 @@ def equal_error(pts, L, key, fmt, errors):
         print(f"| {eps:.1e} | " + " | ".join(cells) + " |")
 
 
-def tables(path):
-    pts = points(read([path]))
+def tables(path, npanels=4):
+    pts = points(read([path]), npanels)
     for L in sorted({k[0] for k in pts}):
         print(f"\n### L = {L}\n")
         print("| method | $n$ | cutoff | layout | max err | $\\chi$ | $\\gamma$ | matvecs | products | eigen | svd/qr | weighted | expansion |")
@@ -150,16 +154,16 @@ def provenance(paths):
     return f"{len(paths)} files, " + ", ".join(f"{k} {'/'.join(sorted(v))}" for k, v in seen.items())
 
 
-def timing(paths):
+def timing(paths, npanels=4, counts=COUNTS):
     print(provenance(paths) + "\n")
     reps = defaultdict(lambda: defaultdict(list))
     for r in read(paths):
         reps[(int(r["L"]), r["layout"], r["method"], int(r["n"]), float(r["cutoff"]))][r["rep"]].append(r)
-    mac, pts, change = points(read([COUNTS])), {}, defaultdict(float)
+    mac, pts, change = points(read([counts]), npanels), {}, defaultdict(float)
     print("| L | layout | method | $n$ | cutoff | max err | reps | min s | median s | matvec | expansion | ns / op |")
     print("|" + "---|" * 12)
     for k in sorted(reps):
-        full = [v for v in (complete(g, (k, rep)) for rep, g in reps[k].items()) if v]
+        full = [v for v in (complete(g, (k, rep), npanels) for rep, g in reps[k].items()) if v]
         if not full:
             continue
         wall = [sum(float(r["wall_s"]) for r in v) for v in full]
@@ -186,12 +190,17 @@ def timing(paths):
 
 
 if __name__ == "__main__":
-    mode, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
-    if mode == "merge" and len(args) >= 2:
-        merge(args[0], args[1:])
-    elif mode == "tables":
-        tables(args[0] if args else COUNTS)
-    elif mode == "timing" and args:
-        timing(args)
+    ap = argparse.ArgumentParser(usage=__doc__)
+    ap.add_argument("mode", choices=("merge", "tables", "timing"))
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--panels", type=int, default=4)
+    ap.add_argument("--counts", default=COUNTS)
+    a = ap.parse_args()
+    if a.mode == "merge" and len(a.files) >= 2:
+        merge(a.files[0], a.files[1:])
+    elif a.mode == "tables" and len(a.files) <= 1:
+        tables(a.files[0] if a.files else COUNTS, a.panels)
+    elif a.mode == "timing" and a.files:
+        timing(a.files, a.panels, a.counts)
     else:
         sys.exit(__doc__)
