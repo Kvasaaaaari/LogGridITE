@@ -156,7 +156,9 @@ hygiene 0 issues), then `d0eafae` (`2e5ad71..d0eafae`, 2026-12-22, same thread: 
 wording notes applied; same checks and counts), then `3b22578` (`d0eafae..3b22578`,
 2026-12-22, same thread: PASS; `pytest` 97/97, `ruff` clean, hygiene 0 issues; merged as
 PR #7, `f7668dd`), then `703a64b` (`f7668dd..703a64b`, 2026-12-22, thread `t-ae06dfc2`:
-PASS WITH NITS, nits applied; `pytest` 97/97, `ruff` clean, hygiene 0 issues).  Before that:
+PASS WITH NITS, nits applied; `pytest` 97/97, `ruff` clean, hygiene 0 issues), then
+`6cfdd55` (`b798c25..6cfdd55`, 2026-12-22, same thread: PASS WITH NITS; the $\beta = 32$
+Monte Carlo point was rerun because of its warm-up nit; same checks and counts).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 
@@ -211,7 +213,8 @@ through the user: REVISE, R-34–R-42).
 - **R-50** Ask the authors of arXiv:2606.02930 (user, by email) which collapse basis
   their Fig. 3 chains use and whether $N_\uparrow$, $N_\downarrow$ stay fixed.  Our suppression
   at $U = 8$ is larger than theirs by `3.3`–`4.3σ` at $\beta = 2, 8, 32$.  A fixed sector would
-  explain $\beta = 2$ and $8$, and about half of $\beta = 32$ (`docs/metts.md` §7.4).  Low
+  explain all of it at $\beta = 2$ and $8$ and about two thirds at $\beta = 32$ (rest `1.1σ`;
+  `docs/metts.md` §7.4).  Low
   priority under D5.
 
 ## 8. Compute profile (Mac, Colab, LMU `kng`)

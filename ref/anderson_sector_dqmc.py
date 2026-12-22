@@ -30,6 +30,7 @@ BATH = Path(__file__).resolve().parent.parent / "test/mps_bench/bath_semicircula
 U = 8.0
 CHUNK = 10  # slices between two numerical stabilisations
 SPIN = np.array([1.0, -1.0])
+UDT = tuple[np.ndarray, np.ndarray, np.ndarray]  # Q, d, X of a product Q diag(d) X
 # (label, N - (N_B + 1), |N_up - N_dn|); None = summed over
 SECTORS = [
     ("N=half,M=0", 0, 0),
@@ -75,10 +76,20 @@ def exact(eps: np.ndarray, v: np.ndarray, beta: float) -> tuple[float, float]:
     return float(gc), float(fixed)
 
 
+def extend(f: UDT, b: np.ndarray) -> UDT:
+    """Factors of B Q diag(d) X as a new Q diag(d) X, by a column-pivoted QR step."""
+    q, d, x = f
+    w = (b @ q) * d[:, :, None, :]
+    order = np.argsort(-(w**2).sum(2), -1)
+    q, r = np.linalg.qr(np.take_along_axis(w, order[:, :, None, :], 3))
+    d = np.abs(np.diagonal(r, axis1=2, axis2=3))
+    return q, d, (r / d[..., None]) @ np.take_along_axis(x, order[..., None], 2)
+
+
 class Walkers:
     """Independent Markov chains of Hubbard-Stratonovich fields."""
 
-    def __init__(self, k: np.ndarray, beta: float, dtau: float, walkers: int, seed: int):
+    def __init__(self, k: np.ndarray, beta: float, dtau: float, walkers: int, seed: int, ordered: bool = False):
         self.n, self.nw = len(k), walkers
         self.slices = CHUNK * max(1, round(beta / dtau / CHUNK))
         dt = beta / self.slices
@@ -86,9 +97,13 @@ class Walkers:
         self.hop, self.hop_inv, self.half, self.half_inv = ((q * np.exp(x * dt * w)) @ q.T for x in (-1, 1, -0.5, 0.5))
         self.lam = np.arccosh(np.exp(dt * U / 2))
         self.rng = np.random.default_rng(seed)
-        self.field = self.rng.choice([-1.0, 1.0], size=(walkers, self.slices))
+        self.field = self.rng.choice([-1.0, 1.0], size=(walkers, 1 if ordered else self.slices))
+        self.field = np.broadcast_to(self.field, (walkers, self.slices)).copy()
         self.chunks = [self.chunk(c) for c in range(self.slices // CHUNK)]
-        self.g = self.green(len(self.chunks) - 1)
+        prefix = self.unit()
+        for b in self.chunks:
+            prefix = extend(prefix, b)
+        self.refresh(prefix, self.unit())
 
     def kick(self, sl: int) -> np.ndarray:
         return np.exp(self.lam * SPIN * self.field[:, sl, None])
@@ -100,22 +115,20 @@ class Walkers:
             a[:, :, 0, :] *= self.kick(sl)[:, :, None]
         return a
 
-    def udt(self, last: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Propagator over all slices ending with chunk `last`, as Q diag(D) X."""
-        m = len(self.chunks)
-        q = x = np.broadcast_to(np.eye(self.n), (self.nw, 2, self.n, self.n))
-        d = np.ones((self.nw, 2, self.n))
-        for c in range(last + 1, last + 1 + m):
-            w = (self.chunks[c % m] @ q) * d[:, :, None, :]
-            order = np.argsort(-(w**2).sum(2), -1)
-            q, r = np.linalg.qr(np.take_along_axis(w, order[:, :, None, :], 3))
-            d = np.abs(np.diagonal(r, axis1=2, axis2=3))
-            x = (r / d[..., None]) @ np.take_along_axis(x, order[..., None], 2)
-        return q, d, x
+    def unit(self) -> UDT:
+        one = np.broadcast_to(np.eye(self.n), (self.nw, 2, self.n, self.n))
+        return one, np.ones((self.nw, 2, self.n)), one
 
-    def green(self, last: int) -> np.ndarray:
+    def refresh(self, prefix: UDT, suffix: UDT) -> None:
+        """Set the propagator A = P S and G = (1 + A)^-1 from the factors of P and S^T."""
+        (qp, dp, xp), (qs, ds, xs) = prefix, suffix
+        q, d, x = extend((np.swapaxes(xs, 2, 3), ds, np.swapaxes(qs, 2, 3)), dp[..., None] * xp)
+        self.full = qp @ q, d, x
+        self.g = self.green()
+
+    def green(self) -> np.ndarray:
         """(1 + A)^-1 from the stabilised product."""
-        q, d, x = self.udt(last)
+        q, d, x = self.full
         xi, qt = np.linalg.inv(x), np.swapaxes(q, 2, 3)
         big, small = np.maximum(d, 1), np.minimum(d, 1)
         m = (qt @ xi) / big[..., None]
@@ -123,6 +136,10 @@ class Walkers:
         return xi @ np.linalg.solve(m, qt / big[..., None])
 
     def sweep(self) -> None:
+        suffix = [self.unit()]  # factors of (B_last ... B_{c+1})^T, for c counting down
+        for b in self.chunks[:0:-1]:
+            suffix.append(extend(suffix[-1], np.swapaxes(b, 2, 3)))
+        prefix = self.unit()
         for sl in range(self.slices):
             f = self.kick(sl)
             g = self.hop @ self.g @ self.hop_inv
@@ -138,14 +155,15 @@ class Walkers:
             self.field[accept, sl] *= -1
             if sl % CHUNK == CHUNK - 1:
                 self.chunks[sl // CHUNK] = self.chunk(sl // CHUNK)
-                self.g = self.green(sl // CHUNK)
+                prefix = extend(prefix, self.chunks[sl // CHUNK])
+                self.refresh(prefix, suffix.pop())
 
     def measure(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """D per walker, weight of each (N_up, N_dn), and weight times D."""
         n = self.n
         dens = 1 - (self.half @ self.g @ self.half_inv)[:, :, 0, 0]
         # 1 + z A = Q big [Q^T X^-1 / big + z small] X, so only the bracket depends on z.
-        q, d, x = self.udt(len(self.chunks) - 1)
+        q, d, x = self.full
         xi, qt = np.linalg.inv(x), np.swapaxes(q, 2, 3)
         big, small = np.maximum(d, 1), np.minimum(d, 1)
         left, right = self.half[0] @ xi, (qt @ self.half_inv[:, 0]) / big
@@ -169,9 +187,11 @@ class Walkers:
         return dens.prod(1), p[:, 0, :, None] * p[:, 1, None, :], pd[:, 0, :, None] * pd[:, 1, None, :]
 
 
-def run(k: np.ndarray, beta: float, dtau: float, walkers: int, warmup: int, sweeps: int, seed: int) -> list[dict]:
+def run(
+    k: np.ndarray, beta: float, dtau: float, walkers: int, warmup: int, sweeps: int, seed: int, ordered: bool
+) -> list[dict]:
     """Rows with D of the grand canonical ensemble and D - D_gc of each sector (1 sigma errors)."""
-    w = Walkers(k, beta, dtau, walkers, seed)
+    w = Walkers(k, beta, dtau, walkers, seed, ordered)
     for _ in range(warmup):
         w.sweep()
     d, p, pd = np.zeros(walkers), 0.0, 0.0
@@ -181,7 +201,8 @@ def run(k: np.ndarray, beta: float, dtau: float, walkers: int, warmup: int, swee
         d, p, pd = d + a / sweeps, p + b / sweeps, pd + c / sweeps
     num = np.arange(len(k) + 1)
     total, m = np.add.outer(num, num) - len(k), np.abs(np.subtract.outer(num, num))
-    base = {"N_B": len(k) - 1, "beta": beta, "dtau": beta / w.slices, "seed": seed, "walkers": walkers, "sweeps": sweeps}
+    base = {"N_B": len(k) - 1, "beta": beta, "dtau": beta / w.slices, "seed": seed, "walkers": walkers}
+    base |= {"start": "ordered" if ordered else "random", "warmup": warmup, "sweeps": sweeps}
     weight = p.mean(0)
     rows = [base | {"sector": "all", "weight": weight.sum(), "D": d.mean(), "err": d.std(ddof=1) / walkers**0.5}]
     rows[0]["var_M"] = (weight * m**2).sum()
@@ -200,7 +221,8 @@ def main() -> None:
     ap.add_argument("--beta", type=float, default=2.0)
     ap.add_argument("--dtau", type=float, default=0.05)
     ap.add_argument("--walkers", type=int, default=500)
-    ap.add_argument("--warmup", type=int, default=8)
+    ap.add_argument("--warmup", type=int, default=16, help="beta = 32 needs about 20 sweeps")
+    ap.add_argument("--ordered", action="store_true", help="start from a field constant in time, to test equilibration")
     ap.add_argument("--sweeps", type=int, default=30)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path)
@@ -213,7 +235,7 @@ def main() -> None:
         with BATH.open(encoding="utf-8") as fh:
             table = list(csv.DictReader(line for line in fh if not line.startswith("#")))
         eps, v = (np.array([float(r[c]) for r in table]) for c in ("epsilon", "V"))
-    rows = run(one_particle_matrix(eps, v), a.beta, a.dtau, a.walkers, a.warmup, a.sweeps, a.seed)
+    rows = run(one_particle_matrix(eps, v), a.beta, a.dtau, a.walkers, a.warmup, a.sweeps, a.seed, a.ordered)
     for r in rows:
         value = f"D = {r['D']:.6f}" if "D" in r else f"D - D_gc = {r['D_minus_all']:+.2e}"
         print(f"{r['sector']:>14}  weight {r['weight']:.4f}  {value} +- {r['err']:.1e}")

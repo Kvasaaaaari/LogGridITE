@@ -556,14 +556,15 @@ symmetry the leading effect is quadratic,
 
 $$
 D(M) \approx D_{M=0} - \kappa M^2, \qquad
-D_{\mathrm{sector}} - D_{\mathrm{gc}} \approx \kappa\,\langle M^2\rangle .
+D_{M=0} - D_{\mathrm{gc}} \approx \kappa\,\langle M^2\rangle .
 $$
 
-Fixing $M = 0$ removes the states with $M \ne 0$, which raises $D$ and lowers $s$: the sign seen in the table.  Fluctuations of $N$ matter much less, because
-$U$ suppresses the charge response of the impurity.  The effect vanishes for
-$T \to 0$, where only the ground-state sector is left, and for an infinite bath, where one
-unit of $M$ costs nothing.  The bath fit replaces a grand canonical continuum, so the
-grand canonical average is the one that represents the original impurity model.
+Fixing $M = 0$ removes the states with $M \ne 0$, which raises $D$ and lowers $s$: the
+sign seen in the table.  Fixing $N = 30$ as well adds less than `10%`, because $U$
+suppresses the charge response of the impurity.  The effect vanishes for $T \to 0$, where
+only the ground-state sector is left, and for an infinite bath, where one unit of $M$
+costs nothing.  The bath fit replaces a grand canonical continuum, so the grand canonical
+average is the one that represents the original impurity model.
 
 **Check without MPS.**  [`ref/anderson_sector_dqmc.py`](../ref/anderson_sector_dqmc.py)
 computes both averages for the same 29-site bath by determinant quantum Monte Carlo.  It
@@ -572,20 +573,24 @@ agrees with exact diagonalisation at $N_B = 3$ ($\beta = 2$, $8$).  Errors are `
 
 | $\beta$ | $D_{\mathrm{sector}} - D_{\mathrm{gc}}$ | $M = 0$ only, any $N$ | $\kappa\langle M^2\rangle$ | $D_{\mathrm{paper}} - D_{\mathrm{ours}}$ | Left unexplained |
 |---|---|---|---|---|---|
-| 2 | `(8.8 ± 0.1)e-4` | `8.1e-4` | `8.0e-4` | `(8.0 ± 2.0)e-4` | `-0.4σ` |
-| 8 | `(3.3 ± 0.1)e-4` | `3.2e-4` | `3.0e-4` | `(3.6 ± 0.8)e-4` | `+0.4σ` |
-| 32 | `(3.0 ± 0.7)e-5` | `2.9e-5` | `2.7e-5` | `(6.6 ± 2.0)e-5` | `+1.7σ` |
+| 2 | `(8.9 ± 0.1)e-4` | `8.1e-4` | `8.1e-4` | `(8.0 ± 2.0)e-4` | `-0.5σ` |
+| 8 | `(3.4 ± 0.1)e-4` | `3.2e-4` | `3.0e-4` | `(3.6 ± 0.8)e-4` | `+0.3σ` |
+| 32 | `(4.4 ± 0.4)e-5` | `4.4e-5` | `4.0e-5` | `(6.6 ± 2.0)e-5` | `+1.1σ` |
 
 $\kappa$ comes from the sectors $M = 0$ and $|M| = 2$ at $N = 30$; $|M| = 4$ gives the
 same value within `3%`.
 
-- At $\beta = 2$ and $8$ the ensemble accounts for the whole difference.  Our suppression
-  moved to the fixed sector is `39.43%` and `10.20%`, against `39.57%` and `10.15%`.
-- At $\beta = 32$ it accounts for about half.  The rest is `1.7σ`, so this point neither
-  confirms nor excludes the explanation.
+- At $\beta = 2$ and $8$ a fixed sector would account for the whole difference.  Our
+  suppression moved to that sector is `39.41%` and `10.19%`, against `39.57%` and
+  `10.15%` in the paper.
+- At $\beta = 32$ it would account for about two thirds (`0.974%` against `0.936%`).  The
+  rest is `1.1σ`, so the point is compatible with the explanation but tests it weakly.
 - $\beta = 128$ and $256$ were not computed.
-- Halving the Monte Carlo time step from `0.1` to `0.05` changes the difference by about
-  `1σ` at $\beta = 2$ and $8$; at $\beta = 32$ only `0.1` was run.
+- Halving the Monte Carlo time step from `0.1` to `0.05` changes the first column by less
+  than `5%` at $\beta = 2$ and $8$; at $\beta = 32$ only `0.1` was run.
+- Chains started from a random field and from a field constant in time agree within
+  `1.5σ` at every $\beta$.  At $\beta = 32$ this needs about 20 warm-up sweeps (30 were
+  used).
 
 A Z-only chain of our own code, started in the ground-state sector, would test the
 mechanism inside METTS, but not what the paper did.
@@ -800,7 +805,8 @@ $\beta = 128$ (runs §4) without a relevant change of $D$.
    $E_0$ corrections (§7.2).
 5. **Dense-X cap at $\beta = 256$:** checked on one trajectory only (§8.1).
 6. **Difference from the paper:** our suppression is larger; a fixed particle number in
-   the paper would explain $\beta = 2$ and $8$, but this is not confirmed (§7.4, R-50).
+   the paper would explain it within the errors at $\beta = 2$, $8$ and $32$, but this is
+   not confirmed (§7.4, R-50).
 7. **Driver issues R-49** ([`STATUS.md`](../STATUS.md) §7): among them, the pole gate
    reports `PASS` when no row carries the ratio.
 
