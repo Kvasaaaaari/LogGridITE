@@ -383,7 +383,8 @@ Then Claude verifies, writes `docs/metts.md` §7.5 / §7.x and commits.
 
 Reviewed by Antigravity on `t-e4b45809` (2026-12-22): 9.1 **PASS**, 9.2 **PASS WITH
 NITS** (clarifications of the rule, applied below; commands unchanged).  **Submitted
-by the user 2026-12-22:** `18850237` (9.1), `18850238` (9.2).  Both jobs run from the existing worktree at `fe29218`; the stages and the sbatch file are
+by the user 2026-12-22:** `18850237` (9.1), `18850238` (9.2); done, results in
+[`docs/metts.md`](docs/metts.md) §7.7.  Both jobs run from the existing worktree at `fe29218`; the stages and the sbatch file are
 unchanged since then.  They are independent and can run at the same time.
 
 ### 9.0 Preparation (fresh login shell)
