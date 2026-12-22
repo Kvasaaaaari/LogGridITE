@@ -6,7 +6,9 @@ usage:
   uv run python ref/dm_layout_summary.py tables [<counts.csv>]
       Markdown table per L and the operation counts at equal error
   uv run python ref/dm_layout_summary.py timing <panels.csv>...
-      min / median walltime over the reps of every point (kng, dmlayout stage)
+      min / median walltime over the reps of every point (kng, dmlayout stage), the
+      minimum walltime at equal error, and the largest change of err against the Mac counts;
+      "ns / op" = minimum walltime over the weighted count of the same point on the Mac
 
 "weighted" = products + 4.5 eigen + 10 svd/qr in multiply-adds: 9 n^3 flops for a Hermitian
 eigen decomposition and 20 m n min(m, n) for an SVD, textbook upper values.
@@ -82,6 +84,20 @@ def cost_at(pts, eps, key):
     return None
 
 
+def equal_error(pts, L, key, fmt, errors):
+    """Markdown table of the cost `key` at equal error, linsolve and BUG in both layouts."""
+    print("| max err | linsolve inter | BUG inter | linsolve super | BUG super |")
+    print("|" + "---|" * 5)
+    for eps in errors:
+        cells = []
+        for lay in ("inter", "super"):
+            for bug in (False, True):
+                sel = [p for k, p in pts.items() if k[:2] == (L, lay) and k[2].startswith("bug") == bug and k[2] not in SKIP]
+                c = cost_at(sel, eps, key)
+                cells.append("–" if c is None else format(c, fmt))
+        print(f"| {eps:.1e} | " + " | ".join(cells) + " |")
+
+
 def tables(path):
     pts = points(read([path]))
     for L in sorted({k[0] for k in pts}):
@@ -100,33 +116,37 @@ def tables(path):
             )
         for key in ("products", "weighted"):
             print(f"\n{key} at equal error (interpolated)\n")
-            print("| max err | linsolve inter | BUG inter | linsolve super | BUG super |")
-            print("|" + "---|" * 5)
-            for eps in (2e-2, 1e-2, 7e-3, 5e-3, 3e-3, 2e-3, 1.2e-3):
-                cells = []
-                for lay in ("inter", "super"):
-                    for bug in (False, True):
-                        sel = [p for k, p in pts.items() if k[:2] == (L, lay) and k[2].startswith("bug") == bug and k[2] not in SKIP]
-                        c = cost_at(sel, eps, key)
-                        cells.append("–" if c is None else f"{c:.2e}")
-                print(f"| {eps:.1e} | " + " | ".join(cells) + " |")
+            equal_error(pts, L, key, ".2e", (2e-2, 1e-2, 7e-3, 5e-3, 3e-3, 2e-3, 1.2e-3))
 
 
 def timing(paths):
     reps = defaultdict(lambda: defaultdict(list))
     for r in read(paths):
         reps[(int(r["L"]), r["layout"], r["method"], int(r["n"]), float(r["cutoff"]))][r["rep"]].append(r)
-    print("| L | layout | method | $n$ | cutoff | max err | reps | min s | median s | expansion |")
-    print("|" + "---|" * 10)
+    mac, pts, change = points(read([COUNTS])), {}, defaultdict(float)
+    print("| L | layout | method | $n$ | cutoff | max err | reps | min s | median s | matvec | expansion | ns / op |")
+    print("|" + "---|" * 12)
     for k in sorted(reps):
         full = [v for v in reps[k].values() if len(v) == PANELS]
         if not full:
             continue
         wall = [sum(float(r["wall_s"]) for r in v) for v in full]
-        share = sum(float(r["t_expand"]) for v in full for r in v) / sum(wall)
+        share = {t: 100 * sum(float(r[t]) for v in full for r in v) / sum(wall) for t in ("t_matvec", "t_expand")}
         err = max(float(r["err"]) for r in full[0])
+        pts[k] = {"err": err, "wall": min(wall)}
+        per_op = "–"
+        if k in mac:
+            per_op = f"{1e9 * min(wall) / mac[k]['weighted']:.1f}"
+            arm = "BUG" if k[2].startswith("bug") else "linsolve"
+            change[arm] = max(change[arm], abs(err / mac[k]["err"] - 1))
         print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | {k[4]:.0e} | {err:.2e} | {len(wall)} "
-              f"| {min(wall):.2f} | {statistics.median(wall):.2f} | {100 * share:.0f} % |")
+              f"| {min(wall):.1f} | {statistics.median(wall):.1f} | {share['t_matvec']:.0f} % "
+              f"| {format(share['t_expand'], '.0f') + ' %' if k[2].startswith('bug') else '–'} | {per_op} |")
+    for L in sorted({k[0] for k in pts}):
+        print(f"\nL = {L}: minimum walltime in s at equal error (interpolated)\n")
+        equal_error(pts, L, "wall", ".1f", (8e-3, 6e-3, 5e-3, 3e-3, 2e-3, 1.2e-3))
+    print("\nlargest relative change of max err against the Mac: "
+          + ", ".join(f"{a} {c:.1e}" for a, c in sorted(change.items())))
 
 
 if __name__ == "__main__":

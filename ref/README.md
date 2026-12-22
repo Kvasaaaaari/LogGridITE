@@ -27,7 +27,7 @@ part of the production path.  Production code lives in
 | `dm_layout_time.sh` | sequential timed reps of a `dm_layout_probe.jl` job list; run by the `dmlayout` stage of `hpc/paper_samenode.sbatch` |
 | `dm_layout_time_jobs.txt` | the timed points of the layout probe |
 | `dm_layout_counts_mac.csv` | errors and operation counts of the layout probe on the Mac, $L = 6$ and $12$ (timing columns empty) |
-| `dm_layout_summary.py` | tables of [`../reports/m8-dm-layout-2026-12-22.md`](../reports/m8-dm-layout-2026-12-22.md) from the counts, and min / median walltimes from the `dmlayout` stage |
+| `dm_layout_summary.py` | tables of [`../reports/m8-dm-layout-2026-12-22.md`](../reports/m8-dm-layout-2026-12-22.md) from the counts, and min / median walltimes and times at equal error from the `dmlayout` stage |
 | `probe_solver_diag.jl` | replay of a METTS Dense-X trapezoid trajectory with solver diagnostics over `krylovdim` × `gmres_maxiter` × `nsweeps` arms (stage `probe_solver_diag` of `hpc/anderson_metts.sbatch`; report §7 a) |
 | `tdvp_backstep_probe.jl` | one 2TDVP step of growing $\Delta\tau$ on $L = 8$ Heisenberg: the backward one-site substep amplifies the upper spectrum in imaginary time (report §6.1) |
 | `telum_t4_payoff.jl` | TELUM-1 T4, Telum SU(2) and U(1) arms (`julia --project=env/telum`): Heisenberg $L = 32$ and Hubbard $L = 8$ DMRG at equal discarded weight, per sweep D, χ, discarded weight, matvecs and Telum cost counters; `T4_TIMING=1` / `T4_BLAS=openblas` for the `telumt4` stage of `hpc/paper_samenode.sbatch` ([`../docs/telum_migration.md`](../docs/telum_migration.md) §9.2) |

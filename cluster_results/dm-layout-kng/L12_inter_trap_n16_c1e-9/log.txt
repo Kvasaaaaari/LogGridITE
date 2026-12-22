@@ -1,0 +1,3 @@
+RUN L=12 inter trap   n=16 cut=1e-09 rep=1 panels=4 wall=347.94 max_err=4.39e-03 |dE|=8.2e-04 chi=134 chi_exp=130 gamma(last)=1.00 chi_aux=134 nmatvec=42957 macs=NaN ceil=0.00 rss=1599 MiB
+RUN L=12 inter trap   n=16 cut=1e-09 rep=2 panels=4 wall=353.27 max_err=4.39e-03 |dE|=8.2e-04 chi=134 chi_exp=130 gamma(last)=1.00 chi_aux=134 nmatvec=42957 macs=NaN ceil=0.00 rss=1623 MiB
+RUN L=12 inter trap   n=16 cut=1e-09 rep=3 panels=4 wall=355.03 max_err=4.39e-03 |dE|=8.2e-04 chi=134 chi_exp=130 gamma(last)=1.00 chi_aux=134 nmatvec=42957 macs=NaN ceil=0.00 rss=1625 MiB
