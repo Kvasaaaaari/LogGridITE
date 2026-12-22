@@ -28,7 +28,7 @@ part of the production path.  Production code lives in
 | `dm_layout_time_jobs.txt` | the timed points of the layout probe |
 | `dm_layout_counts_mac.csv` | errors and operation counts of the layout probe on the Mac, $L = 6$ and $12$ (timing columns empty) |
 | `dm_layout_recount_mac.csv` | second Mac run of the BUG points, with the svd/qr of the expansion counted separately; also shows the run-to-run scatter of BUG |
-| `dm_layout_checks_mac.csv` | distances between the $L = 12$ references and first-panel residuals quoted in the report |
+| `dm_layout_checks_mac.csv` | distances between the $L = 12$ references, first-panel residuals and the DMRG seed test quoted in the report |
 | `dm_layout_summary.py` | tables of [`../reports/m8-dm-layout-2026-12-22.md`](../reports/m8-dm-layout-2026-12-22.md) from the counts, and min / median walltimes and times at equal error from the `dmlayout` stage |
 | `probe_solver_diag.jl` | replay of a METTS Dense-X trapezoid trajectory with solver diagnostics over `krylovdim` × `gmres_maxiter` × `nsweeps` arms (stage `probe_solver_diag` of `hpc/anderson_metts.sbatch`; report §7 a) |
 | `tdvp_backstep_probe.jl` | one 2TDVP step of growing $\Delta\tau$ on $L = 8$ Heisenberg: the backward one-site substep amplifies the upper spectrum in imaginary time (report §6.1) |
