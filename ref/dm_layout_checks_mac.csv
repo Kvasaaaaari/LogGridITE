@@ -1,0 +1,23 @@
+check,L,layout,settings,against,tau,quantity,value
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=4 sweeps=4 cutoff=1e-10,0.125,overlap_error,2.24e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=4 sweeps=4 cutoff=1e-10,0.25,overlap_error,4.08e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=4 sweeps=4 cutoff=1e-10,0.5,overlap_error,6.09e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=4 sweeps=4 cutoff=1e-10,1,overlap_error,7.08e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=4 cutoff=1e-11,0.125,overlap_error,1.78e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=4 cutoff=1e-11,0.25,overlap_error,2.69e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=4 cutoff=1e-11,0.5,overlap_error,3.19e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=4 cutoff=1e-11,1,overlap_error,3.89e-04
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=6 cutoff=1e-10,0.125,overlap_error,0.00e+00
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=6 cutoff=1e-10,0.25,overlap_error,0.00e+00
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=6 cutoff=1e-10,0.5,overlap_error,7.60e-08
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=6 cutoff=1e-10,1,overlap_error,0.00e+00
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=2 cutoff=1e-10 (discarded reference),0.125,overlap_error,1.45e-03
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=2 cutoff=1e-10 (discarded reference),0.25,overlap_error,2.42e-03
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=2 cutoff=1e-10 (discarded reference),0.5,overlap_error,3.11e-03
+reference,12,inter,spec6 n=2 sweeps=4 cutoff=1e-10,spec6 n=2 sweeps=2 cutoff=1e-10 (discarded reference),1,overlap_error,2.73e-03
+first panel,12,inter,spec4 n=1 sweeps=2 cutoff=1e-08,,0.125,global_rel_residual,8.78e-03
+first panel,12,inter,spec6 n=1 sweeps=2 cutoff=1e-08,,0.125,global_rel_residual,8.78e-03
+first panel,12,inter,spec6 n=1 sweeps=4 cutoff=1e-08,,0.125,global_rel_residual,5.09e-04
+first panel,12,super,spec4 n=1 sweeps=2 cutoff=1e-08,,0.125,global_rel_residual,3.92e-04
+first panel,12,super,spec6 n=1 sweeps=2 cutoff=1e-08,,0.125,global_rel_residual,4.38e-04
+first panel,12,super,spec6 n=1 sweeps=4 cutoff=1e-08,,0.125,global_rel_residual,4.38e-04

@@ -191,7 +191,8 @@ def check_naming_and_artifacts(root: Path, errors: list[str]) -> None:
 
     # cluster_results/: kebab-case campaign dirs with compare_meta.csv (Fig 1/2),
     # metts_summary.csv (full METTS campaigns), or prep probe CSVs without chains/
-    # (pre-production METTS probes), *_runs.csv (m7-*) or t4_*.csv (telum-*),
+    # (pre-production METTS probes), *_runs.csv (m7-*), t4_*.csv (telum-*) or
+    # dm_layout_panels.csv (dm-layout-*),
     # plus manifest*.txt
     cr_dir = root / "cluster_results"
     if cr_dir.exists():

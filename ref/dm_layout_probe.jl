@@ -57,6 +57,7 @@
 #
 # Not production code (AGENTS.md: experimental code lives in ref/).
 include(joinpath(@__DIR__, "m7_crossover.jl"))     # step!, _expand, provenance, open_csv
+using Random: Xoshiro
 
 const DM_MAXDIM = MAXDIM        # the cap used inside step! of ref/m7_crossover.jl
 const DM_U = parse(Float64, get(ENV, "DM_U", "4"))
@@ -145,7 +146,8 @@ function dm_model(L::Int, layout::AbstractString)
     layout in ("inter", "super") || throw(ArgumentError("unknown layout $layout"))
     ps = siteinds("Electron", L; conserve_qns = true)
     st = [isodd(j) ? "Up" : "Dn" for j in 1:L]
-    E0, _ = dmrg(MPO(ph_hubbard_opsum(L), ps), random_mps(ps, st; linkdims = 16);
+    # fixed seed: a change of E0 in the last digit moves BUG errors by several per cent
+    E0, _ = dmrg(MPO(ph_hubbard_opsum(L), ps), random_mps(Xoshiro(1), ps, st; linkdims = 16);
         nsweeps = 14, maxdim = [32, 64, 128, 256], cutoff = 1e-12, outputlevel = 0)
     anc = [ancilla(ps[j], j) for j in 1:L]
     Hphys = MPO(ph_hubbard_opsum(L), ps)
