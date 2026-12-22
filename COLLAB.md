@@ -241,3 +241,212 @@ Claude, ticket "Computational Cost Audit — Log-Grid Implicit (Trapezoid / Spec
 - PBUG (uncapped) reaches $\varepsilon = 10^{-3}$ nowhere at $n \le 64$ (closest 1.04e-3, hub8 short); its multi-core column is timed at $n = 64$, not at $\varepsilon$: 4 threads gain 1.04–1.08× [kng].  Capped BUG and truncated 1TDVP stall at 3–5e-3 on heis16 (capped PBUG reaches 1.11e-3 on heis16 short at $n = 32$), and all three stay in the product state on hub8.
 - At $\varepsilon = 10^{-5}$ the trapezoid (minima 2.7–4.3e-5) and uncapped BUG (1.3–1.7e-5) stop at a floor set by the cutoff $10^{-13}$ (report §6.6).
 - **Krylov budget** (report §4): $m_K$ grows with $\Delta\tau$; at `krylovdim = 10` it saturates silently (62–100 % of trapezoid local solves at the cap for $\Delta\tau\Lambda \gtrsim 5$) without changing max_err, global residual or $\sigma_H^2$ at two sweeps or one, up to $\Delta\tau\Lambda = 783$.  [kng] (report §4 items 6–7): in the $N_B = 29$, $\beta = 128$ METTS Dense-X late panels the production `krylovdim = 10`, one sweep, leaves 36–42 % of the solves at the cap; lifting it costs 1.15–1.20× the walltime and moves $E_{\mathrm{rel}}$ by $\le 5\times10^{-8}$ and $D$ by $\le 3.5\times10^{-9}$ (95 % CIs $\pm 3.9\times10^{-4}$, $\pm 9.1\times10^{-6}$).  At $L = 100$ spectral `fast-v2` saturates in its final sweep (68–94 %, residuals up to 9.9e-3) where its error peaks; GL $p = 6$ `hw_auto` and the trapezoid's second sweep converge.
+
+## 8. METTS-A / METTS-B kng submission ($\beta = 256$ production, $\beta = 128$ Z/X arm probe) (2026-12-21)
+
+Tickets METTS-A (`agent-bridge` `t-b3b0b3e9`) and METTS-B (`t-f3254951`), branch
+`claude/metts-zmaxdim`.  Submit from commit `fe29218`
+(`fe292181ec2a2d2536c32ea6068e70f26425516d`), reviewed by Antigravity on
+`t-e4b45809`: **PASS WITH NITS** (no blockers; the command hardening it asked for
+is applied below; code nits, R-48, fixed in the post-run commit).
+At submission, commits after `fe29218` on the branch were documentation only.
+**Done 2026-12-22:** `18814823` (production), `18814824` (aggregate), `18814825`
+(probe); results in [`docs/metts.md`](docs/metts.md) §7.5–§7.6.  The user submits;
+any change to these commands goes back to Antigravity first.  The $\beta = 256$
+`probe_solver_diag` (METTS-B step 5) is a later, separate submission once the
+chains are past step 10.
+
+### 8.0 kng preparation (login node `kng-sv-clhead04`, fresh login shell)
+
+```bash
+env | grep -E '^(ITE_|OUT=|REPO=)'          # expect no output (stale ITE_* would leak into sbatch)
+SHA=fe292181ec2a2d2536c32ea6068e70f26425516d
+cd $WORK/imaginary_time_evo && git fetch origin
+git worktree add --detach $WORK/ite-metts-zmaxdim $SHA
+cd $WORK/ite-metts-zmaxdim && git rev-parse HEAD && test -z "$(git status --porcelain)" && echo CLEAN
+mkdir -p logs                                # untracked dirs: logs/ is gitignored
+export REPO=$WORK/ite-metts-zmaxdim
+R=$SCRATCH/imaginary_time_evo/runs
+B128=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128
+CACHE=$B128/dmrg_cache_two_branch_fermion_NB29_U8.jls
+CK128=$B128/checkpoints
+OUT256=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300
+OUTZX=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-probe-zx-arms
+ls -l $CACHE $CK128/chain_00{01..16}.jls     # 1 cache + 16 checkpoints (step 50)
+test ! -e $OUT256 && test ! -e $OUTZX && echo OUT-FREE   # never resume old outputs by accident
+```
+
+If `$SCRATCH` was purged (cache or checkpoints missing), restore from the `$WORK` jls backup:
+
+```bash
+BK=/project/theorie/z/Zhiyue.Chen/backup/imaginary_time_evo-runs-jls
+find $BK -name dmrg_cache_two_branch_fermion_NB29_U8.jls -ls
+find $BK -path '*nb29-u8-b128/checkpoints*' -name 'chain_00*.jls' | sort | head -16
+mkdir -p "$B128" "$CK128"
+# copy the matching files to $CACHE and $CK128/, then compare each: cmp <backup> <copy>
+```
+
+### 8.1 β = 256 production (METTS-A), 64 chains
+
+```bash
+cd $REPO
+JARR=$(REPO=$REPO OUT=$OUT256 ITE_STAGE=metts ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_STEPS_PER_CHAIN=50 ITE_BURN_IN=10 ITE_CHECKPOINT_EVERY=1 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE \
+  sbatch --parsable --partition=cluster --array=1-64 --cpus-per-task=1 --mem=4G --time=10:00:00 \
+  --job-name=aim-metts-U8-b256 hpc/anderson_metts.sbatch); echo JARR=$JARR
+```
+
+### 8.2 Aggregate (runs when all 64 tasks exit 0)
+
+```bash
+JAGG=$(REPO=$REPO OUT=$OUT256 ITE_STAGE=aggregate ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_STEPS_PER_CHAIN=50 ITE_BURN_IN=10 ITE_DMRG_CACHE_PATH=$CACHE \
+  sbatch --parsable --partition=cluster --dependency=afterok:$JARR --cpus-per-task=1 --mem=4G \
+  --time=00:30:00 --job-name=aim-agg-U8-b256 hpc/anderson_metts.sbatch); echo JAGG=$JAGG
+```
+
+### 8.3 β = 128 Z/X arm probe (METTS-B), 16 checkpoints, in parallel with 8.1
+
+```bash
+JZX=$(REPO=$REPO OUT=$OUTZX ITE_STAGE=probe_zx_arms ITE_U=8 ITE_BETA=128 ITE_MAXDIM=200 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE ITE_PROBE_CKPT_DIR=$CK128 \
+  ITE_PROBE_BASES=z,x ITE_PROBE_N_ALT=8 ITE_PROBE_MAXDIM_QN_ALT=400 \
+  sbatch --parsable --partition=cluster --array=1-16 --cpus-per-task=1 --mem=8G --time=03:00:00 \
+  --job-name=aim-probezx-U8-b128 hpc/anderson_metts.sbatch); echo JZX=$JZX
+```
+
+### 8.4 Early check of 8.1, about 3-4 h after start (chains past step 10)
+
+```bash
+# fresh login shell: redefine the variables (JARR/JAGG from the submission output)
+REPO=$WORK/ite-metts-zmaxdim
+R=$SCRATCH/imaginary_time_evo/runs
+CACHE=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls
+OUT256=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300
+JARR=ARRAY_JOB_ID; JAGG=AGG_JOB_ID      # replace with the ids printed at submission
+cd $REPO
+QCAP=300 XCAP=200 BURN=10 ETA=0.6 ECRIT=0.069 NSTEPS=50 sh hpc/metts_early_check.sh $OUT256
+sacct -j $JARR --format=JobID%18,State%11,Elapsed,MaxRSS,NodeList%20 | grep -v -E 'COMPLETED|RUNNING|PENDING|extern|batch'
+grep -l -E '^ERROR|LoadError|OutOfMemory|slurmstepd: error' logs/aim-metts-U8-b256-${JARR}_*.out
+```
+
+- `scancel $JARR $JAGG` and report (hard failures): any task `FAILED`/`OUT_OF_MEMORY`/`NODE_FAIL`
+  or a log with a Julia `ERROR`; a task restarting repeatedly; the check prints
+  `ACTION: gate violation` (a post-burn-in step with `max_qn_shift_ratio > 0.6` or non-finite).
+- Report only, do not resubmit: `REPORT: post-burn-in QN-Z saturation above 10%`;
+  `REPORT: ... E_rel >= ecrit` (gate pass does not imply pole safety for those steps);
+  projected walltime above about 9.5 h (resume will be needed, §8.5).
+
+### 8.5 Resume (only if chains are incomplete)
+
+A task that reaches the walltime guard checkpoints and exits 0, so `JAGG` still runs; check
+`n_incomplete` in `$OUT256/metts_summary.csv`, or list incomplete chains directly:
+
+```bash
+# fresh login shell: redefine the variables (JARR/JAGG from the submission output)
+REPO=$WORK/ite-metts-zmaxdim
+R=$SCRATCH/imaginary_time_evo/runs
+CACHE=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls
+OUT256=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300
+JARR=ARRAY_JOB_ID; JAGG=AGG_JOB_ID      # replace with the ids printed at submission
+IDS=$(for i in $(seq 1 64); do f=$(printf "$OUT256/chains/chain_%04d.csv" $i); \
+  if [ ! -f "$f" ] || [ $(($(wc -l < "$f") - 1)) -lt 50 ]; then echo $i; fi; done | paste -sd, -); echo IDS=$IDS
+```
+
+Resubmit exactly those ids with §8.1's environment (stage `metts` resumes from
+`checkpoints/chain_%04d.jls`), then a new aggregate (`scancel $JAGG` first if it is still pending):
+
+```bash
+cd $REPO
+JRES=$(REPO=$REPO OUT=$OUT256 ITE_STAGE=metts ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_STEPS_PER_CHAIN=50 ITE_BURN_IN=10 ITE_CHECKPOINT_EVERY=1 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE \
+  sbatch --parsable --partition=cluster --array=$IDS --cpus-per-task=1 --mem=4G --time=10:00:00 \
+  --job-name=aim-metts-U8-b256 hpc/anderson_metts.sbatch); echo JRES=$JRES
+REPO=$REPO OUT=$OUT256 ITE_STAGE=aggregate ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_STEPS_PER_CHAIN=50 ITE_BURN_IN=10 ITE_DMRG_CACHE_PATH=$CACHE \
+  sbatch --partition=cluster --dependency=afterok:$JRES --cpus-per-task=1 --mem=4G \
+  --time=00:30:00 --job-name=aim-agg-U8-b256 hpc/anderson_metts.sbatch
+```
+
+### 8.6 After the runs
+
+Copy results per `STATUS.md` §8 (one side only; `rsync ... --exclude '*.jls' --exclude 'checkpoints/'`,
+`sacct.txt` next to the data), refresh the `$WORK` jls backup with the new `checkpoints/`.
+Then Claude verifies, writes `docs/metts.md` §7.5 / §7.x and commits.
+
+## 9. $\beta = 256$ follow-up probes: solver check and time-step check (2026-12-22)
+
+Reviewed by Antigravity on `t-e4b45809` (2026-12-22): 9.1 **PASS**, 9.2 **PASS WITH
+NITS** (clarifications of the rule, applied below; commands unchanged).  **Submitted
+by the user 2026-12-22:** `18850237` (9.1), `18850238` (9.2); done, results in
+[`docs/metts.md`](docs/metts.md) §7.7.  Both jobs run from the existing worktree at `fe29218`; the stages and the sbatch file are
+unchanged since then.  They are independent and can run at the same time.
+
+### 9.0 Preparation (fresh login shell)
+
+```bash
+env | grep -E '^(ITE_|OUT=|REPO=)'          # expect no output
+REPO=$WORK/ite-metts-zmaxdim
+R=$SCRATCH/imaginary_time_evo/runs
+CACHE=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls
+CK256=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300/checkpoints
+OUTSD=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-solver-diag
+OUTTS=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-probe-zx-arms
+cd $REPO && git rev-parse HEAD && test -z "$(git status --porcelain)" && echo CLEAN
+# expect fe292181ec2a2d2536c32ea6068e70f26425516d and CLEAN
+ls -l $CACHE $CK256/chain_00{01..32}.jls     # 1 cache + 32 checkpoints
+test ! -e $OUTSD && test ! -e $OUTTS && echo OUT-FREE
+```
+
+### 9.1 Solver check (METTS-B step 5), 2 tasks
+
+```bash
+JSD=$(REPO=$REPO OUT=$OUTSD ITE_STAGE=probe_solver_diag ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE ITE_PROBE_CKPT_DIR=$CK256 \
+  ITE_PROBE_KDS=10,20,40 ITE_PROBE_MAXITERS=1 ITE_PROBE_NSWEEPS=1,2 \
+  sbatch --parsable --partition=cluster --array=1-2 --cpus-per-task=1 --mem=8G --time=10:00:00 \
+  --job-name=aim-sdiag-U8-b256 hpc/anderson_metts.sbatch); echo JSD=$JSD
+```
+
+### 9.2 Time-step check, 32 tasks (requested by the user 2026-12-22)
+
+Question: does the $\beta = 256$ suppression, $D(0) - D = 8.43\times 10^{-6}$ (§7.5 of
+`docs/metts.md`), survive a finer time step?  Same probe as `18814825`, from the
+step-50 checkpoints of chains 1–32.
+
+```bash
+JTS=$(REPO=$REPO OUT=$OUTTS ITE_STAGE=probe_zx_arms ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE ITE_PROBE_CKPT_DIR=$CK256 \
+  ITE_PROBE_BASES=z,x ITE_PROBE_N_ALT=8 ITE_PROBE_MAXDIM_QN_ALT=400 \
+  sbatch --parsable --partition=cluster --array=1-32 --cpus-per-task=1 --mem=8G --time=03:00:00 \
+  --job-name=aim-probezx-U8-b256 hpc/anderson_metts.sbatch); echo JTS=$JTS
+```
+
+- **Rule fixed before the run.**  Per task, average the paired $\Delta D$ (`n = 8` minus
+  `n = 4`) of the Z and the X step: column `dD_vs_prod` of arms `z_n8` and `x_n8`
+  (production caps), not `z_ref`.  A task with either arm `status != ok` is left out
+  and counted in the report.  With mean $m$ and standard error $s$ over the 32
+  tasks, take $b = \tfrac43 m$, $\sigma_b = \tfrac43 s$ (second-order trapezoid,
+  extrapolated to zero step).  The corrected significance is
+  $(8.43\times 10^{-6} - b) / \sqrt{(2.48\times 10^{-6})^2 + \sigma_b^2}$: `>= 3`
+  suppression stands, `2–3` weak evidence, `< 2` not established.
+- **Also reported.**  $D(0) - D$ leaves out the finite-sweep tail of $D(0)$
+  ($\lesssim 6\times 10^{-7}$, `docs/metts.md` §7.5); near a boundary (`2` or `3`) the
+  result is given with and without it.  `z_n8`, `x_n8`, `z_mdqn400` and the
+  next-collapse bound $\sqrt{1 - F}\,\times$ ($D$ range) are reported separately next
+  to $b$.
+- **Expected precision.**  At $\beta = 128$ the same average scatters by `1.9e-6` per
+  task, which would give $s \approx 3\times 10^{-7}$ for 32 tasks.
+- **Limits.**  The initial states are fixed, so a change of the collapse
+  probabilities is not measured (`docs/metts.md` §7.6).  The order `2` is assumed, not
+  tested, since only `n = 4` and `8` are run.
+- **Cost.**  Arm costs of `18814825` scaled with the logged $\beta = 256$ step times:
+  mean `0.7 h` per task, `1.4 h` on the slowest node seen, plus start-up; about
+  `25 core-h`.  MaxRSS of `18814825` was `1.62 GiB`.

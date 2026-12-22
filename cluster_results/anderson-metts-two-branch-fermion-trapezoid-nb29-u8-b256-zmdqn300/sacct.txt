@@ -1,0 +1,197 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+          18814824      aim-agg-U8-b256   COMPLETED   00:01:24  00:38.386                  th-cl-rome04n4 
+    18814824.batch                batch   COMPLETED   00:01:24  00:38.384    392672K       th-cl-rome04n4 
+   18814824.extern               extern   COMPLETED   00:01:24  00:00.001          0       th-cl-rome04n4 
+        18814823_1    aim-metts-U8-b256   COMPLETED   03:15:53   03:15:44                 usm-cl-1116cs02 
+  18814823_1.batch                batch   COMPLETED   03:15:53   03:15:44   2183164K      usm-cl-1116cs02 
+ 18814823_1.extern               extern   COMPLETED   03:15:53  00:00.001          0      usm-cl-1116cs02 
+        18814823_2    aim-metts-U8-b256   COMPLETED   03:16:27   03:16:18                 usm-cl-1116cs02 
+  18814823_2.batch                batch   COMPLETED   03:16:27   03:16:18   2138340K      usm-cl-1116cs02 
+ 18814823_2.extern               extern   COMPLETED   03:16:27  00:00.001          0      usm-cl-1116cs02 
+        18814823_3    aim-metts-U8-b256   COMPLETED   04:38:25   04:37:36                  th-cl-262h02n4 
+  18814823_3.batch                batch   COMPLETED   04:38:25   04:37:36   1710056K       th-cl-262h02n4 
+ 18814823_3.extern               extern   COMPLETED   04:38:25  00:00.001          0       th-cl-262h02n4 
+        18814823_4    aim-metts-U8-b256   COMPLETED   04:12:51   04:12:28                  th-cl-262h03n2 
+  18814823_4.batch                batch   COMPLETED   04:12:51   04:12:28   1647416K       th-cl-262h03n2 
+ 18814823_4.extern               extern   COMPLETED   04:12:51  00:00.001          0       th-cl-262h03n2 
+        18814823_5    aim-metts-U8-b256   COMPLETED   04:13:06   04:12:48                  th-cl-262h03n2 
+  18814823_5.batch                batch   COMPLETED   04:13:06   04:12:48   1732624K       th-cl-262h03n2 
+ 18814823_5.extern               extern   COMPLETED   04:13:06  00:00.001          0       th-cl-262h03n2 
+        18814823_6    aim-metts-U8-b256   COMPLETED   04:20:53   04:20:27                  th-cl-262h04n1 
+  18814823_6.batch                batch   COMPLETED   04:20:53   04:20:27   1706484K       th-cl-262h04n1 
+ 18814823_6.extern               extern   COMPLETED   04:20:53  00:00.001          0       th-cl-262h04n1 
+        18814823_7    aim-metts-U8-b256   COMPLETED   07:02:10   06:59:10                  th-cl-naples04 
+  18814823_7.batch                batch   COMPLETED   07:02:10   06:59:10   1792688K       th-cl-naples04 
+ 18814823_7.extern               extern   COMPLETED   07:02:10  00:00.002          0       th-cl-naples04 
+        18814823_8    aim-metts-U8-b256   COMPLETED   06:35:39   06:32:55                 cip-cl-compute9 
+  18814823_8.batch                batch   COMPLETED   06:35:39   06:32:55   1633868K      cip-cl-compute9 
+ 18814823_8.extern               extern   COMPLETED   06:35:39  00:00.002          0      cip-cl-compute9 
+        18814823_9    aim-metts-U8-b256   COMPLETED   04:31:47   04:31:09                  th-cl-262h01n1 
+  18814823_9.batch                batch   COMPLETED   04:31:47   04:31:09   1751976K       th-cl-262h01n1 
+ 18814823_9.extern               extern   COMPLETED   04:31:47  00:00.001          0       th-cl-262h01n1 
+       18814823_10    aim-metts-U8-b256   COMPLETED   04:35:04   04:34:30                  th-cl-262h01n1 
+ 18814823_10.batch                batch   COMPLETED   04:35:04   04:34:30   1743968K       th-cl-262h01n1 
+18814823_10.extern               extern   COMPLETED   04:35:04  00:00.001          0       th-cl-262h01n1 
+       18814823_11    aim-metts-U8-b256   COMPLETED   04:29:21   04:28:46                  th-cl-262h01n1 
+ 18814823_11.batch                batch   COMPLETED   04:29:21   04:28:46   1677880K       th-cl-262h01n1 
+18814823_11.extern               extern   COMPLETED   04:29:21  00:00.001          0       th-cl-262h01n1 
+       18814823_12    aim-metts-U8-b256   COMPLETED   06:18:56   06:18:13                  th-cl-262h06n1 
+ 18814823_12.batch                batch   COMPLETED   06:18:56   06:18:13   1854952K       th-cl-262h06n1 
+18814823_12.extern               extern   COMPLETED   06:18:57  00:00.002          0       th-cl-262h06n1 
+       18814823_13    aim-metts-U8-b256   COMPLETED   06:15:47   06:15:07                  th-cl-262h06n1 
+ 18814823_13.batch                batch   COMPLETED   06:15:47   06:15:07   1895200K       th-cl-262h06n1 
+18814823_13.extern               extern   COMPLETED   06:15:47  00:00.002          0       th-cl-262h06n1 
+       18814823_14    aim-metts-U8-b256   COMPLETED   04:35:56   04:35:13                  th-cl-262h06n2 
+ 18814823_14.batch                batch   COMPLETED   04:35:56   04:35:13   1820400K       th-cl-262h06n2 
+18814823_14.extern               extern   COMPLETED   04:35:56  00:00.001          0       th-cl-262h06n2 
+       18814823_15    aim-metts-U8-b256   COMPLETED   04:37:54   04:37:10                  th-cl-262h06n2 
+ 18814823_15.batch                batch   COMPLETED   04:37:54   04:37:10   1743412K       th-cl-262h06n2 
+18814823_15.extern               extern   COMPLETED   04:37:54  00:00.001          0       th-cl-262h06n2 
+       18814823_16    aim-metts-U8-b256   COMPLETED   04:43:35   04:42:49                  th-cl-262h06n2 
+ 18814823_16.batch                batch   COMPLETED   04:43:35   04:42:49   1753392K       th-cl-262h06n2 
+18814823_16.extern               extern   COMPLETED   04:43:35  00:00.001          0       th-cl-262h06n2 
+       18814823_17    aim-metts-U8-b256   COMPLETED   04:37:12   04:36:29                  th-cl-262h06n2 
+ 18814823_17.batch                batch   COMPLETED   04:37:12   04:36:29   1649172K       th-cl-262h06n2 
+18814823_17.extern               extern   COMPLETED   04:37:12  00:00.001          0       th-cl-262h06n2 
+       18814823_18    aim-metts-U8-b256   COMPLETED   04:40:48   04:40:03                  th-cl-262h06n2 
+ 18814823_18.batch                batch   COMPLETED   04:40:48   04:40:03   1758528K       th-cl-262h06n2 
+18814823_18.extern               extern   COMPLETED   04:40:48  00:00.001          0       th-cl-262h06n2 
+       18814823_19    aim-metts-U8-b256   COMPLETED   04:35:52   04:35:08                  th-cl-262h06n2 
+ 18814823_19.batch                batch   COMPLETED   04:35:52   04:35:08   1685656K       th-cl-262h06n2 
+18814823_19.extern               extern   COMPLETED   04:35:52  00:00.001          0       th-cl-262h06n2 
+       18814823_20    aim-metts-U8-b256   COMPLETED   04:40:49   04:40:04                  th-cl-262h06n2 
+ 18814823_20.batch                batch   COMPLETED   04:40:49   04:40:04   1712308K       th-cl-262h06n2 
+18814823_20.extern               extern   COMPLETED   04:40:49  00:00.001          0       th-cl-262h06n2 
+       18814823_21    aim-metts-U8-b256   COMPLETED   04:37:26   04:36:41                  th-cl-262h06n2 
+ 18814823_21.batch                batch   COMPLETED   04:37:26   04:36:41   1810032K       th-cl-262h06n2 
+18814823_21.extern               extern   COMPLETED   04:37:26  00:00.001          0       th-cl-262h06n2 
+       18814823_22    aim-metts-U8-b256   COMPLETED   04:45:46   04:44:58                  th-cl-262h06n2 
+ 18814823_22.batch                batch   COMPLETED   04:45:46   04:44:58   1689236K       th-cl-262h06n2 
+18814823_22.extern               extern   COMPLETED   04:45:46   00:00:00          0       th-cl-262h06n2 
+       18814823_23    aim-metts-U8-b256   COMPLETED   04:37:06   04:36:20                  th-cl-262h06n2 
+ 18814823_23.batch                batch   COMPLETED   04:37:06   04:36:20   1664568K       th-cl-262h06n2 
+18814823_23.extern               extern   COMPLETED   04:37:06  00:00.001          0       th-cl-262h06n2 
+       18814823_24    aim-metts-U8-b256   COMPLETED   05:14:49   05:13:50                  th-cl-262h06n2 
+ 18814823_24.batch                batch   COMPLETED   05:14:49   05:13:50   1836360K       th-cl-262h06n2 
+18814823_24.extern               extern   COMPLETED   05:14:49  00:00.001          0       th-cl-262h06n2 
+       18814823_25    aim-metts-U8-b256   COMPLETED   05:09:16   05:08:23                  th-cl-262h06n2 
+ 18814823_25.batch                batch   COMPLETED   05:09:16   05:08:23   1872452K       th-cl-262h06n2 
+18814823_25.extern               extern   COMPLETED   05:09:16  00:00.001          0       th-cl-262h06n2 
+       18814823_26    aim-metts-U8-b256   COMPLETED   09:23:00   09:20:17                   th-cl-cappm17 
+ 18814823_26.batch                batch   COMPLETED   09:23:00   09:20:17   1675292K        th-cl-cappm17 
+18814823_26.extern               extern   COMPLETED   09:23:00  00:00.001         4K        th-cl-cappm17 
+       18814823_27    aim-metts-U8-b256   COMPLETED   06:29:17   06:26:07                     th-cl-uv301 
+ 18814823_27.batch                batch   COMPLETED   06:29:17   06:26:07   1786604K          th-cl-uv301 
+18814823_27.extern               extern   COMPLETED   06:29:17   00:00:00       100K          th-cl-uv301 
+       18814823_28    aim-metts-U8-b256   COMPLETED   06:28:55   06:26:00                     th-cl-uv301 
+ 18814823_28.batch                batch   COMPLETED   06:28:55   06:26:00   1876460K          th-cl-uv301 
+18814823_28.extern               extern   COMPLETED   06:28:55  00:00.001       100K          th-cl-uv301 
+       18814823_29    aim-metts-U8-b256   COMPLETED   06:33:53   06:30:42                     th-cl-uv302 
+ 18814823_29.batch                batch   COMPLETED   06:33:53   06:30:42   1672264K          th-cl-uv302 
+18814823_29.extern               extern   COMPLETED   06:33:53  00:00.001       100K          th-cl-uv302 
+       18814823_30    aim-metts-U8-b256   COMPLETED   03:18:10   03:17:53                 usm-cl-1116cs01 
+ 18814823_30.batch                batch   COMPLETED   03:18:10   03:17:53   2107620K      usm-cl-1116cs01 
+18814823_30.extern               extern   COMPLETED   03:18:10  00:00.001          0      usm-cl-1116cs01 
+       18814823_31    aim-metts-U8-b256   COMPLETED   03:13:33   03:13:19                 usm-cl-1116cs01 
+ 18814823_31.batch                batch   COMPLETED   03:13:33   03:13:19   2090312K      usm-cl-1116cs01 
+18814823_31.extern               extern   COMPLETED   03:13:33  00:00.001          0      usm-cl-1116cs01 
+       18814823_32    aim-metts-U8-b256   COMPLETED   03:30:38   03:30:20                 usm-cl-1116cs03 
+ 18814823_32.batch                batch   COMPLETED   03:30:38   03:30:20   1955764K      usm-cl-1116cs03 
+18814823_32.extern               extern   COMPLETED   03:30:38  00:00.001          0      usm-cl-1116cs03 
+       18814823_33    aim-metts-U8-b256   COMPLETED   03:29:28   03:29:10                 usm-cl-1116cs03 
+ 18814823_33.batch                batch   COMPLETED   03:29:28   03:29:10   1961720K      usm-cl-1116cs03 
+18814823_33.extern               extern   COMPLETED   03:29:28   00:00:00          0      usm-cl-1116cs03 
+       18814823_34    aim-metts-U8-b256   COMPLETED   03:32:44   03:32:26                 usm-cl-1116cs03 
+ 18814823_34.batch                batch   COMPLETED   03:32:44   03:32:26   2161500K      usm-cl-1116cs03 
+18814823_34.extern               extern   COMPLETED   03:32:44   00:00:00          0      usm-cl-1116cs03 
+       18814823_35    aim-metts-U8-b256   COMPLETED   07:47:33   07:48:29                  th-cl-naples08 
+ 18814823_35.batch                batch   COMPLETED   07:47:33   07:48:29   1836600K       th-cl-naples08 
+18814823_35.extern               extern   COMPLETED   07:47:33  00:00.002          0       th-cl-naples08 
+       18814823_36    aim-metts-U8-b256   COMPLETED   07:55:38   07:56:50                  th-cl-naples08 
+ 18814823_36.batch                batch   COMPLETED   07:55:38   07:56:50   1561940K       th-cl-naples08 
+18814823_36.extern               extern   COMPLETED   07:55:38  00:00.002          0       th-cl-naples08 
+       18814823_37    aim-metts-U8-b256   COMPLETED   06:00:20   05:56:37                  th-cl-rome05n2 
+ 18814823_37.batch                batch   COMPLETED   06:00:20   05:56:37   2194408K       th-cl-rome05n2 
+18814823_37.extern               extern   COMPLETED   06:00:20  00:00.002          0       th-cl-rome05n2 
+       18814823_38    aim-metts-U8-b256   COMPLETED   07:13:22   07:08:21                  th-cl-rome03n3 
+ 18814823_38.batch                batch   COMPLETED   07:13:22   07:08:21   1760732K       th-cl-rome03n3 
+18814823_38.extern               extern   COMPLETED   07:13:22  00:00.003          0       th-cl-rome03n3 
+       18814823_39    aim-metts-U8-b256   COMPLETED   05:52:10   05:48:20                  th-cl-rome07n3 
+ 18814823_39.batch                batch   COMPLETED   05:52:10   05:48:20   2137832K       th-cl-rome07n3 
+18814823_39.extern               extern   COMPLETED   05:52:10  00:00.001          0       th-cl-rome07n3 
+       18814823_40    aim-metts-U8-b256   COMPLETED   06:18:47   06:14:04                  th-cl-rome07n3 
+ 18814823_40.batch                batch   COMPLETED   06:18:47   06:14:04   1907816K       th-cl-rome07n3 
+18814823_40.extern               extern   COMPLETED   06:18:47  00:00.001          0       th-cl-rome07n3 
+       18814823_41    aim-metts-U8-b256   COMPLETED   06:10:01   06:05:23                  th-cl-rome07n3 
+ 18814823_41.batch                batch   COMPLETED   06:10:01   06:05:23   2016908K       th-cl-rome07n3 
+18814823_41.extern               extern   COMPLETED   06:10:01  00:00.001          0       th-cl-rome07n3 
+       18814823_42    aim-metts-U8-b256   COMPLETED   05:58:43   05:55:01                  th-cl-rome07n3 
+ 18814823_42.batch                batch   COMPLETED   05:58:43   05:55:01   2119420K       th-cl-rome07n3 
+18814823_42.extern               extern   COMPLETED   05:58:43  00:00.001          0       th-cl-rome07n3 
+       18814823_43    aim-metts-U8-b256   COMPLETED   05:55:22   05:51:43                  th-cl-rome07n3 
+ 18814823_43.batch                batch   COMPLETED   05:55:22   05:51:43   2155184K       th-cl-rome07n3 
+18814823_43.extern               extern   COMPLETED   05:55:22  00:00.001          0       th-cl-rome07n3 
+       18814823_44    aim-metts-U8-b256   COMPLETED   06:10:27   06:06:14                  th-cl-rome07n3 
+ 18814823_44.batch                batch   COMPLETED   06:10:27   06:06:14   2202208K       th-cl-rome07n3 
+18814823_44.extern               extern   COMPLETED   06:10:27  00:00.002          0       th-cl-rome07n3 
+       18814823_45    aim-metts-U8-b256   COMPLETED   06:07:46   06:03:42                  th-cl-rome07n3 
+ 18814823_45.batch                batch   COMPLETED   06:07:46   06:03:42   2115816K       th-cl-rome07n3 
+18814823_45.extern               extern   COMPLETED   06:07:46  00:00.001          0       th-cl-rome07n3 
+       18814823_46    aim-metts-U8-b256   COMPLETED   05:45:31   05:42:07                  th-cl-rome07n3 
+ 18814823_46.batch                batch   COMPLETED   05:45:31   05:42:07   2186728K       th-cl-rome07n3 
+18814823_46.extern               extern   COMPLETED   05:45:31  00:00.002          0       th-cl-rome07n3 
+       18814823_47    aim-metts-U8-b256   COMPLETED   06:17:34   06:13:40                  th-cl-rome04n2 
+ 18814823_47.batch                batch   COMPLETED   06:17:34   06:13:40   2086836K       th-cl-rome04n2 
+18814823_47.extern               extern   COMPLETED   06:17:34  00:00.002          0       th-cl-rome04n2 
+       18814823_48    aim-metts-U8-b256   COMPLETED   05:48:01   05:44:37                  th-cl-rome07n3 
+ 18814823_48.batch                batch   COMPLETED   05:48:01   05:44:37   2230080K       th-cl-rome07n3 
+18814823_48.extern               extern   COMPLETED   05:48:01  00:00.002          0       th-cl-rome07n3 
+       18814823_49    aim-metts-U8-b256   COMPLETED   06:13:02   06:08:18                  th-cl-rome07n3 
+ 18814823_49.batch                batch   COMPLETED   06:13:02   06:08:18   2149100K       th-cl-rome07n3 
+18814823_49.extern               extern   COMPLETED   06:13:02  00:00.002          0       th-cl-rome07n3 
+       18814823_50    aim-metts-U8-b256   COMPLETED   05:49:12   05:45:27                  th-cl-rome07n3 
+ 18814823_50.batch                batch   COMPLETED   05:49:12   05:45:27   2156516K       th-cl-rome07n3 
+18814823_50.extern               extern   COMPLETED   05:49:12  00:00.001          0       th-cl-rome07n3 
+       18814823_51    aim-metts-U8-b256   COMPLETED   07:02:36   07:00:49                     th-cl-hua06 
+ 18814823_51.batch                batch   COMPLETED   07:02:36   07:00:49   1688952K          th-cl-hua06 
+18814823_51.extern               extern   COMPLETED   07:02:36  00:00.001          0          th-cl-hua06 
+       18814823_52    aim-metts-U8-b256   COMPLETED   06:07:04   06:03:06                  th-cl-rome01n3 
+ 18814823_52.batch                batch   COMPLETED   06:07:04   06:03:06   2114260K       th-cl-rome01n3 
+18814823_52.extern               extern   COMPLETED   06:07:04  00:00.002          0       th-cl-rome01n3 
+       18814823_53    aim-metts-U8-b256   COMPLETED   05:57:31   05:54:01                  th-cl-rome02n2 
+ 18814823_53.batch                batch   COMPLETED   05:57:31   05:54:01   2110428K       th-cl-rome02n2 
+18814823_53.extern               extern   COMPLETED   05:57:31  00:00.002          0       th-cl-rome02n2 
+       18814823_54    aim-metts-U8-b256   COMPLETED   07:59:50   08:00:48                  th-cl-naples02 
+ 18814823_54.batch                batch   COMPLETED   07:59:50   08:00:48   1727492K       th-cl-naples02 
+18814823_54.extern               extern   COMPLETED   07:59:50  00:00.002          0       th-cl-naples02 
+       18814823_55    aim-metts-U8-b256   COMPLETED   06:36:32   06:32:13                  th-cl-rome03n2 
+ 18814823_55.batch                batch   COMPLETED   06:36:32   06:32:13   2172976K       th-cl-rome03n2 
+18814823_55.extern               extern   COMPLETED   06:36:32  00:00.002          0       th-cl-rome03n2 
+       18814823_56    aim-metts-U8-b256   COMPLETED   05:54:58   05:51:16                  th-cl-rome09n3 
+ 18814823_56.batch                batch   COMPLETED   05:54:58   05:51:16   1859920K       th-cl-rome09n3 
+18814823_56.extern               extern   COMPLETED   05:54:58  00:00.002          0       th-cl-rome09n3 
+       18814823_57    aim-metts-U8-b256   COMPLETED   05:52:42   05:49:34                  th-cl-rome06n1 
+ 18814823_57.batch                batch   COMPLETED   05:52:42   05:49:34   2070384K       th-cl-rome06n1 
+18814823_57.extern               extern   COMPLETED   05:52:42  00:00.002          0       th-cl-rome06n1 
+       18814823_58    aim-metts-U8-b256   COMPLETED   09:22:13   09:14:15                  th-cl-rome07n4 
+ 18814823_58.batch                batch   COMPLETED   09:22:13   09:14:15   1924888K       th-cl-rome07n4 
+18814823_58.extern               extern   COMPLETED   09:22:13  00:00.001          0       th-cl-rome07n4 
+       18814823_59    aim-metts-U8-b256   COMPLETED   09:26:12   09:19:04                  th-cl-rome07n4 
+ 18814823_59.batch                batch   COMPLETED   09:26:12   09:19:04   1882828K       th-cl-rome07n4 
+18814823_59.extern               extern   COMPLETED   09:26:12  00:00.001          0       th-cl-rome07n4 
+       18814823_60    aim-metts-U8-b256   COMPLETED   06:12:48   06:09:10                  th-cl-rome01n1 
+ 18814823_60.batch                batch   COMPLETED   06:12:48   06:09:10   2195964K       th-cl-rome01n1 
+18814823_60.extern               extern   COMPLETED   06:12:49  00:00.002          0       th-cl-rome01n1 
+       18814823_61    aim-metts-U8-b256   COMPLETED   06:13:02   06:09:31                  th-cl-rome06n3 
+ 18814823_61.batch                batch   COMPLETED   06:13:02   06:09:31   2041288K       th-cl-rome06n3 
+18814823_61.extern               extern   COMPLETED   06:13:02  00:00.001          0       th-cl-rome06n3 
+       18814823_62    aim-metts-U8-b256   COMPLETED   07:41:51   07:39:58                     th-cl-hua15 
+ 18814823_62.batch                batch   COMPLETED   07:41:51   07:39:58   1762416K          th-cl-hua15 
+18814823_62.extern               extern   COMPLETED   07:41:51  00:00.001         8K          th-cl-hua15 
+       18814823_63    aim-metts-U8-b256   COMPLETED   09:05:24   08:58:12                  th-cl-rome07n4 
+ 18814823_63.batch                batch   COMPLETED   09:05:24   08:58:12   2131752K       th-cl-rome07n4 
+18814823_63.extern               extern   COMPLETED   09:05:24  00:00.003          0       th-cl-rome07n4 
+       18814823_64    aim-metts-U8-b256   COMPLETED   09:04:33   08:57:17                  th-cl-rome07n4 
+ 18814823_64.batch                batch   COMPLETED   09:04:33   08:57:17   2237620K       th-cl-rome07n4 
+18814823_64.extern               extern   COMPLETED   09:04:33  00:00.002          0       th-cl-rome07n4 

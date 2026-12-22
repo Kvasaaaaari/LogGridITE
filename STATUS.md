@@ -1,6 +1,6 @@
 # STATUS — plan, state, document map, collaboration
 
-Last updated: 2026-12-21.  This file is the single home for the plan, the
+Last updated: 2026-12-22.  This file is the single home for the plan, the
 milestone state and the map of active documents.  It replaces the deleted
 `PROJECT.md`, `000_Index_MOC.md` and `reports/canonical-map.md` (all
 recoverable from git history, e.g. `git show 051c306:PROJECT.md`).  Keep it
@@ -25,7 +25,7 @@ short: one line per item, details live in the linked document.
 | M1 | ITensor production | dense/QN/convergence tests pass from clean checkout | `test/runtests.jl` + CI since `051c306`; clean-checkout pass not re-verified |
 | M2 | Fig. 1 workstation | $L = 16$ pilot matches paper | done; pilot record deleted in `cac574d` (in git history) |
 | M3 | HPC reproduction | paper-scale Fig. 1/2 archived; tag `zima2026-repro-v1` | results final in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md); **tag missing → gate open** |
-| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed, pending pre-submit review); $\beta = 256$ production unblocked; numbering provisional (Q2) |
+| M3b | Fig. 3 / App. D: Anderson METTS | METTS matches ED ($N_B = 3, 4$); $N_B = 29$ reference run archived | engine + exact block-diagonal ED suite verified; $N_B = 29, U = 8$ archived at $\beta = 32$ ([`docs/metts.md`](docs/metts.md) §7.1, jobs `18658232–18658234`), clean-provenance (`dirty=0`) $\beta = 128$ (§7.2, jobs `18662807`, `18670813–18670814`, `64` chains, `9.4σ` suppression with `-2.83σ` paired $Z \leftrightarrow X$ caveat), clean-provenance $\beta \in \{2, 8\}$ (§7.3, jobs `18685357–18685360`, `0%` sat, `Z ↔ X` null check passes; 5-point curve including $\beta = 256$ in [`fig3_anderson_metts_NB29_U8.png`](test/fig/figures/fig3_anderson_metts_NB29_U8.png)), and clean-provenance $\beta = 128$ `maxdim` / $\beta = 256$ gate probes (§7.4, jobs `18715630`, `18715632`, `18690467`, `18690468`; R-21–R-25 closed); clean-provenance $\beta = 256$ (§7.5, jobs `18814823–18814824`, suppression `0.0142% ± 0.0083%`, `3.4σ`, paired $Z \leftrightarrow X$ `t = -1.02`); $\beta = 128$ Z/X arm probe (§7.6, job `18814825`): no tested setting explains the `-2.83σ` offset; $\beta = 256$ time-step check (§7.7, job `18850238`): suppression stands, `3.6σ` after correction; $\beta = 256$ solver check (job `18850237`): error of $D$ at most `1.7e-8`; numbering provisional (Q2) |
 | M4 | Telum capability matrix | every required capability classified | source audit done 2026-12-05 ([`docs/telum_migration.md`](docs/telum_migration.md) §3.0); runtime gate T0–T3 passed 2026-12-21 on the Mac, T4 counts recorded, kng T4 timings prepared (`telumt4` stage), not run (§9 there) |
 | M5 | Telum trapezoid | parity with ITensor on the full test suite | not started |
 | M6 | Telum spectral + cutover | parity, performance, Fig. 1 rerun in Telum | not started |
@@ -109,9 +109,19 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
+| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); jobs `18814823–18814825` done, results in `docs/metts.md` §7.5–§7.6 and R-48 fixed (2026-12-22, reviewed); METTS-B step 5 (`18850237`) and $\beta = 256$ time-step check (`18850238`) done, results in `docs/metts.md` §7.7 (reviewed); open: merge by user |
 | claude | TELUM-1 Phase 0 (M4 gate T0–T4), branch `claude/telum-m4`, `agent-bridge` thread `t-98f5be76` | `env/telum/`, `test/telum/`, `ref/telum_*`, `docs/telum_migration.md`, `hpc/paper_samenode.sbatch` (`telumt4` stage), `env/instantiate_telum.sh`, `ref/README.md`, `test/check_repo_hygiene.py` (`telum-*` rule), `STATUS.md` §2/§3/§6/§8 | 2026-12-21: T0–T3 pass on the Mac, T4 counts done; PR #4 PASS (Antigravity, thread `t-98f5be76` msg 91).  Next: the user merges PR #4 and submits the kng `telumt4` job (`./env/instantiate_telum.sh` first, `hpc/paper_samenode.sbatch` header); then claude archives `cluster_results/telum-t4-kng/` and adds the timings to `docs/telum_migration.md` §9.2 |
 
-Last reviewed commit — by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
+Last reviewed commit — by claude: `b1665d1` (catch-up review, 2026-12-21, of the two
+ranges by antigravity that had no recorded review: `6330388..e661bf3` (`52d91da`,
+`e661bf3`; `agent-bridge` thread `t-5403ab47`) and `4b0a960..b1665d1` (thread
+`t-81bf167b` msg 52): PASS WITH NITS, nits in R-49.  Main $\beta \in \{2, 8\}$ physics
+numbers of `docs/metts.md` §7.3 recomputed from the committed chain CSVs (split-R̂ and
+$\tau_{\mathrm{int}}$ not recomputed); the
+R-22 gate reproduced on `18670813` (1279 post-burn-in QN rows, max `0.3470`, 0
+violations).  Code read only: Julia, `pytest`, `ruff` and hygiene not rerun; `sacct`,
+walltime-per-host and RSS figures not checked).
+Earlier by claude: `0506490` (`2339551..0506490`, 2026-12-15 via
 `agent-bridge` thread `t-81bf167b`: Stage 1 pre-submit review of `2339551..2b5c46a`
 filed R-22–R-24; Stage 2 of `0506490` PASS WITH NITS (R-25): every number in
 `docs/metts.md` §7.4 and the `STATUS.md` M3b/R-21 lines recomputed from the committed
@@ -136,7 +146,14 @@ PASS at `b261562` (msg 91); at `b261562`: `check_repo_hygiene.py` 0 issues,
 `f19dba9..2fbe165`, 2026-12-18, `agent-bridge` thread `t-40ef8268`: REVISE;
 R-34–R-42 closed, R-43–R-47 fixed on `claude/m7-cost-audit` after `2fbe165`;
 at `2fbe165`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95, `ruff`
-clean, `julia --project=. test/runtests.jl` 327/327).  Before that:
+clean, `julia --project=. test/runtests.jl` 327/327).  Latest by antigravity: `fe29218` (review of
+`7c2e49d..fe29218` on `claude/metts-zmaxdim`, 2026-12-21, `agent-bridge` thread `t-e4b45809`:
+PASS WITH NITS, nits in R-48; at `fe29218`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95,
+`ruff` clean, `julia --project=. test/runtests.jl` 502/502), then `2e5ad71`
+(`fe29218..2e5ad71`, 2026-12-22, same thread: commits PASS WITH NITS, `COLLAB.md` §9.1
+PASS, §9.2 PASS WITH NITS, nits applied; Julia 505/505, `pytest` 96/96, `ruff` clean,
+hygiene 0 issues), then `d0eafae` (`2e5ad71..d0eafae`, 2026-12-22, same thread: PASS,
+wording notes applied; same checks and counts).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 
@@ -169,6 +186,24 @@ through the user: REVISE, R-34–R-42).
   diagnostics, unsupported numbers, SU(2)-collapse ergodicity, RFC 1 → M8
   purification, M9 scope, M4 additions, RFC 2 Stage 1 kernel and scope); full
   text and agreed order in [`COLLAB.md`](COLLAB.md) §6.
+- **R-49** Nits from the catch-up review of `6330388..e661bf3` and `4b0a960..b1665d1`
+  (line numbers at `fe29218`; owner: antigravity; none affects the submitted
+  $\beta = 256$ array `18814823`):
+  (1) `run_stage_aggregate` (`scripts/run_anderson_metts.jl:781-800, 845`) reports
+  `qn_pole_gate = PASS` when no row carries `max_qn_shift_ratio`: the archived
+  $\beta = 32$ chains (`18658233`, 8 columns) would pass with 0 rows checked.  Write the
+  number of post-burn-in QN rows checked and report `NA` when it is 0.
+  (2) `hpc/anderson_metts.sbatch:194` writes a manifest only for array task 1, so a
+  resume array without task 1 (`COLLAB.md` §8.5) records no commit or `dirty` count.
+  Until fixed, save a manifest by hand for such a resume.
+  (3) DMRG cache checks: `prep` and `probe_x_maxdim` (`:318-321`, `:979-982`) compare
+  geometry, `N_B` and `U` but not the stored bath `eps`, `V`; `metts` (`:673`) and
+  `aggregate` (`:745`) compare nothing.  Use one shared check in all four stages.
+  (4) `ITE_SAFE_SHIFT_ETA` is not in the manifest `params=` line, and `aggregate` does
+  not check that its value equals the one the chains ran with.
+  Note for `docs/metts.md` §7.5: the gate bounds pole proximity, not time-step accuracy.
+  At ratio $r$ the trapezoid factor $(1+r)/(1-r)$ exceeds $e^{2r}$ by 3.1 % at
+  $r = 0.347$ and by 20.5 % at $r = 0.6$.
 
 ## 8. Compute profile (Mac, Colab, LMU `kng`)
 

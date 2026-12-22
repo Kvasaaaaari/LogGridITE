@@ -59,7 +59,8 @@ export LocalSolveLog,
        instrumented_exponentiate_updater,
        timing_observer,
        summarize_local_solves,
-       linear_rel_residual
+       linear_rel_residual,
+       TruncationObserver
 
 """
     LocalSolveLog(; krylovdim, maxiter)
@@ -251,6 +252,35 @@ the observer call is the SVD/QR factorization (`t_factor`).
 timing_observer(log::LocalSolveLog) = _TimingObserver(log)
 
 """
+    TruncationObserver()
+
+Observer for `ITensorMPS.alternating_update` (`linsolve`, `tdvp`) that reads
+the `spec` (`ITensors.Spectrum`) of every two-site bond update and records
+`n` (number of truncated bond updates), `sum` and `max` of `spec.truncerr`.
+`truncerr` is the discarded weight of that SVD, relative to the norm of the
+two-site tensor (ITensors' default `use_relative_cutoff = true`), from both
+`cutoff` and `maxdim`.  It only reads keyword arguments, so the numerics are
+unchanged.  Truncations outside `alternating_update` (e.g. the MPO-MPS
+`apply` and the `+`/`truncate` of a right-hand side) are not seen.
+"""
+mutable struct TruncationObserver
+    n::Int
+    sum::Float64
+    max::Float64
+end
+TruncationObserver() = TruncationObserver(0, 0.0, 0.0)
+
+function ITensorMPS.update_observer!(o::TruncationObserver; spec = nothing, kwargs...)
+    if !isnothing(spec)
+        e = Float64(spec.truncerr)
+        o.n += 1
+        o.sum += e
+        o.max = max(o.max, e)
+    end
+    return o
+end
+
+"""
     instrumented_linsolve(log, A, b, x0, a0, a1; updater_kwargs, continue_system = false,
                           kwargs...)
 
@@ -258,12 +288,14 @@ timing_observer(log::LocalSolveLog) = _TimingObserver(log)
 recorded in `log`.  `kwargs` (`nsweeps`, `nsite`, `maxdim`, `cutoff`,
 `outputlevel`) are forwarded unchanged.  Each call starts a new linear system
 in `log.system` unless `continue_system = true` (a later stage of the same
-system, e.g. the remaining sweeps after sweep 1 of `spectral_step`).  Returns
-`(x, t_total)` with the walltime of the whole call in seconds.
+system, e.g. the remaining sweeps after sweep 1 of `spectral_step`).  An
+optional `observer` (e.g. a [`TruncationObserver`](@ref)) is called after the
+timing observer at every bond update.  Returns `(x, t_total)` with the walltime
+of the whole call in seconds.
 """
 function instrumented_linsolve(
         log::LocalSolveLog, A::MPO, b::MPS, x0::MPS, a0::Number, a1::Number;
-        updater_kwargs = (;), continue_system::Bool = false, kwargs...
+        updater_kwargs = (;), continue_system::Bool = false, observer = nothing, kwargs...
     )
     t0 = time_ns()
     log.t_mark = t0
@@ -276,7 +308,8 @@ function instrumented_linsolve(
         A, b, x0, a0, a1;
         updater = _linsolve_updater(log),
         updater_kwargs,
-        (observer!) = _TimingObserver(log),
+        (observer!) = isnothing(observer) ? _TimingObserver(log) :
+            ITensorMPS.compose_observers(_TimingObserver(log), observer),
         kwargs...
     )
     t1 = time_ns()

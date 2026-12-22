@@ -87,6 +87,8 @@ function _parse_config(args)
     n_sub = _env_int("ITE_N", 4)
     p_stage = _env_int("ITE_SPECTRAL_P", 3)
     maxdim = _env_int("ITE_MAXDIM", 200)
+    # Separate cap for QN-conserving (Z-basis) steps; unset -> ITE_MAXDIM (METTS-A).
+    maxdim_qn = _env_int("ITE_MAXDIM_QN", maxdim)
     cutoff = _env_float("ITE_CUTOFF", 1e-11)
     nsweeps = _env_int("ITE_NSWEEPS", stepper === :trapezoid ? 1 : 2)
     krylovdim = _env_int("ITE_KRYLOVDIM", 10)
@@ -164,7 +166,7 @@ function _parse_config(args)
 
     return (;
         outdir, stage, geometry, stepper, basis_kind, seed_mode,
-        U, β, tau1, n_sub, p_stage, maxdim, cutoff, nsweeps, krylovdim,
+        U, β, tau1, n_sub, p_stage, maxdim, maxdim_qn, cutoff, nsweeps, krylovdim,
         gmres_tol, hybrid_qn, dynamic_shift, qn_dynamic_shift, qn_substeps,
         safe_eta, window_e, outer_rot_p,
         bath_path, bath_nb, n_steps, burn_in, base_seed, chain_id,
@@ -186,18 +188,23 @@ function _load_bath_from_cfg(cfg)
     end
 end
 
+# Bond-dimension cap of a step: `maxdim_qn` on QN (Z-basis) steps, `maxdim` on dense steps.
+_step_maxdim(cfg, used_qn::Bool) = used_qn ? cfg.maxdim_qn : cfg.maxdim
+
 function _make_propagator(cfg)
     if cfg.stepper === :trapezoid
         return TrapezoidPropagator(
             tau1 = cfg.tau1,
             n = cfg.n_sub,
             maxdim = cfg.maxdim,
+            maxdim_qn = cfg.maxdim_qn,
             cutoff = cfg.cutoff,
             nsweeps = cfg.nsweeps,
             krylovdim = cfg.krylovdim,
             gmres_tol = cfg.gmres_tol,
             dynamic_shift = cfg.dynamic_shift,
             safe_shift_eta = cfg.safe_eta,
+            qn_shift_rule = hasproperty(cfg, :qn_shift_rule) ? cfg.qn_shift_rule : :unclamped,
         )
     elseif cfg.stepper === :radau_iia || cfg.stepper === :gauss_legendre
         return SpectralPropagator(
@@ -206,6 +213,7 @@ function _make_propagator(cfg)
             collocation = cfg.stepper,
             endpoint = cfg.stepper === :radau_iia ? :modal : :hw_auto,
             maxdim = cfg.maxdim,
+            maxdim_qn = cfg.maxdim_qn,
             cutoff = cfg.cutoff,
             nsweeps = cfg.nsweeps,
             krylovdim = cfg.krylovdim,
@@ -300,8 +308,8 @@ function run_stage_prep(cfg)
     cache_path = _resolve_dmrg_cache_path(cfg, bath.N_B)
     println("================================================================================")
     @printf(
-        "STAGE prep | geometry=%s | N_B=%d | U=%.4g | β=%.4g | stepper=%s | maxdim=%d | cutoff=%.1e\n",
-        string(cfg.geometry), bath.N_B, cfg.U, cfg.β, string(cfg.stepper), cfg.maxdim, cfg.cutoff
+        "STAGE prep | geometry=%s | N_B=%d | U=%.4g | β=%.4g | stepper=%s | maxdim=%d | maxdim_qn=%d | cutoff=%.1e\n",
+        string(cfg.geometry), bath.N_B, cfg.U, cfg.β, string(cfg.stepper), cfg.maxdim, cfg.maxdim_qn, cfg.cutoff
     )
     println("================================================================================")
 
@@ -380,7 +388,7 @@ function run_stage_prep(cfg)
         steady_x = [r.evolve_s + r.collapse_s for r in steady_recs if !r.used_qn]
         z_recs = [r for r in res.records if r.used_qn]
         x_recs = [r for r in res.records if !r.used_qn]
-        z_sat_cnt = count(r -> r.peak_chi_state >= cfg.maxdim, z_recs)
+        z_sat_cnt = count(r -> r.peak_chi_state >= cfg.maxdim_qn, z_recs)
         x_sat_cnt = count(r -> r.peak_chi_state >= cfg.maxdim, x_recs)
         z_sat_pct = isempty(z_recs) ? NaN : 100.0 * z_sat_cnt / length(z_recs)
         x_sat_pct = isempty(x_recs) ? NaN : 100.0 * x_sat_cnt / length(x_recs)
@@ -429,7 +437,7 @@ function run_stage_prep(cfg)
                 @printf(
                     "  step %d panels (%s, chi=%d, sat=%s, bis=%d, srat=%.3f): P=%d, total=%.2fs, last_%d_panels=%.2fs (%.1f%%), last_panel=%.2fs (dt=%.4g, chi_end=%d)\n",
                     st, r_st.used_qn ? "QN-Z" : "Dense-X", r_st.peak_chi_state,
-                    string(r_st.peak_chi_state >= cfg.maxdim), r_st.qn_bisections, r_st.max_qn_shift_ratio,
+                    string(r_st.peak_chi_state >= _step_maxdim(cfg, r_st.used_qn)), r_st.qn_bisections, r_st.max_qn_shift_ratio,
                     length(st_panels), tot_w, tail_n, tail_w, tot_w > 0 ? 100.0 * tail_w / tot_w : 0.0,
                     st_panels[end].wall_s, st_panels[end].dt, st_panels[end].chi_end
                 )
@@ -537,7 +545,8 @@ function run_stage_prep(cfg)
             end
             parent_md = max(cfg.maxdim, maximum(cfg.maxdim_probe))
             prop_warm = _make_propagator(cfg)
-            prop_parent = _make_propagator(merge(cfg, (; maxdim = parent_md)))
+            # QN-Z parent: the QN cap must follow parent_md too (maxdim_qn defaults to maxdim)
+            prop_parent = _make_propagator(merge(cfg, (; maxdim = parent_md, maxdim_qn = parent_md)))
             basis_alt = AlternatingXZBasis()
             β_warm = min(cfg.compare_beta, 0.5)
 
@@ -696,8 +705,8 @@ function run_stage_metts(cfg)
         nothing
     end
     @printf(
-        "STAGE metts | chain=%d | geometry=%s | U=%.4g | β=%.4g | stepper=%s | seed=%s | n_steps=%d | wall_limit=%s (min_margin=%.0fs)\n",
-        cid, string(cfg.geometry), cfg.U, cfg.β, string(cfg.stepper), string(eff_seed_mode),
+        "STAGE metts | chain=%d | geometry=%s | U=%.4g | β=%.4g | stepper=%s | maxdim=%d | maxdim_qn=%d | seed=%s | n_steps=%d | wall_limit=%s (min_margin=%.0fs)\n",
+        cid, string(cfg.geometry), cfg.U, cfg.β, string(cfg.stepper), cfg.maxdim, cfg.maxdim_qn, string(eff_seed_mode),
         cfg.n_steps, isnothing(eff_wall_limit) ? "none" : @sprintf("%.0fs", eff_wall_limit),
         cfg.walltime_margin_s
     )
@@ -746,6 +755,12 @@ function run_stage_aggregate(cfg)
     obs_chains = Vector{Vector{Float64}}()
     steady_times = Float64[]
     all_chis = Int[]
+    all_qn = Bool[]
+    # max per-bond linsolve discarded weight per basis (columns 11-12; NaN/absent in old CSVs)
+    truncerr_max_qn = 0.0
+    truncerr_max_dense = 0.0
+    n_truncerr_qn = 0
+    n_truncerr_dense = 0
     n_incomplete = 0
     total_qn_bis = 0
     max_qn_srat = 0.0
@@ -763,9 +778,10 @@ function run_stage_aggregate(cfg)
             step_v = tryparse(Int, parts[1])
             obs_v = tryparse(Float64, parts[2])
             chi_v = tryparse(Int, parts[4])
+            qn_v = tryparse(Int, parts[6])
             ev_v = tryparse(Float64, parts[7])
             col_v = tryparse(Float64, parts[8])
-            any(isnothing, (step_v, obs_v, chi_v, ev_v, col_v)) && continue
+            any(isnothing, (step_v, obs_v, chi_v, qn_v, ev_v, col_v)) && continue
             if length(parts) >= 10
                 pb = tryparse(Int, parts[9])
                 pr = tryparse(Float64, parts[10])
@@ -784,8 +800,21 @@ function run_stage_aggregate(cfg)
                     end
                 end
             end
+            if length(parts) >= 12
+                tm = tryparse(Float64, parts[12])
+                if !isnothing(tm) && isfinite(tm)
+                    if qn_v != 0
+                        n_truncerr_qn += 1
+                        truncerr_max_qn = max(truncerr_max_qn, tm)
+                    else
+                        n_truncerr_dense += 1
+                        truncerr_max_dense = max(truncerr_max_dense, tm)
+                    end
+                end
+            end
             push!(obs, obs_v)
             push!(all_chis, chi_v)
+            push!(all_qn, qn_v != 0)
             push!(times, ev_v + col_v)
         end
         length(obs) < cfg.n_steps && (n_incomplete += 1)
@@ -800,7 +829,15 @@ function run_stage_aggregate(cfg)
     end
 
     agg = aggregate_chains(obs_chains; burn_in = cfg.burn_in)
-    sat_rate = isempty(all_chis) ? NaN : count(>=(cfg.maxdim), all_chis) / length(all_chis)
+    # Saturation against the cap of each step's basis (maxdim_qn for QN-Z, maxdim for dense)
+    sat_flags = [chi >= _step_maxdim(cfg, q) for (chi, q) in zip(all_chis, all_qn)]
+    sat_rate = isempty(sat_flags) ? NaN : count(sat_flags) / length(sat_flags)
+    n_qn_rows = count(all_qn)
+    n_dense_rows = length(all_qn) - n_qn_rows
+    sat_rate_qn = n_qn_rows == 0 ? NaN : count(sat_flags .& all_qn) / n_qn_rows
+    sat_rate_dense = n_dense_rows == 0 ? NaN : count(sat_flags .& .!all_qn) / n_dense_rows
+    n_truncerr_qn == 0 && (truncerr_max_qn = NaN)
+    n_truncerr_dense == 0 && (truncerr_max_dense = NaN)
     t_med = isempty(steady_times) ? NaN : median(steady_times)
     t_mean = isempty(steady_times) ? NaN : mean(steady_times)
     rel_drop = isfinite(D0) && D0 > 0 ? 1.0 - agg.mean / D0 : NaN
@@ -817,9 +854,14 @@ function run_stage_aggregate(cfg)
         D0, rel_drop, rel_drop_ci95, agg.tau_int_mean, agg.tau_int_max, agg.n_eff_total, agg.rhat
     )
     @printf(
-        "  steady METTS time med/mean=%.2f/%.2f s | peak_chi_max=%d | maxdim(%d) saturation=%.2f%% | qn_bis=%d max_qn_srat=%.3f\n",
-        t_med, t_mean, isempty(all_chis) ? 0 : maximum(all_chis), cfg.maxdim, 100.0 * sat_rate,
+        "  steady METTS time med/mean=%.2f/%.2f s | peak_chi_max=%d | saturation=%.2f%% (QN-Z at maxdim_qn=%d: %.2f%% of %d; dense at maxdim=%d: %.2f%% of %d) | qn_bis=%d max_qn_srat=%.3f\n",
+        t_med, t_mean, isempty(all_chis) ? 0 : maximum(all_chis), 100.0 * sat_rate,
+        cfg.maxdim_qn, 100.0 * sat_rate_qn, n_qn_rows, cfg.maxdim, 100.0 * sat_rate_dense, n_dense_rows,
         total_qn_bis, max_qn_srat
+    )
+    @printf(
+        "  max per-bond linsolve discarded weight: QN-Z=%.3e dense=%.3e\n",
+        truncerr_max_qn, truncerr_max_dense
     )
     @printf(
         "  post-burn-in QN pole gate (safe_shift_eta=%.3f): %s (post_bi_max_qn_srat=%.4f, violations=%d)\n",
@@ -828,17 +870,18 @@ function run_stage_aggregate(cfg)
 
     summary_path = joinpath(cfg.outdir, "metts_summary.csv")
     open(summary_path, "w") do io
-        println(io, "geometry,stepper,N_B,U,beta,maxdim,cutoff,n_chains,n_incomplete,burn_in,n_samples,E0,D0,D_mean,D_se,D_ci95,D_se_interchain,D_se_pooled,one_minus_D_over_D0,one_minus_D_ci95,tau_int_mean,tau_int_max,n_eff_total,split_rhat,time_med_s,time_mean_s,maxdim_sat_rate,safe_shift_eta,post_bi_max_qn_srat,post_bi_qn_srat_violations,qn_pole_gate")
+        println(io, "geometry,stepper,N_B,U,beta,maxdim,cutoff,n_chains,n_incomplete,burn_in,n_samples,E0,D0,D_mean,D_se,D_ci95,D_se_interchain,D_se_pooled,one_minus_D_over_D0,one_minus_D_ci95,tau_int_mean,tau_int_max,n_eff_total,split_rhat,time_med_s,time_mean_s,maxdim_sat_rate,safe_shift_eta,post_bi_max_qn_srat,post_bi_qn_srat_violations,qn_pole_gate,maxdim_qn,maxdim_sat_rate_qn,maxdim_sat_rate_dense,truncerr_max_qn,truncerr_max_dense")
         @printf(
             io,
-            "%s,%s,%d,%.6g,%.6g,%d,%.3e,%d,%d,%d,%d,%.12f,%.12e,%.12e,%.6e,%.6e,%.6e,%.6e,%.12e,%.6e,%.4f,%.4f,%.2f,%.5f,%.4f,%.4f,%.6f,%.4f,%.6f,%d,%s\n",
+            "%s,%s,%d,%.6g,%.6g,%d,%.3e,%d,%d,%d,%d,%.12f,%.12e,%.12e,%.6e,%.6e,%.6e,%.6e,%.12e,%.6e,%.4f,%.4f,%.2f,%.5f,%.4f,%.4f,%.6f,%.4f,%.6f,%d,%s,%d,%.6f,%.6f,%.6e,%.6e\n",
             string(cfg.geometry), string(cfg.stepper), bath.N_B, cfg.U, cfg.β,
             cfg.maxdim, cfg.cutoff, agg.n_chains, n_incomplete, cfg.burn_in,
             agg.n_samples_total, E0, D0, agg.mean, agg.se, agg.ci95,
             agg.se_interchain, agg.se_pooled, rel_drop, rel_drop_ci95,
             agg.tau_int_mean, agg.tau_int_max, agg.n_eff_total, agg.rhat,
             t_med, t_mean, sat_rate, cfg.safe_eta, post_bi_max_qn_srat,
-            post_bi_qn_srat_violations, qn_pole_gate_label
+            post_bi_qn_srat_violations, qn_pole_gate_label,
+            cfg.maxdim_qn, sat_rate_qn, sat_rate_dense, truncerr_max_qn, truncerr_max_dense
         )
     end
     println("Wrote summary CSV: $summary_path")
@@ -850,7 +893,10 @@ function run_stage_aggregate(cfg)
         println(stderr, msg)
         error(msg)
     end
-    return (; summary_path, agg, post_bi_max_qn_srat, post_bi_qn_srat_violations, qn_pole_gate_passed)
+    return (;
+        summary_path, agg, post_bi_max_qn_srat, post_bi_qn_srat_violations, qn_pole_gate_passed,
+        sat_rate, sat_rate_qn, sat_rate_dense, truncerr_max_qn, truncerr_max_dense,
+    )
 end
 
 function _prepare_post_x_state(bundle, cfg, task_id::Int)

@@ -9,7 +9,7 @@ and writes:
 
 All suppression values `1 - D(T) / D(0)` are referenced consistently to the
 24-sweep DMRG ground-state double occupancy `D(0)` recorded in the clean
-`beta = 128` (and `beta = 2, 8`) summary CSVs.
+`beta = 128` (and `beta = 2, 8, 256`) summary CSVs.
 
 Usage:
     uv run python scripts/plot_anderson_metts.py
@@ -32,8 +32,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CLUSTER_DIR = REPO_ROOT / "cluster_results"
 FIG_DIR = REPO_ROOT / "test" / "fig" / "figures"
 
-BETAS = (2, 8, 32, 128)
+BETAS = (2, 8, 32, 128, 256)
 CAMPAIGN_PREFIX = "anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b"
+# b256 without suffix holds only the 2026-12 prep probe (18690468)
+CAMPAIGN_SUFFIX = {256: "256-zmdqn300"}
 
 
 def _t975(df: int) -> float:
@@ -42,12 +44,14 @@ def _t975(df: int) -> float:
 
 def load_campaign(beta: int) -> dict[str, float | int]:
     """Load summary and basis-split statistics directly from archived CSVs."""
-    cdir = CLUSTER_DIR / f"{CAMPAIGN_PREFIX}{beta}"
+    cdir = CLUSTER_DIR / f"{CAMPAIGN_PREFIX}{CAMPAIGN_SUFFIX.get(beta, beta)}"
     summary_path = cdir / "metts_summary.csv"
     with summary_path.open(encoding="utf-8") as fh:
         summ = next(csv.DictReader(fh))
 
     burn_in = int(summ["burn_in"])
+    cap_x = int(summ["maxdim"])
+    cap_z = int(summ.get("maxdim_qn") or cap_x)
     chain_files = sorted((cdir / "chains").glob("chain_*.csv"))
     if not chain_files:
         raise FileNotFoundError(f"No chain CSVs found in {cdir / 'chains'}")
@@ -79,10 +83,10 @@ def load_campaign(beta: int) -> dict[str, float | int]:
                 chi = max(int(r["peak_chi_state"]), int(r["peak_chi_stage"]))
                 if int(r["used_qn"]) == 1:
                     z_tot += 1
-                    z_sat += int(chi >= 200)
+                    z_sat += int(chi >= cap_z)
                 else:
                     x_tot += 1
-                    x_sat += int(chi >= 200)
+                    x_sat += int(chi >= cap_x)
 
     n_chains = len(chain_files)
     tcrit = _t975(n_chains - 1)
@@ -114,10 +118,10 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
     """Render two-panel Fig. 3 reproduction and write PNG/PDF outputs."""
     FIG_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Consistent 24-sweep DMRG ground-state reference (recorded in beta = 2, 8, 128).
+    # Consistent 24-sweep DMRG ground-state reference (recorded in beta = 2, 8, 128, 256).
     rec_by_beta = {int(r["beta"]): r for r in records}
     d0_ref = float(rec_by_beta[128]["D0"])
-    for b in (2, 8):
+    for b in (2, 8, 256):
         if abs(float(rec_by_beta[b]["D0"]) - d0_ref) > 1e-14:
             raise ValueError(f"Mismatched 24-sweep D0 between beta=128 and beta={b}")
 
@@ -173,6 +177,7 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
 
     # Clean non-overlapping annotations for beta values
     ann_a = {
+        256: (0, -18),
         128: (0, -18),
         32: (-4, -18),
         8: (-24, -10),
@@ -194,7 +199,7 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
         )
 
     ax1.set_xscale("log")
-    ax1.set_xlim(4.5e-3, 0.9)
+    ax1.set_xlim(2.2e-3, 0.9)
     ax1.set_ylim(0.032, 0.0625)
     ax1.set_xlabel(r"Temperature $T = 1/\beta$")
     ax1.set_ylabel(r"Impurity double occupancy $D(T) = \langle n_{d\uparrow} n_{d\downarrow} \rangle_\beta$")
@@ -205,7 +210,7 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
     # Fermi-liquid T^2 guide anchored at beta = 32
     t_b32 = float(rec_by_beta[32]["T"])
     s_b32 = 1.0 - float(rec_by_beta[32]["D_mean"]) / d0_ref
-    t_grid = np.geomspace(5.0e-3, 0.35, 100)
+    t_grid = np.geomspace(2.5e-3, 0.35, 100)
     s_fl = s_b32 * (t_grid / t_b32) ** 2
     ax2.loglog(
         t_grid,
@@ -264,6 +269,7 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
 
     # Annotate exact percentages and saturation regime cleanly
     ann_b = {
+        256: (56, -8, "0.014%"),
         128: (52, -10, "0.072%"),
         32: (42, -16, "1.05%"),
         8: (42, -14, "10.8%"),
@@ -284,8 +290,8 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
             color="#1f3b64",
         )
 
-    ax2.set_xlim(4.5e-3, 0.9)
-    ax2.set_ylim(3.0e-4, 0.95)
+    ax2.set_xlim(2.2e-3, 0.9)
+    ax2.set_ylim(2.5e-5, 0.95)
     ax2.set_xlabel(r"Temperature $T = 1/\beta$")
     ax2.set_ylabel(r"Relative suppression $1 - D(T)/D(0)$")
     ax2.set_title(r"(b) Log–log scaling & $Z \leftrightarrow X$ basis check")
@@ -293,7 +299,7 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
 
     fig.suptitle(
         r"Single-impurity Anderson model ($N_B = 29$, $U = 8$, $\varepsilon_d = -4$, "
-        r"two-branch Fermion METTS, $\chi_{\max} = 200$)",
+        r"two-branch Fermion METTS, $\chi_{\max} = 200$; 300 for QN-$Z$ at $\beta = 256$)",
         fontsize=12.0,
     )
 

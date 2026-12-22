@@ -160,6 +160,28 @@ according to `hasqns(ϕ)` (`src/metts.jl`) `[RECON]`, `[IMPL]`:
   with the real `Float64` dense MPO `prob.H_dense`, allowing the chain to cross
   all grand-canonical particle-number and total-fermion-parity sectors.
 
+**Separate bond caps (METTS-A, 2026-12-21).**  `TrapezoidPropagator` and
+`SpectralPropagator` take `maxdim` for dense steps and `maxdim_qn` for QN-Z
+steps (`nothing` = `maxdim`; driver env `ITE_MAXDIM_QN`, unset → `ITE_MAXDIM`).
+The cap of a step covers its whole trapezoid substep: the right-hand side
+(`apply`, `+`/`truncate`) and `linsolve`.  With `maxdim_qn` unset the chain
+CSV values are bit-identical to `main` at `7c2e49d` (`test/runtests.jl`,
+"METTS-A").  The aggregate reports the saturation rate per basis
+(`maxdim_sat_rate_qn` against `maxdim_qn`, `maxdim_sat_rate_dense` against
+`maxdim`) besides the pooled `maxdim_sat_rate`.
+
+**Discarded weight.**  Each chain CSV row carries `truncerr_sum` and
+`truncerr_max`: sum and maximum, over the bonds × sweeps of every `linsolve`
+call of the step's accepted trapezoid substeps, of the per-bond discarded
+weight `spec.truncerr` that ITensors reports for the two-site SVD (relative to
+the norm of the two-site tensor; read by
+`SolverDiagnostics.TruncationObserver`, no numerical effect).  It contains the
+truncation from both `cutoff` and the cap, so it is at most `cutoff` per bond
+when no bond reaches the cap.  **Not included:** the truncations of the
+right-hand side (`apply(H, ψ; alg = "densitymatrix")` and the `+`/`truncate`
+compression in `trapezoid_rhs`, which do not return a spectrum), and substeps
+rejected by the QN bisection guard.  `SpectralPropagator` records `NaN`.
+
 ### 3.2 Fixed-$\tau_1$ logarithmic panel grid
 
 Unlike the Heisenberg Figs. 1–2 grid (`panel_edges(τmax, P)` with fixed panel
@@ -343,7 +365,8 @@ estimation without external statistics packages `[IMPL]`:
   4-term Cornish–Fisher expansion for $\mathrm{df} > 30$).
 - **Resumable checkpointing and dynamic walltime guard** (`run_metts_chain`,
   `src/metts.jl`): writes append-only per-chain CSV rows (including
-  `qn_bisections` and `max_qn_shift_ratio`) and atomic `.jls` checkpoints
+  `qn_bisections`, `max_qn_shift_ratio`, `truncerr_sum` and `truncerr_max`;
+  older 10-column CSVs still parse, with `NaN` weights) and atomic `.jls` checkpoints
   (state + RNG + step counter); on resume after a premature kill, trailing
   CSV rows beyond the last committed checkpoint step (including
   partial/corrupt lines) are scrubbed via atomic rewrite before continuing.
@@ -379,7 +402,9 @@ and [`test/mps_bench/metts_ed_anderson.jl`](../test/mps_bench/metts_ed_anderson.
 | Real Hadamard & Haar $O(d)$ rotations stay `Float64` and orthogonal ($< 10^{-14}$) | `test/runtests.jl` ("Anderson dual-geometry & METTS engine") | **VERIFIED** |
 | Dual geometry (`:two_branch_fermion` vs. `:electron`) matches exact block-diagonal $(N, S_z)$ ED (`E0`, `D0`, `D_gc`, `D_parity_gs`, `D_canonical` at $N_B = 3, 4$, cross-checked to $< 10^{-9}$ against NumPy ED in [`reports/review-m3b-2026-12-12.md`](../reports/review-m3b-2026-12-12.md) §2) and preserves excited $Z$-sector flux & energy at $\beta = 1024$ ($N_B = 3$) and $\beta = 256$ ($N_B = 5$) | `test/runtests.jl`, `test/mps_bench/metts_ed_anderson.jl` | **VERIFIED** |
 | Atomic `.jls` checkpoint/resume, corrupt-tail CSV scrubbing, dynamic walltime guard, `METTSProblem` site-basis order validation, and QN dynamic-shift dual pole guard (bisection, depth-2 error, and budget exhaustion in both `_trapezoid_substep` and `_spectral_substep`) | `test/runtests.jl` | **VERIFIED** |
-| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.4 below | **PARTIAL** ($\beta = 32$ archived in §7.1; clean-provenance $\beta = 128$ in §7.2 and $\beta \in \{2, 8\}$ in §7.3; 4-point curve in [`fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png); $\beta = 128$ post-collapse $X$-state `maxdim` and $\beta = 256$ gate probes archived in §7.4; $\beta = 256$ production pending; [`STATUS.md`](../STATUS.md) M3b) |
+| METTS-A: `maxdim_qn` unset reproduces `main` chain values; `maxdim_qn` changes only QN-Z steps; discarded weight 0 without truncation (`cutoff = 0`), `<= cutoff` per bond below the cap, `> 0` at a forced small `maxdim_qn`, unchanged by `diagnostics = true`; new chain/summary CSV columns and per-basis saturation ($N_B = 3$) | `test/runtests.jl` | **VERIFIED** |
+| METTS-B: `ref/probe_zx_arms.jl` production arms reproduce the next two steps of an uninterrupted chain (bit for bit from a Z checkpoint in both bases; from an X checkpoint the rebound dense X state agrees to relative `1e-9`, rounding from the fresh site indices), arm plumbing, refined arms change the state, `qn_shift_rule = :clamped` takes effect, CSV header ($N_B = 3$) | `test/runtests.jl` | **VERIFIED** |
+| Paper-scale $N_B = 29$ Anderson METTS campaign on LMU `kng` reproducing Zima et al. Fig. 3 | `hpc/anderson_metts.sbatch`, §7.1–§7.7 below | **PARTIAL** ($\beta = 32$ archived in §7.1; clean-provenance $\beta = 128$ in §7.2 and $\beta \in \{2, 8\}$ in §7.3; 5-point curve in [`fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png); $\beta = 128$ post-collapse $X$-state `maxdim` and $\beta = 256$ gate probes archived in §7.4; $\beta = 256$ production in §7.5, Z/X arm probe in §7.6, $\beta = 256$ time-step and solver checks in §7.7; [`STATUS.md`](../STATUS.md) M3b) |
 
 ### 7.1 Archived $N_B = 29, U = 8, \beta = 32$ `kng` campaign (`18658232–18658234`)
 
@@ -456,7 +481,7 @@ bath, $U = 8$, $\varepsilon_d = -4$, $\beta = 128$ ($\tau_{\max} = 64$,
 |---|---|---|
 | Thermal double occupancy $D(\beta=128)$ | `5.931881e-2 ± 9.082e-6` (95% CI, `N = 2558`, `burn_in = 10`) | 1σ inter-chain SE `4.545e-6` (`df = 63`) vs. pooled SE `4.472e-6` vs. blocking `4.601e-6` ($b=4$) / `4.648e-6` ($b=8$) |
 | Pomeranchuk suppression $1 - D(T)/D(0)$ | **`0.07222% ± 0.01530%`** (`7.2224e-4 ± 1.5300e-4`, 95% CI) | `9.43σ` above zero (MCMC statistical CI only; referenced to 24-sweep $D(0) = 5.93616855\times 10^{-2}$). Ratio vs. $\beta = 32$ (`1.0478%` using the same 24-sweep $D(0)$) is **`14.51 ± 1.59` (`1σ`)** (`-0.94σ` from pure Fermi-liquid $(128/32)^2 = 16.0$). See paired $Z \leftrightarrow X$ systematic caveat below |
-| Thermal excitation energy $\langle H\rangle_{\beta=128} - E_0$ | `0.03381 ± 0.00039` (95% CI, `1σ SE = 1.97e-4`) | Referenced to 24-sweep $E_0 = -9.607556027532$ (remaining sweep-24 tail $\approx 1.4\times 10^{-4}$ from the prep DMRG table below lies within the 95% CI); free $U = 0$ $30\times 30$ bath reference scale (same formula as §7.1 from `bath_semicircular_b1024_tol1e-6.csv`) is `0.034668` (`0.015668` at $\beta = 256$) |
+| Thermal excitation energy $\langle H\rangle_{\beta=128} - E_0$ | `0.03381 ± 0.00039` (95% CI, `1σ SE = 1.97e-4`) | Referenced to 24-sweep $E_0 = -9.607556027532$ (remaining sweep-24 tail $\approx 1.4\times 10^{-4}$ from the prep DMRG table below lies within the 95% CI; the `n = 4` time-step bias, about `+3.3e-4`, is not included, §7.6); free $U = 0$ $30\times 30$ bath reference scale (same formula as §7.1 from `bath_semicircular_b1024_tol1e-6.csv`) is `0.034668` (`0.015668` at $\beta = 256$) |
 | Mixing, stationarity & `burn_in` validation | `split-R̂(D) = 1.01841` (`metts_summary.csv`), `split-R̂(E_rel) = 1.00335`, $\tau_{\mathrm{int}} = 0.7428$ (max `2.7674`), $N_{\mathrm{eff}} = 1970.45$ (`77.0%`) | From committed `chains/*.csv`: pooled grand-mean ACF (unbiased $(n-k)$/ddof=1 normalization) $\rho(1..4) = +0.2622, +0.0913, +0.0058, -0.0431$ (biased $n$/ddof=0: $+0.2558, +0.0868, +0.0054, -0.0388$). Cold (`odd`, 32 chains) vs. hot (`even`, 32 chains) start `-18.02σ` apart in $E_{\mathrm{rel}}$ at step 1 (`-3.12σ` at step 2, `+0.01σ` at step 3) and agree within `|z| <= 0.53σ` in $D$ and `|z| <= 0.17σ` in $E_{\mathrm{rel}}$ for all `burn_in ∈ [2, 10]`; across all integer `burn_in ∈ [4, 20]`, $D$ has full spread `2.37e-6` (`0.52σ`, min at `burn_in = 18`, max at `burn_in = 10`), validating `burn_in = 10` |
 | Alternating $Z \leftrightarrow X$ systematic check (`64` paired chains, `burn_in = 10`, `n_Z = n_X = 1279`) | `D_Z = 5.93106e-2 ± 6.33e-6` (`3.91%` sat at `200`, $\chi$ med `161`, p95 `194`, max `200`) vs. `D_X = 5.93270e-2 ± 4.27e-6` (`100.00%` sat at `200`; `52.75%` across all `3198` steps: `5.50%` Z / `100.00%` X) | **Systematic caveat:** paired $\Delta D(Z - X) = -1.646\times 10^{-5} \pm 5.82\times 10^{-6}$ (`t = -2.83`, `p = 0.0063`, `df = 63`, 95% CI `[-2.81e-5, -4.83e-6]`), consistent across odd (`-1.77σ`) / even (`-2.21σ`) chains and steps `11–30` (`-1.36σ`) / `31–50` (`-2.68σ`), with the same sign as $\beta = 32$ (`-1.33σ`); paired $\Delta E(Z - X) = +7.88\times 10^{-5} \pm 3.53\times 10^{-4}$ (`+0.22σ`). If the offset sits entirely on the 100%-saturated `Dense-X` half of the samples, it shifts the pooled mean $D$ by $\Delta D/2 \approx +8.2\times 10^{-6}$ (`~19%` of $D(0) - D = 4.29\times 10^{-5}$, `1.8σ` of the `4.54e-6` SE; full $Z-X$ gap is `38.4%` of $D(0) - D$). Both `QN-Z` (`1 - D_Z/D(0) = 0.0860% ± 0.0213%`) and `Dense-X` (`0.0584% ± 0.0144%`) independently detect suppression at `> 8σ`. Variance ratio $\operatorname{Var}(D_Z)/\operatorname{Var}(D_X) = 2.77\times$ |
 | QN dynamic-shift stability (`3198` steps) | `qn_bis = 0`; `max_qn_shift_ratio = 1.825` on `step = 1`, **`<= 0.3470`** for all `step >= 2` | `31/32` `hot_random` (`even`) chains hit `srat ∈ [1.006, 1.825]` (all `32`: `[0.944, 1.825]`, med `1.343`) strictly on `step = 1` (inferred mechanism: off-half-filling high-energy sectors straddled the trapezoid denominator pole under unclamped $\delta_s = E_{\mathrm{before}}$ while still decreasing $\langle H\rangle$, bypassing the monotonicity guard; logged as **R-21**). No detectable impact on reported observables (strictly inside `burn_in = 10`, with cold/hot agreement `<= 0.53σ` in $D$ and `<= 0.17σ` in $E_{\mathrm{rel}}$ for `burn_in ∈ [2, 10]`); all `1535` QN-Z steps with `step >= 2` recorded lower-bound ratio `<= 0.3470` (p95 `0.2088`, med `0.1038`; `1279` post-burn-in: p95 `0.2007`, med `0.1033`), i.e. no detected straddling (per [`src/metts.jl`](../src/metts.jl#L326) this ratio lower-bounds $c_{\mathrm{eff}}(s - E_{\min}(\text{sector}))$) |
@@ -527,7 +552,7 @@ bath, $U = 8$, $\varepsilon_d = -4$, $\beta = 128$ ($\tau_{\max} = 64$,
 
 ---
 
-### 7.3 Archived $N_B = 29, U = 8, \beta \in \{2, 8\}$ `kng` campaigns (`18685357–18685360`) & four-temperature summary
+### 7.3 Archived $N_B = 29, U = 8, \beta \in \{2, 8\}$ `kng` campaigns (`18685357–18685360`) & five-temperature summary
 
 Clean-provenance campaigns archived in
 [`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b2/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b2/)
@@ -589,7 +614,7 @@ $D(0) = 5.936168548294\times 10^{-2}$:
   steady steps `3–150`, rising to `6.16×` at $\beta = 32$, `chains 7–10`, and
   `8.88×` at $\beta = 128$, `chains 10–26, 56`).
 
-#### Unified four-temperature Pomeranchuk curve ($\beta \in \{2, 8, 32, 128\}$, `NB = 29, U = 8`)
+#### Unified five-temperature Pomeranchuk curve ($\beta \in \{2, 8, 32, 128, 256\}$, `NB = 29, U = 8`)
 
 Reproduced in [`test/fig/figures/fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png)
 ([`.pdf`](../test/fig/figures/fig3_anderson_metts_NB29_U8.pdf)) via
@@ -606,10 +631,12 @@ $E_0$ is `0.15113` (archived raw `0.15090`):
 | `8` (`0.125000`) | `10 / 40 / 0.36` | `32`, `4320` | `5.29755e-2 ± 1.42e-4` | **`10.7580% ± 0.2393%`** (`91.7σ`) | `0.64989 ± 0.00507` | `32 (0.0%) / 83 (0.0%)` | `-1.40` (`p=0.172`) | `15.70 / 24.22 / 19.96 s` (`n=1`) |
 | `32` (`0.031250`) | `12 / 48 / 1.44` | `32`, `2696` | `5.87397e-2 ± 3.50e-5` | **`1.0478% ± 0.0590%`** (`36.2σ`) | `0.15113 ± 0.00150` | `84 (0.0%) / 200 (75.1%)` | `-1.33` (`p=0.192`) | `35.73 / 207.40 / 121.57 s` (`n=1`) |
 | `128` (`0.0078125`) | `14 / 56 / 5.76` | `64`, `2558` | `5.93188e-2 ± 9.08e-6` | **`0.0722% ± 0.0153%`** (`9.43σ`) | `0.03381 ± 0.00039` | `161 (3.9%) / 200 (100.0%)` | **`-2.83`** (`p=0.0063`) | `60.79 / 533.83 / 297.31 s` (`n=5`) |
+| `256` (`0.00390625`, §7.5) | `15 / 60 / 11.52` | `64`, `2531` | `5.93533e-2 ± 4.95e-6` | **`0.0142% ± 0.0083%`** (`3.40σ`) | `0.01515 ± 0.00021` | `210 (0.3%, cap 300) / 200 (100.0%)` | `-1.02` (`p=0.31`) | — |
 
-- **Kondo Pomeranchuk crossover:** Consecutive $4\times$-temperature suppression
-  ratios (`1σ` propagated inter-chain SEs) progress smoothly from the
-  Fermi-liquid $T^2$ regime into the local-moment regime:
+- **Kondo Pomeranchuk crossover:** Consecutive suppression ratios (`1σ` propagated
+  inter-chain SEs) progress smoothly from the Fermi-liquid $T^2$ regime into the
+  local-moment regime:
+  - $\beta = 256 \to 128$: **`5.1 ± 1.6`** (`+0.7σ` from $(256/128)^2 = 4$, §7.5),
   - $\beta = 128 \to 32$: **`14.51 ± 1.59`** (`-0.94σ` from $(128/32)^2 = 16.0$;
     empirical low-$T$ scale $1 - D(T)/D(0) \approx (T / T_*)^2$ gives
     $T_* \approx 0.29\text{–}0.31$),
@@ -685,7 +712,8 @@ with earlier 3-step-warmup `post_x` baseline `18690467_[1-12]` archived in
   truncation (`3.91%` saturated at $\beta = 128$).  Remaining candidate causes
   of the `-2.83σ` paired $Z \leftrightarrow X$ offset are `QN-Z` truncation,
   finite-step trapezoid discretization/shift asymmetry (testable via an
-  `ITE_N = 8` arm, **R-23(5)**), or a `p = 0.0063` sampling fluctuation.
+  `ITE_N = 8` arm, **R-23(5)**), or a `p = 0.0063` sampling fluctuation
+  (tested in §7.6).
 - **Per-panel cost distribution (`*_panels_md200.csv`, `*_panels_md400.csv`):**
   At `maxdim = 200` (mean panel sum `653.50 s`), `chi_end` hits `200` on panel
   `12` ($\tau_{\mathrm{end}} = 20.48$, $\Delta\tau = 2.56$); panels `12–14`
@@ -744,3 +772,155 @@ probe `18690468` archived in
   by the `run_stage_aggregate` post-burn-in gate (§3.3), which passes on the
   archived $\beta = 128$ campaign (`18670813`, `burn_in = 10`,
   `safe_shift_eta = 0.6`: `post_bi_max_qn_srat = 0.3470`, `0` violations).
+
+---
+
+### 7.5 Archived $N_B = 29, U = 8, \beta = 256$ `kng` campaign (`18814823–18814824`)
+
+Archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300/)
+(`metts_summary.csv`, `chains/chain_0001.csv`–`chain_0064.csv`, `manifest*.txt`,
+`sacct.txt`).  `commit = fe29218`, `dirty = 0`, commands in
+[`COLLAB.md`](../COLLAB.md) §8.  Settings as in §7.2 (`tau1 = 0.01`, `n = 4`,
+`nsweeps = 1`, `cutoff = 1e-11`, `gmres_tol = 1e-6`, two substeps per QN-Z step,
+50 steps, `burn_in = 10`, 32 cold + 32 hot chains, 24-sweep DMRG cache of
+`18662807`), except $\beta = 256$ (`15` panels, `60` trapezoid steps,
+$\Delta\tau_{\max} = 11.52$) and `maxdim_qn = 300` for QN-Z (`maxdim = 200` for
+dense X).  All numbers below were recomputed from the committed chain CSVs.
+
+| Quantity | Value | Diagnostic / baseline |
+|---|---|---|
+| Double occupancy $D(\beta = 256)$ | `5.935326e-2 ± 4.95e-6` (95% CI, `N = 2531`) | 1σ inter-chain SE `2.48e-6` (pooled `2.29e-6`) |
+| Suppression $1 - D(T)/D(0)$ | **`0.0142% ± 0.0083%`** (95% CI) | `3.4σ` above zero, statistical error only.  $D(0) - D = 8.4\times 10^{-6}$; the remaining finite-sweep error of $D(0)$ ($\lesssim 6\times 10^{-7}$, §7.2) is up to `7%` of it and would lower the suppression |
+| Ratio to $\beta = 128$ | `5.1 ± 1.6` (1σ) | $T^2$ law: `4` (`0.7σ`).  $T_* = T / \sqrt{1 - D/D(0)}$ = `0.33 ± 0.05` (`0.29` at $\beta = 128$) |
+| Excitation energy $E_{\mathrm{rel}}$ | `0.01515 ± 0.00021` (95% CI) | $U = 0$ bath scale `0.015668`.  Not included: $E_0$ tail $\approx 1.4\times 10^{-4}$ (§7.2), time-step bias (`+1.6e-4` for `n` 4 → 8, `+2.1e-4` extrapolated, §7.7) |
+| Mixing | `split-R̂ = 1.0257`, $\tau_{\mathrm{int}} = 0.78$ (max `2.46`), $N_{\mathrm{eff}} = 1898$ | Cold vs. hot $E_{\mathrm{rel}}$: `-22.9σ` at step 1, `-0.3σ` at step 11 (`3.7σ` once, at step 4); post-burn-in $D$: `-0.05σ`.  Pooled $D$ moves by at most `1.5e-6` (`0.6σ`) for `burn_in` in `{5, 10, 15, 20, 25, 30}` |
+| Paired $\Delta D(Z - X)$ | `-3.4e-6 ± 3.4e-6` (1σ, `t = -1.02`, 95% CI `[-1.01e-5, +3.3e-6]`) | $D_Z$ = `5.935132e-2 ± 3.5e-6`, $D_X$ = `5.935475e-2 ± 2.4e-6`; $\Delta E(Z - X)$ = `+1.3e-4 ± 1.7e-4` (`t = +0.80`) |
+| Saturation, post-burn-in | QN-Z `4/1266` (`0.32%`) at `300`; dense X `100%` at `200` | All steps: QN-Z `2.27%`.  `907/1266` QN-Z steps reach $\chi \ge 200$, so the separate cap was needed |
+| Discarded weight per bond, post-burn-in | QN-Z max `1.8e-11`; dense X median `2.4e-9`, max `8.6e-9` | Largest value of the run `5.4e-7`, QN-Z step 1 of a hot chain (burn-in) |
+| QN pole gate (R-22) | PASS, max ratio `0.368`, `0` violations | Max post-burn-in QN-Z $E_{\mathrm{rel}}$ = `0.040 < 0.069 = 0.4/c_{\mathrm{last}}`, so no pole was crossed after burn-in.  `12` bisections, all at step 1 |
+| Resources | `366 core-h` step time (`87%` dense X); elapsed `3.23–9.44 h` per chain | `.batch MaxRSS` `1.49–2.13 GiB` (`--mem=4G`).  Heterogeneous nodes, so no timing comparison |
+
+- **Four incomplete chains.**  Chains 58, 59, 63 and 64 (all on `th-cl-rome07n4`)
+  stopped at the walltime guard after `46, 48, 39, 38` steps; `29` of `3200` steps
+  are missing.  Using only the 60 complete chains gives
+  `5.935408e-2 ± 2.5e-6` (`+0.3σ`).  They were not resumed: 1 % more samples
+  would not change the error bar.
+- **The gate does not test time-step accuracy.**  At ratio $r$ the trapezoid factor
+  $(1 + r)/(1 - r)$ exceeds $e^{2r}$, by `3.7%` at $r = 0.368$.  The time-step
+  error of this $D$ is checked in §7.7.
+
+---
+
+### 7.6 Archived $\beta = 128$ Z/X arm probe (`18814825`, METTS-B)
+
+Question: does a numerical setting of the QN-Z or dense-X step explain the
+$\beta = 128$ offset $\Delta D(Z - X) = -1.65\times 10^{-5}$ (`t = -2.83`, §7.2)?
+[`ref/probe_zx_arms.jl`](../ref/probe_zx_arms.jl) takes the step-50 checkpoints of
+chains 1–16 of `18670813`, repeats the next Z step and the following X step with
+one setting changed, and compares with the production arm on the same initial
+state.  Archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-probe-zx-arms/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-probe-zx-arms/)
+(`commit = fe29218`, `dirty = 0`; `112/112` arms `ok`; elapsed `0.31–1.14 h`,
+`.batch MaxRSS <= 1.62 GiB`).
+
+Criterion fixed before the run: attribute the offset to a setting if its mean
+paired $|\Delta D| \ge 5\times 10^{-6}$ with $|t| \ge 3$.
+
+| Arm vs. production (`K = 16`) | $\Delta D$ (mean ± 1σ SE) | `t` | $\Delta E_{\mathrm{rel}}$ (mean ± 1σ SE) | Infidelity vs. production (mean, max) |
+|---|---|---|---|---|
+| Z, `maxdim_qn` 200 → 400 | `-4.6e-10 ± 7.3e-10` | `-0.63` | `-3.6e-8 ± 1.5e-8` | `3.9e-9`, `1.1e-8` |
+| Z, `n` 4 → 8 | `-2.0e-7 ± 2.9e-7` | `-0.70` | `+5.2e-5 ± 1.6e-5` | `8.0e-6`, `7.0e-5` |
+| Z, both (reference) | `-2.0e-7 ± 2.9e-7` | `-0.70` | `+5.1e-5 ± 1.6e-5` | `8.0e-6`, `7.0e-5` |
+| Z, clamped shift | `0` | — | `0` | `0` (identical in `16/16`: the clamp never binds) |
+| X, `n` 4 → 8 (reference) | `-1.0e-6 ± 7.9e-7` | `-1.30` | **`+6.1e-4 ± 4.2e-5`** (`t = 14.5`) | `3.2e-4`, `5.7e-4` |
+
+- **No arm meets the criterion.**  The largest direct shift, X with `n = 8`, is `16×`
+  smaller than the offset.  With the X `maxdim` result of §7.4, no tested setting
+  shifts $D$ of a given initial state enough to explain it.
+- **Not excluded: the effect of the X time step on the next collapse.**  The probe
+  keeps the initial state fixed, but a changed final state also changes the
+  probabilities of the next product state.  Bounding this as in §7.4 (trace distance
+  $\sqrt{1 - F}$ times the single-sample $D$ range of the next basis) gives
+  $\lesssim 1\times 10^{-7}$ for `maxdim_qn`, $\lesssim 7\times 10^{-6}$ for Z with
+  `n = 8`, but `2.8e-5` (mean) for X with `n = 8`, above the offset.  The tighter
+  variance bound $2\sqrt{1 - F}\,\sigma_D$ ($\sigma_D$: single-sample standard deviation
+  in the next basis; Cauchy–Schwarz) gives `8.0e-6` for that arm, `1.1e-5` after the
+  factor `4/3` of §7.7.  So one transition can account for at most about two thirds of
+  the offset; accumulation over many steps is not bounded.
+- **Saturated Z states were not sampled.**  The 16 production Z arms have peak
+  $\chi$ `147–194`, below the cap of `200` that `3.91%` of the $\beta = 128$ Z steps
+  reach.  At $\beta = 256$, where `maxdim_qn = 300` leaves `0.32%` saturated, the
+  offset is compatible with zero (§7.5).
+- **Status of the offset: unexplained, statistical fluctuation possible**
+  (`p = 0.0063`).  `t(Z - X)` is `-1.40, -1.33, -2.83, -1.02` at
+  $\beta = 8, 32, 128, 256$: always negative, so a small common cause is not ruled
+  out.
+- **Energy is biased by the time step.**  `n = 8` raises $E_{\mathrm{rel}}$ of the
+  dense-X step in `16/16` cases, by `1.8%`.  Averaged over both bases this is
+  about `+3.3e-4`, comparable to the 95% CI (`3.9e-4`) of $E_{\mathrm{rel}}$ in §7.2,
+  which therefore understates the error.  The same average for $D$ is `-6e-7`
+  (`0.13σ`), which leaves the $\beta = 128$ suppression unchanged.
+
+---
+
+### 7.7 Archived $\beta = 256$ time-step check (`18850238`) and solver check (`18850237`)
+
+Both ran at `commit = fe29218`, `dirty = 0`, from the step-50 checkpoints of
+`18814823` with the production settings of §7.5.  Commands and the decision rule,
+written before the run, are in [`COLLAB.md`](../COLLAB.md) §9.
+
+#### Time-step check (32 chains, `probe_zx_arms`)
+
+Archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-probe-zx-arms/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-probe-zx-arms/)
+(`224/224` arms `ok`; elapsed `0.94–2.30 h`, maximum `.batch MaxRSS` `1.85 GiB`).
+
+| Arm vs. production (`K = 32`) | $\Delta D$ (mean ± 1σ SE) | `t` | $\Delta E_{\mathrm{rel}}$ (mean ± 1σ SE) | Infidelity (mean, max) | Next-collapse bound $2\sqrt{1 - F}\,\sigma_D$ (mean) |
+|---|---|---|---|---|---|
+| Z, `n` 4 → 8 | `+2.6e-9 ± 2.0e-7` | `+0.01` | `+4.7e-5 ± 2.2e-5` | `3.3e-5`, `7.6e-4` | `4.0e-7` |
+| X, `n` 4 → 8 | `-6.0e-7 ± 2.0e-7` | `-2.96` | `+2.7e-4 ± 1.4e-5` | `2.9e-4`, `5.3e-4` | `3.7e-6` |
+| Z, `maxdim_qn` 300 → 400 | `-2.0e-9 ± 2.3e-9` | `-0.85` | `-6.7e-8 ± 2.9e-8` | `3.2e-9`, `1.8e-8` | `7.7e-9` |
+| Z, clamped shift | `0` | — | `0` | `0` (identical in `32/32`) | `0` |
+
+- **The suppression stands under the rule.**  The Z/X average of $\Delta D$ is
+  $m = -3.0\times 10^{-7} \pm 1.3\times 10^{-7}$, so the extrapolated shift is
+  $b = \tfrac43 m = -4.0\times 10^{-7} \pm 1.8\times 10^{-7}$.  It has the sign that
+  increases the suppression: $D(0) - D$ goes from $8.4\times 10^{-6}$ to
+  $8.8\times 10^{-6}$ and its significance from `3.4σ` to **`3.6σ`** (`3.3σ` if the
+  full finite-sweep tail of $D(0)$, $6\times 10^{-7}$, is subtracted; threshold `3σ`).
+  Corrected $1 - D/D(0)$ = `0.0149% ± 0.0084%` (95% CI).  The value of §7.5
+  remains the measured one.
+- **Not covered.**  Initial states are fixed.  Through changed collapse probabilities
+  the X time step can shift the mean of the next Z samples by at most `3.7e-6`
+  (`4.9e-6` with the factor `4/3`), below $D(0) - D$ (bound of §7.6; the looser range
+  bound of §7.4 gives `1.2e-5`).  This covers one transition, not the stationary
+  distribution of the chain; only chains run with `n = 8` would test that.  The factor
+  `4/3` assumes second order, which two step sizes cannot test.
+- **Energy.**  `n = 8` raises $E_{\mathrm{rel}}$ of the X step in `32/32` cases, by
+  `1.9%` (`1.8%` at $\beta = 128$, §7.6).  The Z/X average is `+1.6e-4`, or
+  `+2.1e-4` extrapolated to zero step, as large as the 95% CI (`2.1e-4`) of
+  $E_{\mathrm{rel}}$ in §7.5.
+
+#### Solver check (2 chains, dense-X step, `probe_solver_diag`)
+
+Archived in
+[`cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-solver-diag/`](../cluster_results/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-solver-diag/)
+(elapsed `2.58` and `2.81 h`, maximum `.batch MaxRSS` `2.18 GiB`).  Differences are relative to
+the largest budget (`krylovdim = 40`, `nsweeps = 2`); values are chain 1 / chain 2.
+
+| `krylovdim`, `nsweeps` | Local solves at the `krylovdim` limit | $\Delta D$ | $\Delta E_{\mathrm{rel}}$ | Infidelity |
+|---|---|---|---|---|
+| `10`, `1` (production) | `13.5%` / `13.3%` | `-1.7e-8` / `+8.7e-9` | `+9.8e-7` / `+1.5e-8` | `3.1e-7` / `2.3e-7` |
+| `20`, `1` | `5.3%` / `5.4%` | `-1.9e-8` / `-5.1e-9` | `+8.2e-7` / `-2.0e-8` | `3.0e-7` / `2.3e-7` |
+| `40`, `1` | `0%` | `-2.3e-8` / `-4.4e-9` | `+8.3e-7` / `-1.3e-8` | `3.0e-7` / `2.3e-7` |
+| `10`, `2` | `9.1%` / `8.5%` | `-1.8e-10` / `+9.0e-9` | `+5.6e-8` / `-1.2e-8` | `5.5e-8` / `2.3e-8` |
+
+- **The production solver budget is sufficient for $D$.**  In the last two panels
+  ($\Delta\tau$ = `10.24`, `11.52`) `58–61%` of the local solves stop at
+  `krylovdim = 10` (at most `42%` in the last two panels at $\beta = 128$, `18760390`),
+  but the resulting error of $D$ is at most `1.7e-8`, about `500×` below
+  $D(0) - D$.
+- The global residual of the production arm (`3.1e-3` / `1.9e-3`) changes by less than
+  `10%` with a larger budget, so it is not set by the local solver.  Only two chains
+  were tested.
