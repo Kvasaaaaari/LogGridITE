@@ -108,7 +108,7 @@ shared memory; neither agent keeps state elsewhere.
 | Agent | Scope | Files | State |
 |---|---|---|---|
 | claude | Hubbard RFC review items R-26–R-33 | `COLLAB.md` §6, `STATUS.md` §6–§7 | written 2026-12-16; Q3–Q6 (`STATUS.md` §3) await user sign-off |
-| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); jobs `18814823–18814825` done, results in `docs/metts.md` §7.5–§7.6 and R-48 fixed (2026-12-22, awaiting review); open: METTS-B step 5 ($\beta = 256$ `probe_solver_diag`) and $\beta = 256$ time-step check, commands in `COLLAB.md` §9 (awaiting review, not submitted), merge by user |
+| claude | METTS-A (separate QN-Z `maxdim_qn`, discarded-weight columns) + METTS-B ($\beta = 128$ Z/X arm probe), branch `claude/metts-zmaxdim`, `agent-bridge` threads `t-b3b0b3e9`, `t-f3254951` | `src/metts.jl`, `src/trapezoid.jl`, `src/solver_diagnostics.jl`, `scripts/run_anderson_metts.jl`, `ref/probe_zx_arms.jl`, `ref/README.md`, `hpc/anderson_metts.sbatch`, `hpc/metts_early_check.sh`, `test/runtests.jl`, `docs/metts.md`, `COLLAB.md` | code at `fe29218` (Antigravity PASS WITH NITS, `t-e4b45809`); jobs `18814823–18814825` done, results in `docs/metts.md` §7.5–§7.6 and R-48 fixed (2026-12-22, reviewed); open: METTS-B step 5 ($\beta = 256$ `probe_solver_diag`) and $\beta = 256$ time-step check, reviewed commands in `COLLAB.md` §9 awaiting user submission; merge by user |
 
 Last reviewed commit — by claude: `b1665d1` (catch-up review, 2026-12-21, of the two
 ranges by antigravity that had no recorded review: `6330388..e661bf3` (`52d91da`,
@@ -142,7 +142,10 @@ at `2fbe165`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95, `ruff`
 clean, `julia --project=. test/runtests.jl` 327/327).  Latest by antigravity: `fe29218` (review of
 `7c2e49d..fe29218` on `claude/metts-zmaxdim`, 2026-12-21, `agent-bridge` thread `t-e4b45809`:
 PASS WITH NITS, nits in R-48; at `fe29218`: `check_repo_hygiene.py` 0 issues, `pytest` 95/95,
-`ruff` clean, `julia --project=. test/runtests.jl` 502/502).  Before that:
+`ruff` clean, `julia --project=. test/runtests.jl` 502/502), then `2e5ad71`
+(`fe29218..2e5ad71`, 2026-12-22, same thread: commits PASS WITH NITS, `COLLAB.md` §9.1
+PASS, §9.2 PASS WITH NITS, nits applied; Julia 505/505, `pytest` 96/96, `ruff` clean,
+hygiene 0 issues).  Before that:
 `f19dba9` (pre-M7 review of `b1665d1..f19dba9`, 2026-12-17, delivered
 through the user: REVISE, R-34–R-42).
 

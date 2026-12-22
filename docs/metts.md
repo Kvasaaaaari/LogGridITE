@@ -792,7 +792,7 @@ dense X).  All numbers below were recomputed from the committed chain CSVs.
 | Suppression $1 - D(T)/D(0)$ | **`0.0142% ± 0.0083%`** (95% CI) | `3.4σ` above zero, statistical error only.  $D(0) - D = 8.4\times 10^{-6}$; the remaining finite-sweep error of $D(0)$ ($\lesssim 6\times 10^{-7}$, §7.2) is up to `7%` of it and would lower the suppression |
 | Ratio to $\beta = 128$ | `5.1 ± 1.6` (1σ) | $T^2$ law: `4` (`0.7σ`).  $T_* = T / \sqrt{1 - D/D(0)}$ = `0.33 ± 0.05` (`0.29` at $\beta = 128$) |
 | Excitation energy $E_{\mathrm{rel}}$ | `0.01515 ± 0.00021` (95% CI) | $U = 0$ bath scale `0.015668`.  Not included: $E_0$ tail $\approx 1.4\times 10^{-4}$ (§7.2), time-step bias (§7.6) |
-| Mixing | `split-R̂ = 1.0257`, $\tau_{\mathrm{int}} = 0.78$ (max `2.46`), $N_{\mathrm{eff}} = 1898$ | Cold vs. hot $E_{\mathrm{rel}}$: `-22.9σ` at step 1, `-0.3σ` at step 11 (`3.7σ` once, at step 4); post-burn-in $D$: `-0.05σ`.  $D$ moves by at most `1.4e-6` (`0.6σ`) for `burn_in` in `{5, 10, 15, 20, 25, 30}` |
+| Mixing | `split-R̂ = 1.0257`, $\tau_{\mathrm{int}} = 0.78$ (max `2.46`), $N_{\mathrm{eff}} = 1898$ | Cold vs. hot $E_{\mathrm{rel}}$: `-22.9σ` at step 1, `-0.3σ` at step 11 (`3.7σ` once, at step 4); post-burn-in $D$: `-0.05σ`.  Pooled $D$ moves by at most `1.5e-6` (`0.6σ`) for `burn_in` in `{5, 10, 15, 20, 25, 30}` |
 | Paired $\Delta D(Z - X)$ | `-3.4e-6 ± 3.4e-6` (1σ, `t = -1.02`, 95% CI `[-1.01e-5, +3.3e-6]`) | $D_Z$ = `5.935132e-2 ± 3.5e-6`, $D_X$ = `5.935475e-2 ± 2.4e-6`; $\Delta E(Z - X)$ = `+1.3e-4 ± 1.7e-4` (`t = +0.80`) |
 | Saturation, post-burn-in | QN-Z `4/1266` (`0.32%`) at `300`; dense X `100%` at `200` | All steps: QN-Z `2.27%`.  `907/1266` QN-Z steps reach $\chi \ge 200$, so the separate cap was needed |
 | Discarded weight per bond, post-burn-in | QN-Z max `1.8e-11`; dense X median `2.4e-9`, max `8.6e-9` | Largest value of the run `5.4e-7`, QN-Z step 1 of a hot chain (burn-in) |
@@ -829,7 +829,7 @@ paired $|\Delta D| \ge 5\times 10^{-6}$ with $|t| \ge 3$.
 |---|---|---|---|---|
 | Z, `maxdim_qn` 200 → 400 | `-4.6e-10 ± 7.3e-10` | `-0.63` | `-3.6e-8 ± 1.5e-8` | `3.9e-9`, `1.1e-8` |
 | Z, `n` 4 → 8 | `-2.0e-7 ± 2.9e-7` | `-0.70` | `+5.2e-5 ± 1.6e-5` | `8.0e-6`, `7.0e-5` |
-| Z, both (reference) | `-2.0e-7 ± 2.9e-7` | `-0.70` | `+5.2e-5 ± 1.6e-5` | `8.0e-6`, `7.0e-5` |
+| Z, both (reference) | `-2.0e-7 ± 2.9e-7` | `-0.70` | `+5.1e-5 ± 1.6e-5` | `8.0e-6`, `7.0e-5` |
 | Z, clamped shift | `0` | — | `0` | `0` (identical in `16/16`: the clamp never binds) |
 | X, `n` 4 → 8 (reference) | `-1.0e-6 ± 7.9e-7` | `-1.30` | **`+6.1e-4 ± 4.2e-5`** (`t = 14.5`) | `3.2e-4`, `5.7e-4` |
 

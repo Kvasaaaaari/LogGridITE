@@ -381,8 +381,9 @@ Then Claude verifies, writes `docs/metts.md` §7.5 / §7.x and commits.
 
 ## 9. $\beta = 256$ follow-up probes: solver check and time-step check (2026-12-22)
 
-**Awaiting Antigravity's review (`t-e4b45809`); do not submit before PASS.**  Both
-jobs run from the existing worktree at `fe29218`; the stages and the sbatch file are
+Reviewed by Antigravity on `t-e4b45809` (2026-12-22): 9.1 **PASS**, 9.2 **PASS WITH
+NITS** (clarifications of the rule, applied below; commands unchanged).  The user
+submits; any change goes back to Antigravity first.  Both jobs run from the existing worktree at `fe29218`; the stages and the sbatch file are
 unchanged since then.  They are independent and can run at the same time.
 
 ### 9.0 Preparation (fresh login shell)
@@ -396,6 +397,7 @@ CK256=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300/check
 OUTSD=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-solver-diag
 OUTTS=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-probe-zx-arms
 cd $REPO && git rev-parse HEAD && test -z "$(git status --porcelain)" && echo CLEAN
+# expect fe292181ec2a2d2536c32ea6068e70f26425516d and CLEAN
 ls -l $CACHE $CK256/chain_00{01..32}.jls     # 1 cache + 32 checkpoints
 test ! -e $OUTSD && test ! -e $OUTTS && echo OUT-FREE
 ```
@@ -427,11 +429,18 @@ JTS=$(REPO=$REPO OUT=$OUTTS ITE_STAGE=probe_zx_arms ITE_U=8 ITE_BETA=256 ITE_MAX
 ```
 
 - **Rule fixed before the run.**  Per task, average the paired $\Delta D$ (`n = 8` minus
-  `n = 4`) of the Z and the X step.  With mean $m$ and standard error $s$ over the 32
+  `n = 4`) of the Z and the X step: column `dD_vs_prod` of arms `z_n8` and `x_n8`
+  (production caps), not `z_ref`.  A task with either arm `status != ok` is left out
+  and counted in the report.  With mean $m$ and standard error $s$ over the 32
   tasks, take $b = \tfrac43 m$, $\sigma_b = \tfrac43 s$ (second-order trapezoid,
   extrapolated to zero step).  The corrected significance is
   $(8.43\times 10^{-6} - b) / \sqrt{(2.48\times 10^{-6})^2 + \sigma_b^2}$: `>= 3`
   suppression stands, `2–3` weak evidence, `< 2` not established.
+- **Also reported.**  $D(0) - D$ leaves out the finite-sweep tail of $D(0)$
+  ($\lesssim 6\times 10^{-7}$, `docs/metts.md` §7.5); near a boundary (`2` or `3`) the
+  result is given with and without it.  `z_n8`, `x_n8`, `z_mdqn400` and the
+  next-collapse bound $\sqrt{1 - F}\,\times$ ($D$ range) are reported separately next
+  to $b$.
 - **Expected precision.**  At $\beta = 128$ the same average scatters by `1.9e-6` per
   task, which would give $s \approx 3\times 10^{-7}$ for 32 tasks.
 - **Limits.**  The initial states are fixed, so a change of the collapse
