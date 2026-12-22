@@ -25,6 +25,7 @@ part of the production path.  Production code lives in
 | `m7_crossover_time_jobs.txt` | the timed points of the cost-audit report §5.2 (`--time-jobs` output with a header) |
 | `dm_layout_probe.jl` | pre-M8 probe on the purified half-filled Hubbard chain: rank-adaptive BUG against two-site `linsolve` for the interleaved ($2L$ sites, $d = 4$) and the fused ($L$ sites, $d = 16$) layout of the same state; modes `check` (ED), `ref`, `refdiff` (two references against each other), `run`; `DM_MACS=1` counts operations |
 | `dm_layout_time.sh` | sequential timed reps of a `dm_layout_probe.jl` job list; run by the `dmlayout` stage of `hpc/paper_samenode.sbatch` |
+| `dm_lowt_pilot.sh` | counts-only pilot at lower temperature ($L = 12$ to $\beta = 4$ on Colab): a base reference, two tighter ones that measure its error, and trajectories against it |
 | `dm_layout_time_jobs.txt` | the timed points of the layout probe |
 | `dm_layout_counts_mac.csv` | errors and operation counts of the layout probe on the Mac, $L = 6$ and $12$ (timing columns empty) |
 | `dm_layout_recount_mac.csv` | second Mac run of the BUG points, with the svd/qr of the expansion counted separately; also shows the run-to-run scatter of BUG |

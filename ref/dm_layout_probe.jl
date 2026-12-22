@@ -414,6 +414,7 @@ function dm_ref(L, τmax, P, cutoff, file, n = 2, nsweeps = 4)
     m = dm_model(L, "inter")
     edges = panel_edges(τmax, P)
     maxdim = 4096
+    mkpath(dirname(abspath(file)))
     ed = L <= 6 ? references(m, "ed", edges) : k -> (ψ -> NaN, NaN)
     ψ = copy(m.ψ0)
     states = MPS[]
@@ -438,10 +439,12 @@ function dm_ref(L, τmax, P, cutoff, file, n = 2, nsweeps = 4)
         @printf("ref panel %d tau=%g E=%.10f chi=%d chi_stage=%d res=%.1e ceil=%.2f err(ED)=%.2e dE(ED)=%.1e rss=%.0f MiB\n",
             k, edges[k + 1], Es[end], maxlinkdim(ψ), chi_stage, res, ceil, errf(ψ), Es[end] - Eed, peak_rss_mib())
         flush(stdout)
+        # <file>.part holds the finished panels, for refdiff if a long run has to be stopped
+        serialize(file * ".tmp", (; L, U = DM_U, edges = edges[1:(k + 1)], cutoff, maxdim, n, nsweeps, states,
+            E = Es, commit = COMMIT_TAG))
+        mv(file * ".tmp", file * ".part"; force = true)
     end
-    mkpath(dirname(abspath(file)))
-    serialize(file * ".tmp", (; L, U = DM_U, edges, cutoff, maxdim, n, nsweeps, states, E = Es, commit = COMMIT_TAG))
-    mv(file * ".tmp", file; force = true)
+    mv(file * ".part", file; force = true)
     return nothing
 end
 

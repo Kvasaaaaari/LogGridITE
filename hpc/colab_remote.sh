@@ -63,7 +63,7 @@ run)
         echo "exit = $rc"
         echo "max_rss_kib = $(sed -n 's/^\s*Maximum resident set size (kbytes): //p' "$out/time.txt")"
     } >> "$out/manifest-colab.txt"
-    tar czf "$out.tar.gz" --exclude='*.jls' -C "$out" .
+    tar czf "$out.tar.gz" --exclude='*.jls*' -C "$out" .
     tail -n 20 "$out/log.txt"
     cat "$out/manifest-colab.txt"
     exit "$rc"
