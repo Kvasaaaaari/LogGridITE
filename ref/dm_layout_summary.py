@@ -24,6 +24,7 @@ COUNTS = Path(__file__).with_name("dm_layout_counts_mac.csv")
 TIMING = ["wall_s", "t_matvec", "t_krylov_other", "t_factor", "t_env", "t_expand", "t_basis", "t_trunc"]
 EIG, SVD = 4.5, 10.0
 PANELS = 4
+SKIP = ("bug0", "bugF")  # shown in the table, not used as the BUG arm at equal error
 
 
 def read(paths):
@@ -105,7 +106,7 @@ def tables(path):
                 cells = []
                 for lay in ("inter", "super"):
                     for bug in (False, True):
-                        sel = [p for k, p in pts.items() if k[:2] == (L, lay) and k[2].startswith("bug") == bug]
+                        sel = [p for k, p in pts.items() if k[:2] == (L, lay) and k[2].startswith("bug") == bug and k[2] not in SKIP]
                         c = cost_at(sel, eps, key)
                         cells.append("–" if c is None else f"{c:.2e}")
                 print(f"| {eps:.1e} | " + " | ".join(cells) + " |")
