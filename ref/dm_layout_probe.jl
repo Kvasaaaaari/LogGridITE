@@ -26,7 +26,8 @@
 #   julia --project=. ref/dm_layout_probe.jl check <L> [<layout> [<method>:<n>...]]
 #       MPO, tau = 0 state and short trajectories against dense ED (L <= 6)
 #   julia --project=. ref/dm_layout_probe.jl ref <L> <taumax> <P> <cutoff> <file.jls>
-#       reference trajectory (spec6, n = 2, interleaved), for L too large for ED
+#       reference trajectory (spec6, n = 2, interleaved, bond cap 4096), for L too large for
+#       ED; for L <= 6 it prints its error against ED
 #   julia --project=. ref/dm_layout_probe.jl run <L> <layout> <taumax> <P> <cutoff> \
 #         <outdir> <ed | file.jls | none> <method>:<n>[:<cutoff>]...
 #       one CSV row per panel in <outdir>/dm_layout_panels.csv; a repeated job is a new `rep`
@@ -384,20 +385,30 @@ end
 function dm_ref(L, τmax, P, cutoff, file)
     m = dm_model(L, "inter")
     edges = panel_edges(τmax, P)
+    maxdim = 4096
+    ed = L <= 6 ? references(m, "ed", edges) : k -> (ψ -> NaN, NaN)
     ψ = copy(m.ψ0)
     states = MPS[]
     Es = Float64[]
+    chi_stage = 0
     for k in 1:P
         for _ in 1:2
-            ψ, _ = dm_step("spec6", m, ψ, (edges[k + 1] - edges[k]) / 2, m.Emax - m.E0, cutoff)
+            # settings of "spec6" in ref/m7_crossover.jl except for the cap
+            r = spectral_step(m.H_s, ψ, (edges[k + 1] - edges[k]) / 2; p = 6, maxdim, cutoff, nsweeps = 2,
+                nsweeps_1site = 1, tol_sweep1 = 1e-4, gmres_tol = 1e-9, krylovdim = 20,
+                spectral_width = m.Emax - m.E0, endpoint = :hw_auto, normalize_state = true)
+            ψ = r.state
+            chi_stage = max(chi_stage, r.info.maxlinkdim)
         end
         push!(states, copy(ψ))
         push!(Es, energy(m, ψ))
-        @printf("ref panel %d tau=%g E=%.10f chi=%d rss=%.0f MiB\n", k, edges[k + 1], Es[end], maxlinkdim(ψ), peak_rss_mib())
+        errf, Eed = ed(k)
+        @printf("ref panel %d tau=%g E=%.10f chi=%d chi_stage=%d err(ED)=%.2e dE(ED)=%.1e rss=%.0f MiB\n",
+            k, edges[k + 1], Es[end], maxlinkdim(ψ), chi_stage, errf(ψ), Es[end] - Eed, peak_rss_mib())
         flush(stdout)
     end
     mkpath(dirname(abspath(file)))
-    serialize(file * ".tmp", (; L, U = DM_U, edges, cutoff, maxdim = DM_MAXDIM, states, E = Es, commit = COMMIT_TAG))
+    serialize(file * ".tmp", (; L, U = DM_U, edges, cutoff, maxdim, states, E = Es, commit = COMMIT_TAG))
     mv(file * ".tmp", file; force = true)
     return nothing
 end
