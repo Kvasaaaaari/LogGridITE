@@ -248,8 +248,10 @@ Tickets METTS-A (`agent-bridge` `t-b3b0b3e9`) and METTS-B (`t-f3254951`), branch
 `claude/metts-zmaxdim`.  Submit from commit `fe29218`
 (`fe292181ec2a2d2536c32ea6068e70f26425516d`), reviewed by Antigravity on
 `t-e4b45809`: **PASS WITH NITS** (no blockers; the command hardening it asked for
-is applied below; code nits deferred to the post-run commit, `STATUS.md` R-48).
-Commits after `fe29218` on the branch are documentation only.  The user submits;
+is applied below; code nits, R-48, fixed in the post-run commit).
+At submission, commits after `fe29218` on the branch were documentation only.
+**Done 2026-12-22:** `18814823` (production), `18814824` (aggregate), `18814825`
+(probe); results in [`docs/metts.md`](docs/metts.md) §7.5–§7.6.  The user submits;
 any change to these commands goes back to Antigravity first.  The $\beta = 256$
 `probe_solver_diag` (METTS-B step 5) is a later, separate submission once the
 chains are past step 10.
