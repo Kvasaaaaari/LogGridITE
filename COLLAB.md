@@ -378,3 +378,65 @@ REPO=$REPO OUT=$OUT256 ITE_STAGE=aggregate ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 I
 Copy results per `STATUS.md` §8 (one side only; `rsync ... --exclude '*.jls' --exclude 'checkpoints/'`,
 `sacct.txt` next to the data), refresh the `$WORK` jls backup with the new `checkpoints/`.
 Then Claude verifies, writes `docs/metts.md` §7.5 / §7.x and commits.
+
+## 9. $\beta = 256$ follow-up probes: solver check and time-step check (2026-12-22)
+
+**Awaiting Antigravity's review (`t-e4b45809`); do not submit before PASS.**  Both
+jobs run from the existing worktree at `fe29218`; the stages and the sbatch file are
+unchanged since then.  They are independent and can run at the same time.
+
+### 9.0 Preparation (fresh login shell)
+
+```bash
+env | grep -E '^(ITE_|OUT=|REPO=)'          # expect no output
+REPO=$WORK/ite-metts-zmaxdim
+R=$SCRATCH/imaginary_time_evo/runs
+CACHE=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls
+CK256=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-zmdqn300/checkpoints
+OUTSD=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-solver-diag
+OUTTS=$R/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b256-probe-zx-arms
+cd $REPO && git rev-parse HEAD && test -z "$(git status --porcelain)" && echo CLEAN
+ls -l $CACHE $CK256/chain_00{01..32}.jls     # 1 cache + 32 checkpoints
+test ! -e $OUTSD && test ! -e $OUTTS && echo OUT-FREE
+```
+
+### 9.1 Solver check (METTS-B step 5), 2 tasks
+
+```bash
+JSD=$(REPO=$REPO OUT=$OUTSD ITE_STAGE=probe_solver_diag ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE ITE_PROBE_CKPT_DIR=$CK256 \
+  ITE_PROBE_KDS=10,20,40 ITE_PROBE_MAXITERS=1 ITE_PROBE_NSWEEPS=1,2 \
+  sbatch --parsable --partition=cluster --array=1-2 --cpus-per-task=1 --mem=8G --time=10:00:00 \
+  --job-name=aim-sdiag-U8-b256 hpc/anderson_metts.sbatch); echo JSD=$JSD
+```
+
+### 9.2 Time-step check, 32 tasks (requested by the user 2026-12-22)
+
+Question: does the $\beta = 256$ suppression, $D(0) - D = 8.43\times 10^{-6}$ (§7.5 of
+`docs/metts.md`), survive a finer time step?  Same probe as `18814825`, from the
+step-50 checkpoints of chains 1–32.
+
+```bash
+JTS=$(REPO=$REPO OUT=$OUTTS ITE_STAGE=probe_zx_arms ITE_U=8 ITE_BETA=256 ITE_MAXDIM=200 ITE_MAXDIM_QN=300 \
+  ITE_N=4 ITE_CUTOFF=1e-11 ITE_GMRES_TOL=1e-6 ITE_HYBRID_QN=1 ITE_QN_DYNAMIC_SHIFT=1 ITE_QN_SUBSTEPS=2 \
+  ITE_REUSE_DMRG_CACHE=1 ITE_DMRG_CACHE_PATH=$CACHE ITE_PROBE_CKPT_DIR=$CK256 \
+  ITE_PROBE_BASES=z,x ITE_PROBE_N_ALT=8 ITE_PROBE_MAXDIM_QN_ALT=400 \
+  sbatch --parsable --partition=cluster --array=1-32 --cpus-per-task=1 --mem=8G --time=03:00:00 \
+  --job-name=aim-probezx-U8-b256 hpc/anderson_metts.sbatch); echo JTS=$JTS
+```
+
+- **Rule fixed before the run.**  Per task, average the paired $\Delta D$ (`n = 8` minus
+  `n = 4`) of the Z and the X step.  With mean $m$ and standard error $s$ over the 32
+  tasks, take $b = \tfrac43 m$, $\sigma_b = \tfrac43 s$ (second-order trapezoid,
+  extrapolated to zero step).  The corrected significance is
+  $(8.43\times 10^{-6} - b) / \sqrt{(2.48\times 10^{-6})^2 + \sigma_b^2}$: `>= 3`
+  suppression stands, `2–3` weak evidence, `< 2` not established.
+- **Expected precision.**  At $\beta = 128$ the same average scatters by `1.9e-6` per
+  task, which would give $s \approx 3\times 10^{-7}$ for 32 tasks.
+- **Limits.**  The initial states are fixed, so a change of the collapse
+  probabilities is not measured (`docs/metts.md` §7.6).  The order `2` is assumed, not
+  tested, since only `n = 4` and `8` are run.
+- **Cost.**  Arm costs of `18814825` scaled with the logged $\beta = 256$ step times:
+  mean `0.7 h` per task, `1.4 h` on the slowest node seen, plus start-up; about
+  `25 core-h`.  MaxRSS of `18814825` was `1.62 GiB`.
