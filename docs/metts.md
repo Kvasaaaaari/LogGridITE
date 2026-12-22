@@ -618,8 +618,10 @@ $D(0) = 5.936168548294\times 10^{-2}$:
 
 Reproduced in [`test/fig/figures/fig3_anderson_metts_NB29_U8.png`](../test/fig/figures/fig3_anderson_metts_NB29_U8.png)
 ([`.pdf`](../test/fig/figures/fig3_anderson_metts_NB29_U8.pdf)) via
-[`scripts/plot_anderson_metts.py`](../scripts/plot_anderson_metts.py).  All
-suppression percentages below use the consistent 24-sweep DMRG ground-state
+[`scripts/plot_anderson_metts.py`](../scripts/plot_anderson_metts.py).  In panel (b)
+the Z-only and X-only markers are drawn at $0.90\,T$ and $1.11\,T$ for visibility; all
+three points of one $\beta$ have the same temperature, so compare only the pooled
+points with the $T^2$ line.  All suppression percentages below use the consistent 24-sweep DMRG ground-state
 reference $D(0) = 5.93616855\times 10^{-2}$ (`18662807`, §7.2); for $\beta = 32$,
 the archived `metts_summary.csv` uses the 14-sweep $D(0) = 5.936254\times 10^{-2}$
 (`1.0492%`, a `-0.0014%` = `0.049σ` difference) and `E_rel` shifted to 24-sweep

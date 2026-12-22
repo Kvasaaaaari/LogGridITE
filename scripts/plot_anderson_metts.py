@@ -290,6 +290,18 @@ def make_figure(records: list[dict[str, float | int]]) -> None:
             color="#1f3b64",
         )
 
+    ax2.text(
+        0.98,
+        0.03,
+        "$Z$ and $X$ markers are drawn at $0.90\\,T$ and $1.11\\,T$ for visibility;\n"
+        "all three points of one $\\beta$ have the same temperature",
+        transform=ax2.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=8.2,
+        color="#444444",
+    )
+
     ax2.set_xlim(2.2e-3, 0.9)
     ax2.set_ylim(2.5e-5, 0.95)
     ax2.set_xlabel(r"Temperature $T = 1/\beta$")
