@@ -39,7 +39,7 @@
 #      DM_WARMUP=1 runs the first two panels of every method once before its first trajectory,
 #      DM_MACS=1 counts operations (below; not for timed runs),
 #      M7_MAXDIM the bond cap of all steppers (here 4096 by default),
-#      DM_TLIMIT stops a trajectory after the step in which it exceeds that many seconds
+#      DM_TLIMIT stops a trajectory or a reference after the step in which it exceeds that many seconds
 #      (pilots; finished panels are kept, the unfinished one is not written).
 #
 # Column gamma = chi_exp / chi_in is the expansion factor of BUG (bond after the global
@@ -420,9 +420,14 @@ function dm_ref(L, τmax, P, cutoff, file, n = 2, nsweeps = 4)
     states = MPS[]
     Es = Float64[]
     chi_stage = 0
+    tstart = time()
     for k in 1:P
         res = ceil = 0.0
         for _ in 1:n
+            if time() - tstart > DM_TLIMIT
+                println("ref stopped by DM_TLIMIT in panel $k; finished panels in $file.part")
+                return nothing
+            end
             # settings of "spec6" in ref/m7_crossover.jl except for the cap and the sweeps
             r = spectral_step(m.H_s, ψ, (edges[k + 1] - edges[k]) / n; p = 6, maxdim, cutoff, nsweeps,
                 nsweeps_1site = 1, tol_sweep1 = 1e-4, gmres_tol = 1e-9, krylovdim = 20,

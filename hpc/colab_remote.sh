@@ -11,6 +11,10 @@
 #       OPENBLAS_NUM_THREADS (default 1) and JRUN_SLOTS from the environment; writes
 #       <out>/manifest-colab.txt, <out>/log.txt and <out>/time.txt (GNU time -v, peak
 #       RSS), then <out>.tar.gz with the contents of <out> minus *.jls.
+#   hpc/colab_remote.sh detached <tag> <hold hours> <command>
+#       setup and run (into out/<tag>) in one process that needs no connection; the exit
+#       code goes to out/<tag>.exit, and after the hold time the VM releases itself (the
+#       request of google.colab.runtime.unassign()).
 #
 # Non-timing runs only: Colab walltimes are not used in reports (STATUS.md §8).
 set -euo pipefail
@@ -68,8 +72,17 @@ run)
     cat "$out/manifest-colab.txt"
     exit "$rc"
     ;;
+detached)
+    tag=$2 hold=$3 rc=0
+    shift 3
+    { hpc/colab_remote.sh setup && COLAB_JOB=$tag hpc/colab_remote.sh run "out/$tag" "$*"; } || rc=$?
+    echo "$rc" > "out/$tag.exit.tmp" && mv "out/$tag.exit.tmp" "out/$tag.exit"
+    sleep "$(awk -v h="$hold" 'BEGIN {print int(3600 * h)}')"
+    addr=$(tr '\0' '\n' < /proc/1/environ | sed -n 's/^TBE_RUNTIME_ADDR=//p')
+    curl -sS -X POST "http://$addr/unassign"
+    ;;
 *)
-    echo "usage: $0 setup | run <out> <command>" >&2
+    echo "usage: $0 setup | run <out> <command> | detached <tag> <hold hours> <command>" >&2
     exit 2
     ;;
 esac
