@@ -1,0 +1,3 @@
+RUN L=6 super bugE5  n=4 cut=1e-07 rep=1 panels=6 wall=144.41 max_err=4.27e-03 |dE|=1.4e-04 chi=414 chi_exp=1622 gamma(last)=4.28 chi_aux=3242 nmatvec=1688 macs=NaN ceil=0.00 rss=3839 MiB
+RUN L=6 super bugE5  n=4 cut=1e-07 rep=2 panels=6 wall=141.42 max_err=4.27e-03 |dE|=1.4e-04 chi=414 chi_exp=1622 gamma(last)=4.28 chi_aux=3242 nmatvec=1688 macs=NaN ceil=0.00 rss=4239 MiB
+RUN L=6 super bugE5  n=4 cut=1e-07 rep=3 panels=6 wall=140.95 max_err=4.27e-03 |dE|=1.4e-04 chi=414 chi_exp=1622 gamma(last)=4.28 chi_aux=3242 nmatvec=1688 macs=NaN ceil=0.00 rss=4239 MiB
