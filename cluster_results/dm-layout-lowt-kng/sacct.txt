@@ -1,0 +1,5 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+          18897119              dm-lowt   COMPLETED   06:06:58   06:06:55                 cip-cl-computeb 
+    18897119.batch                batch   COMPLETED   06:06:58   06:06:55   3705556K      cip-cl-computeb 
+   18897119.extern               extern   COMPLETED   06:06:59  00:00.001          0      cip-cl-computeb 

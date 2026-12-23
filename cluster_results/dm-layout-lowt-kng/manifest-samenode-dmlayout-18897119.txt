@@ -1,0 +1,11 @@
+host=cip-cl-computeb.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) CPU E5-2650 v3 @ 2.30GHz
+job=18897119 partition=cluster cpus=4
+date=2026-12-23T11:17:20+01:00
+stage=dmlayout
+commit=a00a395a35b0171fedd547b074daf4bdc644ddb4
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18897119:/project/theorie/z/Zhiyue.Chen/.julia:
+dm_jobs=ref/dm_lowt_time_jobs.txt dm_reps=3 dm_u=4

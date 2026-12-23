@@ -29,6 +29,7 @@ part of the production path.  Production code lives in
 | `dm_layout_time_jobs.txt` | the timed points of the layout probe |
 | `dm_lowt_time_jobs.txt` | the timed points at lower temperature, with the submit command |
 | `dm_lowt_counts_colab.csv` | errors and operation counts of the low-temperature pilot on Colab (timing columns empty) |
+| `dm_lowt_gapcheck_mac.csv` | errors and operation counts of four $L = 6$ points to $\beta = 8$, three of them missing from the timed list ([`../reports/m8-dm-layout-lowt-2026-12-23.md`](../reports/m8-dm-layout-lowt-2026-12-23.md) §4) |
 | `dm_layout_counts_mac.csv` | errors and operation counts of the layout probe on the Mac, $L = 6$ and $12$ (timing columns empty) |
 | `dm_layout_recount_mac.csv` | second Mac run of the BUG points, with the svd/qr of the expansion counted separately; also shows the run-to-run scatter of BUG |
 | `dm_layout_checks_mac.csv` | distances between the $L = 12$ references, first-panel residuals and the DMRG seed test quoted in the report |
