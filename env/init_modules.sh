@@ -13,9 +13,10 @@
 #   stdlib patch levels can differ.  Override with JULIA_MODULE=... if you need
 #   a different one, or set JULIA_BIN to skip the module system entirely.
 # * The depot lives in $WORK: $HOME has a small quota and $SCRATCH is purged.
-#   Export ITE_JULIA_DEPOT=<absolute path> for another one, e.g. on $SCRATCH while
-#   $WORK is unreadable (2026-12-24: OST 20 down, 1789 of 8483 depot files could
-#   not be read).  Run env/instantiate.sh with it once; sbatch passes the variable on.
+#   Export ITE_JULIA_DEPOT=<absolute path> for another one, e.g. on $SCRATCH when a
+#   node cannot read all of $WORK (2026-12-24: kng-sv-clhead04 had lost OST 20 and
+#   with it 1789 of 8483 depot files; kng-sv-clhead02 read them).  Run
+#   env/instantiate.sh with it once; sbatch passes the variable on.
 # * No MKL.  The campus template init_modules.sh loads Intel MKL because the
 #   compiled HPC codes need it; Julia ships its own OpenBLAS and mixing
 #   libiomp5 into LD_LIBRARY_PATH causes the classic "OMP Error #15" or silently

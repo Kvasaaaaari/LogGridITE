@@ -22,7 +22,7 @@
 # f673a32, 2026-12-24).  Heun n = 8 at tau = 1.5 (dt above the stability limit, err just
 # below 0.1) moves by 1.6e-7 already for a change of E0 by 5e-14.
 #
-# While $WORK is unreadable, run from a clone on $SCRATCH with
+# To keep the chain independent of $WORK, run from a clone on $SCRATCH with
 #   export ITE_JULIA_DEPOT=$SCRATCH/julia-depot BACKUP=$SCRATCH/LogGridITE/backup-pending
 # (env/instantiate.sh once, then this script) and copy the backup to $WORK afterwards.
 set -euo pipefail
