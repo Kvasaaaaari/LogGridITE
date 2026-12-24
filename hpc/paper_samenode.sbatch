@@ -30,6 +30,14 @@
 #     --job-name=m7-time hpc/paper_samenode.sbatch
 # (OUT defaults to $SCRATCH/imaginary_time_evo/runs/m7-time-kng for this stage.)
 #
+# Pre-M8 density-matrix layout timings (ref/dm_layout_probe.jl; purified Hubbard chain,
+# interleaved d = 4 against fused d = 16 sites, BUG against two-site linsolve): every point
+# of ITE_DM_JOBS one after another via ref/dm_layout_time.sh, ITE_DM_REPS reps each, warm-up
+# excluded, 1 thread and BLAS 1 thread:
+#   ITE_STAGE=dmlayout sbatch --cpus-per-task=4 --mem=16G --time=<see the job list> \
+#     --job-name=dm-layout hpc/paper_samenode.sbatch
+# (OUT defaults to $SCRATCH/imaginary_time_evo/runs/dm-layout-kng for this stage.)
+#
 # TELUM-1 Phase 0 T4 payoff timings (docs/telum_migration.md §9; Heisenberg L = 32 and
 # Hubbard L = 8 DMRG ground states at equal discarded weight, not the L = 100 settings
 # above): the ITensor U(1) arm (root env, OpenBLAS), then the Telum SU(2) and U(1) arms
@@ -66,9 +74,11 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | sdiag | m7time | telumt4 | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | sdiag | m7time | telumt4 | dmlayout | all
 ITE_M7_JOBS="${ITE_M7_JOBS:-ref/m7_crossover_time_jobs.txt}"
 ITE_M7_REPS="${ITE_M7_REPS:-3}"
+ITE_DM_JOBS="${ITE_DM_JOBS:-ref/dm_layout_time_jobs.txt}"
+ITE_DM_REPS="${ITE_DM_REPS:-3}"
 ITE_T4_SYSTEMS="${ITE_T4_SYSTEMS:-heis32,hub8}"
 ITE_T4_CUTOFFS="${ITE_T4_CUTOFFS:-1e-6,1e-8,1e-10}"
 ITE_REF_MODE="${ITE_REF_MODE:-hybrid}"
@@ -81,9 +91,9 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|bench|fig1|radau|sdiag|m7time|telumt4|all) ;;
+    ref|bench|fig1|radau|sdiag|m7time|telumt4|dmlayout|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, sdiag, m7time, telumt4, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, sdiag, m7time, telumt4, dmlayout, or all)" >&2
         exit 1
         ;;
 esac
@@ -92,6 +102,9 @@ REPO="${REPO:-$WORK/imaginary_time_evo}"
 RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
 if [ "$ITE_STAGE" = "m7time" ]; then
     OUT="${OUT:-$RUNS/m7-time-kng}"
+fi
+if [ "$ITE_STAGE" = "dmlayout" ]; then
+    OUT="${OUT:-$RUNS/dm-layout-kng}"
 fi
 if [ "$ITE_STAGE" = "telumt4" ]; then
     OUT="${OUT:-$RUNS/telum-t4-kng}"
@@ -140,7 +153,11 @@ MANIFEST_FILE="$OUT/manifest-samenode-${ITE_STAGE}-${SLURM_JOB_ID:-local}.txt"
     echo "julia=$(julia --version)"
     echo "threads=$JULIA_NUM_THREADS blas=$OPENBLAS_NUM_THREADS conserve_qns=$ITE_CONSERVE_QNS threaded_blocksparse=$ITE_THREADED_BLOCKSPARSE"
     echo "depot=$JULIA_DEPOT_PATH"
-    echo "ref=mode:$ITE_REF_MODE n_ref:$ITE_N_REF maxdim_ref:$ITE_MAXDIM_REF cutoff_ref:$ITE_CUTOFF_REF"
+    if [ "$ITE_STAGE" = "dmlayout" ]; then
+        echo "dm_jobs=$ITE_DM_JOBS dm_reps=$ITE_DM_REPS dm_u=${DM_U:-4}"
+    else
+        echo "ref=mode:$ITE_REF_MODE n_ref:$ITE_N_REF maxdim_ref:$ITE_MAXDIM_REF cutoff_ref:$ITE_CUTOFF_REF"
+    fi
 } | tee "$MANIFEST_FILE"
 cp -f "$MANIFEST_FILE" "$OUT/manifest.txt" 2>/dev/null || true
 
@@ -566,6 +583,14 @@ if [ "$ITE_STAGE" = "m7time" ]; then
     [ -f "$ITE_M7_JOBS" ] || { echo "ERROR: missing job list $ITE_M7_JOBS" >&2; exit 1; }
     cp -f "$ITE_M7_JOBS" "$OUT/"
     M7_OUT="$OUT" M7_CACHE="$OUT/cache" ref/m7_crossover_time.sh "$ITE_M7_JOBS" "$ITE_M7_REPS"
+fi
+if [ "$ITE_STAGE" = "dmlayout" ]; then
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE dmlayout: $ITE_DM_JOBS, $ITE_DM_REPS reps per point"
+    echo "================================================================================"
+    [ -f "$ITE_DM_JOBS" ] || { echo "ERROR: missing job list $ITE_DM_JOBS" >&2; exit 1; }
+    cp -f "$ITE_DM_JOBS" "$OUT/"
+    DM_OUT="$OUT" ref/dm_layout_time.sh "$ITE_DM_JOBS" "$ITE_DM_REPS"
 fi
 
 if [ "$ITE_STAGE" = "telumt4" ]; then

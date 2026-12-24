@@ -1,0 +1,36 @@
+# Timed points of ref/dm_layout_probe.jl (kng, ITE_STAGE=dmlayout of
+# hpc/paper_samenode.sbatch, via ref/dm_layout_time.sh), chosen from the operation counts in
+# reports/m8-dm-layout-2026-12-22.md so that every arm has points near the same errors.
+# Format: ref <L> <taumax> <P> <cutoff>
+#         run <L> <layout> <taumax> <P> <ed|ref> <method>:<n>:<cutoff>
+#
+# L = 6, error about 1e-2
+run 6 inter 1 4 ed spec4:1:1e-7
+run 6 super 1 4 ed spec4:1:1e-6
+run 6 inter 1 4 ed trap:8:1e-8
+run 6 super 1 4 ed trap:8:1e-8
+run 6 inter 1 4 ed bugE4:4:1e-7
+run 6 super 1 4 ed bugE4:2:1e-6
+# L = 6, error about 3e-3
+run 6 inter 1 4 ed spec4:1:1e-8
+run 6 super 1 4 ed spec4:1:1e-7
+run 6 inter 1 4 ed trap:8:1e-9
+run 6 inter 1 4 ed bugE5:4:1e-8
+run 6 super 1 4 ed bugE5:4:1e-7
+# L = 6, error about 1e-3
+run 6 inter 1 4 ed spec4:1:1e-9
+run 6 super 1 4 ed spec4:1:1e-8
+run 6 inter 1 4 ed bugE6:8:1e-9
+run 6 super 1 4 ed bugE6:8:1e-9
+# L = 12, error about 1e-2
+ref 12 1 4 1e-10
+run 12 inter 1 4 ref spec4:2:1e-8
+run 12 super 1 4 ref spec4:1:1e-7
+run 12 inter 1 4 ref trap:8:1e-8
+run 12 inter 1 4 ref bugE5:4:1e-7
+run 12 super 1 4 ref bugE5:4:1e-7
+# L = 12, error about 5e-3
+run 12 inter 1 4 ref spec6_sw4:1:1e-8
+run 12 inter 1 4 ref trap:16:1e-9
+run 12 inter 1 4 ref bugE5:8:1e-8
+run 12 super 1 4 ref bugE5:8:1e-8
