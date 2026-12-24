@@ -5,8 +5,9 @@
 
 For every curve CSV (header tau,time,chi,E,err) of <archive_dir> it writes a copy to
 <out_dir> in which `err` comes from <rerun_dir> for tau <= T, where T is tau_max in the
-compare_meta.csv of <rerun_dir> (4 or 16).  All other columns, all rows with tau > T and the remaining CSVs (compare_meta, Heun thresholds, *_diag_*) are
-taken from the archive unchanged.  Neither input directory is modified.
+compare_meta.csv of <rerun_dir> (4 or 16).  All other columns, all rows with tau > T and
+the remaining CSVs (compare_meta, Heun thresholds, *_diag_*) are taken from the archive
+unchanged.  Neither input directory is modified.
 
 Checks (ticket REF-V4, agent-bridge thread t-206c5bbf):
   1. rerun and archive have the same tau grid up to tau = T, |dE| <= 1e-8 and equal chi:

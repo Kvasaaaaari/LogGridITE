@@ -1,5 +1,5 @@
 file,tau,err_v3,err_v4,shift,dE
-compare_spectral_gl-p6-hw-auto_p6.csv,3.1250000000e-02,6.428085e-06,1.497011e-05,8.542e-06,0.00e+00
+compare_spectral_gl-p6-hw-auto_p6.csv,3.1250000000e-02,6.428085e-06,1.497009e-05,8.542e-06,0.00e+00
 compare_spectral_gl-p6-hw-auto_p6.csv,6.2500000000e-02,3.581528e-05,1.373628e-04,1.015e-04,0.00e+00
 compare_spectral_gl-p6-hw-auto_p6.csv,1.2500000000e-01,6.466084e-05,1.514044e-04,8.674e-05,0.00e+00
 compare_spectral_gl-p6-hw-auto_p6.csv,2.5000000000e-01,9.742333e-05,1.837562e-04,8.633e-05,0.00e+00
@@ -7,6 +7,8 @@ compare_spectral_gl-p6-hw-auto_p6.csv,5.0000000000e-01,3.653521e-04,4.389295e-04
 compare_spectral_gl-p6-hw-auto_p6.csv,1.0000000000e+00,4.286431e-04,5.258711e-04,9.723e-05,0.00e+00
 compare_spectral_gl-p6-hw-auto_p6.csv,2.0000000000e+00,4.262976e-04,4.817726e-04,5.547e-05,0.00e+00
 compare_spectral_gl-p6-hw-auto_p6.csv,4.0000000000e+00,6.932055e-04,7.102777e-04,1.707e-05,0.00e+00
+compare_spectral_gl-p6-hw-auto_p6.csv,8.0000000000e+00,2.122834e-04,2.381264e-04,2.584e-05,0.00e+00
+compare_spectral_gl-p6-hw-auto_p6.csv,1.6000000000e+01,1.485452e-04,1.739527e-04,2.541e-05,0.00e+00
 compare_spectral_radau-p4-sw2_p4.csv,3.1250000000e-02,8.206821e-05,8.332410e-05,1.256e-06,0.00e+00
 compare_spectral_radau-p4-sw2_p4.csv,6.2500000000e-02,1.446196e-04,1.921417e-04,4.752e-05,0.00e+00
 compare_spectral_radau-p4-sw2_p4.csv,1.2500000000e-01,6.245902e-04,6.474897e-04,2.290e-05,0.00e+00
@@ -15,6 +17,8 @@ compare_spectral_radau-p4-sw2_p4.csv,5.0000000000e-01,2.657568e-03,2.712824e-03,
 compare_spectral_radau-p4-sw2_p4.csv,1.0000000000e+00,4.120337e-03,4.162576e-03,4.224e-05,0.00e+00
 compare_spectral_radau-p4-sw2_p4.csv,2.0000000000e+00,1.991554e-03,2.046529e-03,5.498e-05,0.00e+00
 compare_spectral_radau-p4-sw2_p4.csv,4.0000000000e+00,7.104566e-04,7.677994e-04,5.734e-05,0.00e+00
+compare_spectral_radau-p4-sw2_p4.csv,8.0000000000e+00,2.842058e-04,3.367087e-04,5.250e-05,0.00e+00
+compare_spectral_radau-p4-sw2_p4.csv,1.6000000000e+01,2.003658e-03,2.030310e-03,2.665e-05,0.00e+00
 compare_spectral_radau-p4-sw3_p4.csv,3.1250000000e-02,8.227318e-05,8.352875e-05,1.256e-06,0.00e+00
 compare_spectral_radau-p4-sw3_p4.csv,6.2500000000e-02,1.448232e-04,1.921502e-04,4.733e-05,0.00e+00
 compare_spectral_radau-p4-sw3_p4.csv,1.2500000000e-01,2.055247e-04,2.537449e-04,4.822e-05,0.00e+00
@@ -23,6 +27,8 @@ compare_spectral_radau-p4-sw3_p4.csv,5.0000000000e-01,2.144603e-03,2.171891e-03,
 compare_spectral_radau-p4-sw3_p4.csv,1.0000000000e+00,3.834038e-03,3.855325e-03,2.129e-05,0.00e+00
 compare_spectral_radau-p4-sw3_p4.csv,2.0000000000e+00,1.755347e-03,1.790798e-03,3.545e-05,0.00e+00
 compare_spectral_radau-p4-sw3_p4.csv,4.0000000000e+00,5.492488e-04,5.920798e-04,4.283e-05,0.00e+00
+compare_spectral_radau-p4-sw3_p4.csv,8.0000000000e+00,1.959980e-04,2.351536e-04,3.916e-05,0.00e+00
+compare_spectral_radau-p4-sw3_p4.csv,1.6000000000e+01,1.304830e-04,1.543944e-04,2.391e-05,0.00e+00
 compare_spectral_radau-p5-sw3_p5.csv,3.1250000000e-02,8.339291e-05,8.463268e-05,1.240e-06,0.00e+00
 compare_spectral_radau-p5-sw3_p5.csv,6.2500000000e-02,1.249376e-04,1.755064e-04,5.057e-05,0.00e+00
 compare_spectral_radau-p5-sw3_p5.csv,1.2500000000e-01,1.765224e-04,2.267533e-04,5.023e-05,0.00e+00
@@ -31,6 +37,8 @@ compare_spectral_radau-p5-sw3_p5.csv,5.0000000000e-01,9.047516e-04,9.894052e-04,
 compare_spectral_radau-p5-sw3_p5.csv,1.0000000000e+00,1.258628e-03,1.357489e-03,9.886e-05,0.00e+00
 compare_spectral_radau-p5-sw3_p5.csv,2.0000000000e+00,9.064730e-04,9.999360e-04,9.346e-05,0.00e+00
 compare_spectral_radau-p5-sw3_p5.csv,4.0000000000e+00,4.456586e-04,5.176245e-04,7.197e-05,0.00e+00
+compare_spectral_radau-p5-sw3_p5.csv,8.0000000000e+00,2.150072e-04,2.697136e-04,5.471e-05,0.00e+00
+compare_spectral_radau-p5-sw3_p5.csv,1.6000000000e+01,1.506462e-04,1.849028e-04,3.426e-05,0.00e+00
 compare_spectral_radau-p6-sw3_p6.csv,3.1250000000e-02,8.339978e-05,8.463948e-05,1.240e-06,0.00e+00
 compare_spectral_radau-p6-sw3_p6.csv,6.2500000000e-02,1.247756e-04,1.754790e-04,5.070e-05,0.00e+00
 compare_spectral_radau-p6-sw3_p6.csv,1.2500000000e-01,1.750006e-04,2.254525e-04,5.045e-05,0.00e+00
@@ -39,3 +47,5 @@ compare_spectral_radau-p6-sw3_p6.csv,5.0000000000e-01,8.638933e-04,9.494834e-04,
 compare_spectral_radau-p6-sw3_p6.csv,1.0000000000e+00,1.252475e-03,1.356008e-03,1.035e-04,0.00e+00
 compare_spectral_radau-p6-sw3_p6.csv,2.0000000000e+00,1.055205e-03,1.150971e-03,9.577e-05,0.00e+00
 compare_spectral_radau-p6-sw3_p6.csv,4.0000000000e+00,6.131090e-04,6.881961e-04,7.509e-05,0.00e+00
+compare_spectral_radau-p6-sw3_p6.csv,8.0000000000e+00,2.979672e-04,3.600478e-04,6.208e-05,0.00e+00
+compare_spectral_radau-p6-sw3_p6.csv,1.6000000000e+01,1.734106e-04,2.220127e-04,4.860e-05,0.00e+00

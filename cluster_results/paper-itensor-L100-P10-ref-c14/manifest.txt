@@ -1,0 +1,12 @@
+host=th-cl-rome04n1.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18937728 partition=cluster cpus=4
+date=2026-12-24T22:55:59+01:00
+stage=refmerge
+commit=6e88cdbdab165d9df73de3123ced609b5be7d532
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18937728:/scratch/z/Zhiyue.Chen/julia-depot:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-14
+ref_new=/scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P10-ref-c14/refs_cache_v3_n16.jls ref_v3=/scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/paper-itensor-L100-P16-fig12-samenode/refs_cache_v3_n16.jls

@@ -1,6 +1,6 @@
 derived=ref/refv4_curves.py (no new evolution in this directory)
-err tau<=4: paper-itensor-L100-P8-radau-tau4, job 18919588 partition=cluster cpus=4, commit=d39fccbbd3c2658bc271eac8bb27eec3e8bb7b6c dirty=0, ref_cache=/scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P8-ref-c14/refs_cache_v3_n16.jls, job 18919584, cutoff_ref 1e-14 (cutoff_ref 1e-12 in manifest.txt is the DMRG cutoff for E0)
-err tau>4: paper-itensor-L100-P16-radau, job 18623170 partition=cluster cpus=4, commit=dd0e37677d071bb749263c1b2baedd7b394ae287 dirty=13, ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12
+err tau<=16: paper-itensor-L100-P10-radau-tau16, job 18937731 partition=cluster cpus=4, commit=6e88cdbdab165d9df73de3123ced609b5be7d532 dirty=0, ref_cache=/scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P10-ref-c14/refs_cache_v3_n16.jls, job 18937727, cutoff_ref 1e-14 (cutoff_ref 1e-12 in manifest.txt is the DMRG cutoff for E0)
+err tau>16: paper-itensor-L100-P16-radau, job 18623170 partition=cluster cpus=4, commit=dd0e37677d071bb749263c1b2baedd7b394ae287 dirty=13, ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12
 tau,time,chi,E at every tau and all other CSVs: paper-itensor-L100-P16-radau, host=th-cl-rome06n3.hpc.physik.uni-muenchen.de
-checks: |dE|<=1e-08 and equal chi for tau<=4, |shift of err|<=0.00019: passed
+checks: |dE|<=1e-08 and equal chi for tau<=16, |shift of err|<=0.00019: passed
 rows after the Heun blow-up outside these checks: 0

@@ -3,7 +3,8 @@
 > [!NOTE]
 > **Status: Superseded Historical Record (Read-Only Snapshot)**  
 > This report archives the intermediate November–December 2026 M3 QN ablations (`v1` / `v2`), the superseded `v3` Broadwell (`th-cl-hua27`) Fig. 1 timing baseline, and the two-phase Spectral endpoint/interior/residual diagnostics (`18428895–18428901`, `18437737–18437742`) previously held in `docs/benchmarks_paper_L100.md`.  
-> The canonical active paper-scale record has been finalized on a unified single-node EPYC 7352 allocation (`18438277`, `th-cl-rome05n1`) alongside the canonical Fig. 2 `v3` run in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md).
+> The canonical active paper-scale record has been finalized on a unified single-node EPYC 7352 allocation (`18438277`, `th-cl-rome05n1`) alongside the canonical Fig. 2 `v3` run in [`docs/benchmarks_paper_L100.md`](../docs/benchmarks_paper_L100.md).  
+> Note (2026-12-25): the `v3` errors below are not corrected for the error of `v3` itself (up to `1.5e-4` at $\tau \le 16$); see §1.1 there.
 
 ---
 
