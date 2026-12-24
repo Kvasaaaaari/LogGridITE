@@ -1,0 +1,3 @@
+RUN L=12 super spec4  n=1 cut=1e-07 rep=1 panels=4 wall=525.52 max_err=1.55e-02 |dE|=2.7e-02 chi=89 chi_exp=37 gamma(last)=1.00 chi_aux=173 nmatvec=3344 macs=NaN ceil=0.38 rss=1769 MiB
+RUN L=12 super spec4  n=1 cut=1e-07 rep=2 panels=4 wall=521.00 max_err=1.55e-02 |dE|=2.7e-02 chi=89 chi_exp=37 gamma(last)=1.00 chi_aux=173 nmatvec=3344 macs=NaN ceil=0.38 rss=1769 MiB
+RUN L=12 super spec4  n=1 cut=1e-07 rep=3 panels=4 wall=520.93 max_err=1.55e-02 |dE|=2.7e-02 chi=89 chi_exp=37 gamma(last)=1.00 chi_aux=173 nmatvec=3344 macs=NaN ceil=0.38 rss=1769 MiB
