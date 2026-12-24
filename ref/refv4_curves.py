@@ -4,12 +4,12 @@
     uv run python ref/refv4_curves.py <archive_dir> <rerun_dir> <out_dir>
 
 For every curve CSV (header tau,time,chi,E,err) of <archive_dir> it writes a copy to
-<out_dir> in which `err` comes from <rerun_dir> for tau <= 4.  All other columns, all
-rows with tau > 4 and the remaining CSVs (compare_meta, Heun thresholds, *_diag_*) are
+<out_dir> in which `err` comes from <rerun_dir> for tau <= T, where T is tau_max in the
+compare_meta.csv of <rerun_dir> (4 or 16).  All other columns, all rows with tau > T and the remaining CSVs (compare_meta, Heun thresholds, *_diag_*) are
 taken from the archive unchanged.  Neither input directory is modified.
 
 Checks (ticket REF-V4, agent-bridge thread t-206c5bbf):
-  1. rerun and archive have the same tau grid up to tau = 4, |dE| <= 1e-8 and equal chi:
+  1. rerun and archive have the same tau grid up to tau = T, |dE| <= 1e-8 and equal chi:
      the states are the same and only the reference changed;
   2. no point moves by more than 1.7e-4 + 2e-5 (error of v3 plus that of the new one);
   3. the panel ends of two arms match the table EXPECTED within 2e-5 (L = 100 only).
@@ -30,7 +30,6 @@ import shutil
 import sys
 from pathlib import Path
 
-TAU_SPLIT = 4.0
 TAU_ATOL = 1e-9
 TOL_E = 1e-8
 MAX_SHIFT = 1.7e-4 + 2e-5
@@ -62,21 +61,22 @@ def partner(rows: list[Row], tau: float) -> Row | None:
 
 
 def splice(
-    name: str, archive: list[Row], rerun: list[Row], expected: list[float]
+    name: str, archive: list[Row], rerun: list[Row], expected: list[float], tau_split: float
 ) -> tuple[list[Row], list[Row], list[str], list[str]]:
     """Return (new rows, point records, failures, exceptions) for one curve.
 
-    `expected` holds the acceptance values of err at PANEL_ENDS, or is empty.
+    `expected` holds the acceptance values of err at PANEL_ENDS, or is empty; err is
+    replaced up to `tau_split`.
     """
     failures: list[str] = []
     exceptions: list[str] = []
     points: list[Row] = []
     out: list[Row] = []
     blowup_tau = math.inf  # set from the archive only: a bad rerun must not exempt itself
-    early = [r for r in archive if float(r["tau"]) <= TAU_SPLIT + TAU_ATOL]
+    early = [r for r in archive if float(r["tau"]) <= tau_split + TAU_ATOL]
     for old in archive:
         tau = float(old["tau"])
-        if tau > TAU_SPLIT + TAU_ATOL:
+        if tau > tau_split + TAU_ATOL:
             out.append(dict(old))
             continue
         new = partner(rerun, tau)
@@ -101,7 +101,7 @@ def splice(
     for new in rerun:
         tau = float(new["tau"])
         if partner(early, tau) is None:
-            exempt = blowup_tau <= tau <= TAU_SPLIT + TAU_ATOL
+            exempt = blowup_tau <= tau <= tau_split + TAU_ATOL
             (exceptions if exempt else failures).append(f"{name} tau={tau:.6g}: rerun row not in the archive")
     for tau, ref in zip(PANEL_ENDS, expected, strict=False):
         row = partner(out, tau)
@@ -120,13 +120,14 @@ def read_manifest(directory: Path) -> dict[str, str]:
     return {k: v for k, v in pairs}
 
 
-def chain_length(directory: Path) -> int | None:
-    """N of <directory>/compare_meta.csv, None if the file is missing."""
+def chain_and_range(directory: Path) -> tuple[int | None, float]:
+    """N and tau_max of <directory>/compare_meta.csv, (None, nan) if the file is missing."""
     path = directory / "compare_meta.csv"
     if not path.is_file():
-        return None
+        return None, math.nan
     with path.open(newline="", encoding="utf-8") as fh:
-        return int(next(csv.DictReader(fh))["N"])
+        meta = next(csv.DictReader(fh))
+    return int(meta["N"]), float(meta["tau_max"])
 
 
 def write_csv(path: Path, header: list[str], rows: list[Row]) -> None:
@@ -145,9 +146,11 @@ def build(archive_dir: Path, rerun_dir: Path, out_dir: Path) -> int:
     points: list[Row] = []
     failures: list[str] = []
     exceptions: list[str] = []
-    n_old, n_new = chain_length(archive_dir), chain_length(rerun_dir)
+    (n_old, tau_end), (n_new, tau_split) = chain_and_range(archive_dir), chain_and_range(rerun_dir)
     if n_old is None or n_old != n_new:
         failures.append(f"compare_meta.csv: N = {n_old} in the archive, {n_new} in the rerun")
+    if not tau_split <= tau_end:
+        failures.append(f"compare_meta.csv: tau_max = {tau_end:g} in the archive, {tau_split:g} in the rerun")
     if n_old != 100:
         print(f"N = {n_old}: no EXPECTED table, check 3 skipped")
     for path in sorted(archive_dir.glob("compare_*.csv")):
@@ -161,7 +164,7 @@ def build(archive_dir: Path, rerun_dir: Path, out_dir: Path) -> int:
             failures.append(f"{path.name}: no rerun curve in {rerun_dir}")
             continue
         curves[path.name], pts, fails, exc = splice(
-            path.name, archive, rerun, EXPECTED.get(path.name, []) if n_old == 100 else []
+            path.name, archive, rerun, EXPECTED.get(path.name, []) if n_old == 100 else [], tau_split
         )
         points += pts
         failures += fails
@@ -199,10 +202,10 @@ def build(archive_dir: Path, rerun_dir: Path, out_dir: Path) -> int:
     write_csv(out_dir / "refv4_points.csv", ["file", "tau", "err_v3", "err_v4", "shift", "dE"], points)
     lines = [
         "derived=ref/refv4_curves.py (no new evolution in this directory)",
-        f"err tau<={TAU_SPLIT:g}: {source(rerun_dir, new)}",
-        f"err tau>{TAU_SPLIT:g}: {source(archive_dir, old)}",
+        f"err tau<={tau_split:g}: {source(rerun_dir, new)}",
+        f"err tau>{tau_split:g}: {source(archive_dir, old)}",
         f"tau,time,chi,E at every tau and all other CSVs: {archive_dir.name}, host={old.get('host', 'unknown')}",
-        f"checks: |dE|<={TOL_E:g} and equal chi for tau<={TAU_SPLIT:g}, |shift of err|<={MAX_SHIFT:g}: passed",
+        f"checks: |dE|<={TOL_E:g} and equal chi for tau<={tau_split:g}, |shift of err|<={MAX_SHIFT:g}: passed",
         f"rows after the Heun blow-up outside these checks: {len(exceptions)}",
         *(f"  {line}" for line in exceptions),
     ]

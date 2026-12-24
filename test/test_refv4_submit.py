@@ -29,7 +29,11 @@ def cluster(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     (repo / ".gitignore").write_text("logs/\n", encoding="utf-8")
     (fake / "sbatch").write_text(FAKE_SBATCH, encoding="utf-8")
     (fake / "scancel").write_text('#!/bin/bash\necho "$*" >> "$FAKE_DIR/cancelled"\n', encoding="utf-8")
-    for tool in ("sbatch", "scancel"):
+    (fake / "sinfo").write_text(
+        "#!/bin/bash\nprintf '%s\\n' ${FAKE_NODES:-met-cl-lx017 th-cl-rome01n3 th-cl-hua27 th-cl-rome05n1 met-cl-lx017}\n",
+        encoding="utf-8",
+    )
+    for tool in ("sbatch", "scancel", "sinfo"):
         (fake / tool).chmod(0o755)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
@@ -65,9 +69,10 @@ def test_submit_chain(cluster: tuple[Path, dict[str, str]]) -> None:
     assert proc.stdout.splitlines()[-1] == "ref=101 refmerge=102 fig1=103 bench=104 radau=105"
     calls = [line.split("|") for line in Path(env["FAKE_DIR"], "calls").read_text().splitlines()]
     assert [c[1] for c in calls] == ["ref", "refmerge", "fig1", "bench", "radau"]
-    assert all(c[2:6] == ["4", "8", "100", "16"] for c in calls)
+    assert all(c[2:6] == ["16", "10", "100", "16"] for c in calls)
     assert [c[6] for c in calls] == ["1e-14", "1e-14", "1e-12", "1e-12", "1e-12"]
     assert all(Path(c[8]) == repo.resolve() or Path(c[8]) == repo for c in calls)
+    assert all("--exclude=met-cl-lx017,th-cl-hua27 " in c[-1] for c in calls)
     assert "--dependency" not in calls[0][-1]
     assert "--dependency=afterok:101" in calls[1][-1]
     assert all("--dependency=afterok:102 --kill-on-invalid-dep=yes" in c[-1] for c in calls[2:])
@@ -114,6 +119,14 @@ def test_init_modules_depot(tmp_path: Path, override: str | None) -> None:
     want = tmp_path / override if override else tmp_path / "work/.julia"
     assert out.strip() == f"{want}:"
     assert want.is_dir() and (tmp_path / "work").exists() == (override is None)
+
+
+def test_node_filter(cluster: tuple[Path, dict[str, str]]) -> None:
+    repo, env = cluster
+    proc = run(repo, {**env, "FAKE_NODES": "met-cl-lx017 th-cl-hua27"})
+    assert proc.returncode == 1 and "no node th-cl-rome*" in proc.stderr
+    proc = run(repo, {**env, "FAKE_NODES": "th-cl-rome01n3"})
+    assert proc.returncode == 0 and "--exclude" not in proc.stderr
 
 
 def test_refuses_relative_runs(cluster: tuple[Path, dict[str, str]]) -> None:

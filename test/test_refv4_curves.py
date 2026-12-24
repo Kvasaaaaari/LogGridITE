@@ -99,6 +99,19 @@ def test_heun_blowup_does_not_hide_bad_rows(
     assert not out.exists()
 
 
+def test_range_follows_the_rerun(dirs: tuple[Path, Path, Path]) -> None:
+    old, new, out = dirs
+    meta = new / "compare_meta.csv"
+    meta.write_text("N,tau_max\n100,8\n", encoding="utf-8")
+    assert rc.build(old, new, out) == 1  # the rerun has no row at tau = 8
+    curve(new / TRAP, [(2.0, 9.0, 20, -43.5, 1.1e-3), (4.0, 9.5, 30, -43.9, 5.5e-4), (8.0, 9.9, 40, -44.0, 2.5e-4)])
+    assert rc.build(old, new, out) == 0
+    assert (out / TRAP).read_text().splitlines()[3].endswith(",2.500000e-04")
+    assert "err tau<=8: " in (out / "manifest.txt").read_text()
+    meta.write_text("N,tau_max\n100,2048\n", encoding="utf-8")
+    assert rc.build(old, new, out.with_name("out2")) == 1  # longer than the archive
+
+
 def test_missing_curve_and_existing_output_fail(dirs: tuple[Path, Path, Path]) -> None:
     old, new, out = dirs
     (new / TRAP).unlink()

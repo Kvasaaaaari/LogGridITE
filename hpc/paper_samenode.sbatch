@@ -48,16 +48,16 @@
 # (OUT defaults to $SCRATCH/imaginary_time_evo/runs/telum-t4-kng for this stage;
 # ITE_T4_SYSTEMS, ITE_T4_CUTOFFS override heis32,hub8 and 1e-6,1e-8,1e-10.)
 #
-# REF-V4 (new reference for tau <= 4 at cutoff_ref = 1e-14, then the Fig. 1/2 and Radau
-# arms rerun up to tau = 4 against it; TAU_MAX=4 P=8 gives the first 8 panels of the
+# REF-V4 (new reference for tau <= 16 at cutoff_ref = 1e-14, then the Fig. 1/2 and Radau
+# arms rerun up to tau = 16 against it; TAU_MAX=16 P=10 gives the first 10 panels of the
 # 1024 / 16 grid).  `refmerge` checks the new cache against the acceptance table of
-# ref/refv4_merge.jl and writes refs_cache_v4_n16.jls (new states up to tau = 4, v3 above)
+# ref/refv4_merge.jl and writes refs_cache_v4_n16.jls (new states up to TAU_MAX, v3 above)
 # to OUT; it fails, and afterok holds the arms back, if a value is missed.  ITE_REF_NEW
 # and ITE_REF_V3 are the two input caches; ITE_JLS_BACKUP, if set, receives copies of the
 # new cache and of v4 under <tag>/ (existing files are never overwritten).  The whole
 # chain (ref, refmerge, then fig1, bench and radau) is submitted by hpc/refv4_submit.sh:
-#   ITE_STAGE=ref TAU_MAX=4 P=8 ITE_N_REF=16 ITE_CUTOFF_REF=1e-14 OUT=<new, empty> sbatch ...
-#   ITE_STAGE=refmerge TAU_MAX=4 P=8 OUT=<same> ITE_REF_NEW=<same>/refs_cache_v3_n16.jls \
+#   ITE_STAGE=ref TAU_MAX=16 P=10 ITE_N_REF=16 ITE_CUTOFF_REF=1e-14 OUT=<new, empty> sbatch ...
+#   ITE_STAGE=refmerge TAU_MAX=16 P=10 OUT=<same> ITE_REF_NEW=<same>/refs_cache_v3_n16.jls \
 #     ITE_REF_V3=<v3 cache> sbatch --dependency=afterok:<ref job> ...
 #
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
