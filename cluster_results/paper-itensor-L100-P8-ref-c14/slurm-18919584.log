@@ -1,0 +1,65 @@
+julia: /software/opt/el_9/x86_64/julia/1.13.1/bin/julia [julia/1.13.1]
+depot: /scratch/z/Zhiyue.Chen/julia-depot:
+host=met-cl-lx017.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) CPU E5-2650L 0 @ 1.80GHz
+job=18919584 partition=cluster cpus=4
+date=2026-12-24T12:12:19+01:00
+stage=ref
+commit=d39fccbbd3c2658bc271eac8bb27eec3e8bb7b6c
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18919584:/scratch/z/Zhiyue.Chen/julia-depot:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-14
+================================================================================
+[2026-12-24T12:12:21+01:00] STAGE ref: building refs_cache_v3_n16.jls
+================================================================================
+====================================================================================
+Heisenberg Imaginary-Time Evolution Benchmark (Fig. 1 & Fig. 2)
+====================================================================================
+N                    = 100 (OBC, spin-1/2 AFM Heisenberg, J = 1)
+conserve_qns         = true
+τmax / P panels      = 4.0 / 8
+panel endpoints      = [0.0, 0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0]
+maxdim / cutoff      = 200 / 1.0e-10
+trapezoid config     = sweeps=2, krylov=10, tol=1.0e-12, init=auto, shifted_mpo=true, normalize=true
+spectral config      = sweeps=3+0(1s), krylov=15, tol=1.0e-12, collocation=gauss_legendre, init=auto, endpoint=auto, solver=coupled, shifted_mpo=true
+fig2 config          = shifted_mpo=true, tdvp_log_stop_err=0.2
+solver diagnostics   = false (ITE_SOLVER_DIAG)
+ref_mode             = hybrid (maxdim_ref = 300, cutoff_ref = 1.0e-14, build_ref_only = true)
+overlap metric       = paper (sqrt(1 - |<ψ|ψ_ref>|))
+ITensors / ITensorMPS= 0.9.32 / 0.4.2
+Julia / Threads/BLAS = 1.13.1 / 1 / 1 (threaded_blocksparse=false)
+
+DMRG E0              = -44.127739893292 (χ_gs = 296, 338.01s)
+Exact E_max          = 24.750000000000
+Spectral width Λ     = 68.877739893292 -> Heun Δτ_crit = 2/Λ = 0.02903696
+shifted MPO H_s      : maxlinkdim = 5, <ψ_gs|H_s|ψ_gs> = -1.29e-13
+
+(JIT warmup complete)
+
+------------------------------------------------------------------------------------
+Building MPS reference trajectory |ψ_ref(τ)⟩ (n_ref = 16, mode = hybrid, H_s)
+------------------------------------------------------------------------------------
+  ref checkpoint   1/128: τ=   0.0020 dτ=  0.0020 χ_ref=  2 E=-24.8464926446 t=1.54s
+  ref checkpoint  16/128: τ=   0.0312 dτ=  0.0020 χ_ref=  4 E=-26.2486039330 t=40.18s
+  ref checkpoint  32/128: τ=   0.0625 dτ=  0.0020 χ_ref=  4 E=-27.6496889271 t=194.28s
+  ref checkpoint  48/128: τ=   0.1250 dτ=  0.0039 χ_ref=  4 E=-30.1607647531 t=347.58s
+  ref checkpoint  64/128: τ=   0.2500 dτ=  0.0078 χ_ref=  5 E=-34.1029554654 t=563.74s
+  ref checkpoint  80/128: τ=   0.5000 dτ=  0.0156 χ_ref=  8 E=-38.7649895527 t=990.61s
+  ref checkpoint  96/128: τ=   1.0000 dτ=  0.0312 χ_ref= 10 E=-42.1408663455 t=2058.12s
+  ref checkpoint 112/128: τ=   2.0000 dτ=  0.0625 χ_ref= 20 E=-43.5408986621 t=2690.92s
+  ref checkpoint 128/128: τ=   4.0000 dτ=  0.1250 χ_ref= 32 E=-43.9611127188 t=4139.24s
+
+Saved 128 reference checkpoints to cache: /scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P8-ref-c14/refs_cache_v3_n16.jls
+
+Reference end check (τ=4.0000 vs DMRG ψ_gs): χ_ref=32, ΔE=1.67e-01, err_gs=7.46e-01
+
+┌ Warning: Python venv not found at /scratch/z/Zhiyue.Chen/ite-refv4/scripts/../.venv/bin/python; run scripts/plot_compare.py manually.
+└ @ Main /scratch/z/Zhiyue.Chen/ite-refv4/scripts/compare_heisenberg.jl:870
+------------------------------------------------------------------------------------
+Generating plots
+------------------------------------------------------------------------------------
+
+done. Data and figures written to /scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P8-ref-c14
+[2026-12-24T13:32:50+01:00] paper_samenode.sbatch (ref) finished cleanly on met-cl-lx017.hpc.physik.uni-muenchen.de.
