@@ -21,6 +21,10 @@
 # exactly, as do Spectral p6-hw-auto, Trapezoid n = 4 and Heun n = 8 (Colab probes of
 # f673a32, 2026-12-24).  Heun n = 8 at tau = 1.5 (dt above the stability limit, err just
 # below 0.1) moves by 1.6e-7 already for a change of E0 by 5e-14.
+#
+# While $WORK is unreadable, run from a clone on $SCRATCH with
+#   export ITE_JULIA_DEPOT=$SCRATCH/julia-depot BACKUP=$SCRATCH/LogGridITE/backup-pending
+# (env/instantiate.sh once, then this script) and copy the backup to $WORK afterwards.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,10 +37,13 @@ BACKUP="${BACKUP:-$WORK/backup/LogGridITE-runs-jls}"
 REF="$RUNS/paper-itensor-L100-P8-ref-c14"
 NEW="$REF/refs_cache_v3_n16.jls"
 
+DEPOT="${ITE_JULIA_DEPOT:-$WORK/.julia}"  # as in env/init_modules.sh
+
 fail() { echo "ERROR: $*" >&2; exit 1; }
-for path in "$RUNS" "$V3" "$BACKUP"; do
-    [[ "$path" = /* ]] || fail "RUNS, V3 and BACKUP must be absolute paths (got $path)"
+for path in "$RUNS" "$V3" "$BACKUP" "$DEPOT"; do
+    [[ "$path" = /* ]] || fail "RUNS, V3, BACKUP and ITE_JULIA_DEPOT must be absolute paths (got $path)"
 done
+[ -d "$DEPOT/packages" ] || fail "no Julia packages in $DEPOT (run env/instantiate.sh)"
 [ -z "$(git status --porcelain)" ] || fail "checkout is not clean (dirty != 0)"
 [ -s "$V3" ] || fail "missing $V3 (restore it from the backup in \$WORK, or set V3=)"
 [ ! -e "$BACKUP/$(basename "$REF")" ] || fail "$BACKUP/$(basename "$REF") exists"
@@ -44,9 +51,10 @@ for tag in ref-c14 fig1-tau4 fig12-tau4 radau-tau4; do
     [ ! -e "$RUNS/paper-itensor-L100-P8-$tag" ] || fail "$RUNS/paper-itensor-L100-P8-$tag exists"
 done
 echo "commit $(git rev-parse HEAD), v3 $V3 ($(wc -c < "$V3") bytes)"
+echo "depot $DEPOT, backup $BACKUP"
 
-export REPO="$PWD" RUNS N=100 TAU_MAX=4 P=8 ITE_N_REF=16
-echo "export REPO=$REPO RUNS=$RUNS N=$N TAU_MAX=$TAU_MAX P=$P ITE_N_REF=$ITE_N_REF" >&2
+export REPO="$PWD" RUNS ITE_JULIA_DEPOT="$DEPOT" N=100 TAU_MAX=4 P=8 ITE_N_REF=16
+echo "export REPO=$REPO RUNS=$RUNS ITE_JULIA_DEPOT=$DEPOT N=$N TAU_MAX=$TAU_MAX P=$P ITE_N_REF=$ITE_N_REF" >&2
 CUT_REF=1e-14   # the new reference
 CUT_ARMS=1e-12  # E0 of the arms, see the header
 

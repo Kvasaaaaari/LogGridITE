@@ -239,7 +239,7 @@ shells on the Mac cannot reach the cluster; an agent session on the workstation
 |---|---|
 | login | SSH alias `kng-sv-clhead04` (user's SSH config) |
 | partition | `cluster`; never `cip` (teaching partition, preempted) |
-| `$WORK` | `/project/theorie/z/Zhiyue.Chen` (Lustre, survives purges; Julia depot `$WORK/.julia`) |
+| `$WORK` | `/project/theorie/z/Zhiyue.Chen` (Lustre, survives purges; Julia depot `$WORK/.julia`, another one with `export ITE_JULIA_DEPOT=<absolute path>`).  2026-12-24: OST 20 not reachable from `kng-sv-clhead04`, 1789 of 8483 depot files unreadable; no writes there until it is repaired |
 | `$SCRATCH` | `/scratch/z/Zhiyue.Chen` (purged; run outputs and per-job depot layer `$SCRATCH/imaginary_time_evo/depot/<job>`) |
 | repository / runs | `REPO=$WORK/imaginary_time_evo`; `RUNS=$SCRATCH/imaginary_time_evo/runs/<tag>`; finished campaigns are copied to `cluster_results/<campaign>/` |
 | Julia | `source env/init_modules.sh` in a login shell (module `julia/1.13.1`; local `Manifest.toml` is 1.13.2; no system MKL module, no spack); override with `JULIA_MODULE` or `JULIA_BIN` |

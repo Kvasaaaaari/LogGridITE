@@ -14,7 +14,7 @@ FAKE_SBATCH = """#!/bin/bash
 [ "$ITE_STAGE" != "${FAIL_STAGE:-}" ] || exit 1
 n=$(( $(cat "$FAKE_DIR/count" 2> /dev/null || echo 100) + 1 ))
 echo "$n" > "$FAKE_DIR/count"
-echo "$n|$ITE_STAGE|$TAU_MAX|$P|$N|$ITE_N_REF|$ITE_CUTOFF_REF|$OUT|$REPO|${ITE_REF_NEW:-}|${ITE_REF_V3:-}|$*" >> "$FAKE_DIR/calls"
+echo "$n|$ITE_STAGE|$TAU_MAX|$P|$N|$ITE_N_REF|$ITE_CUTOFF_REF|$OUT|$REPO|${ITE_REF_NEW:-}|${ITE_REF_V3:-}|$ITE_JULIA_DEPOT|$*" >> "$FAKE_DIR/calls"
 echo "$n"
 """
 
@@ -37,6 +37,7 @@ def cluster(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     v3 = tmp_path / "scratch/imaginary_time_evo/runs/paper-itensor-L100-P16-fig12-samenode/refs_cache_v3_n16.jls"
     v3.parent.mkdir(parents=True)
     v3.write_text("v3", encoding="utf-8")
+    (tmp_path / "work/.julia/packages").mkdir(parents=True)
     env = {
         "PATH": f"{fake}:{os.environ['PATH']}", "HOME": str(tmp_path), "FAKE_DIR": str(tmp_path),
         "SCRATCH": str(tmp_path / "scratch"), "WORK": str(tmp_path / "work"),
@@ -90,6 +91,29 @@ def test_failed_sbatch_cancels_the_jobs_before_it(
     assert proc.returncode == 1 and "submission failed" in proc.stderr
     log = Path(env["FAKE_DIR"], "cancelled")
     assert (log.read_text().strip() if log.exists() else None) == cancelled
+
+
+def test_depot_override_reaches_the_jobs(cluster: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    repo, env = cluster
+    env = {**env, "ITE_JULIA_DEPOT": str(tmp_path / "depot")}
+    proc = run(repo, env, "submit")
+    assert proc.returncode == 1 and "no Julia packages" in proc.stderr  # not instantiated yet
+    (tmp_path / "depot/packages").mkdir(parents=True)
+    assert run(repo, env, "submit").returncode == 0
+    calls = Path(env["FAKE_DIR"], "calls").read_text().splitlines()
+    assert {line.split("|")[11] for line in calls} == {env["ITE_JULIA_DEPOT"]}
+
+
+@pytest.mark.parametrize("override", [None, "depot"])
+def test_init_modules_depot(tmp_path: Path, override: str | None) -> None:
+    env = {"PATH": os.environ["PATH"], "WORK": str(tmp_path / "work")}
+    if override:
+        env["ITE_JULIA_DEPOT"] = str(tmp_path / override)
+    script = f'module() {{ :; }}; source "{ROOT}/env/init_modules.sh" > /dev/null; echo "$JULIA_DEPOT_PATH"'
+    out = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+    want = tmp_path / override if override else tmp_path / "work/.julia"
+    assert out.strip() == f"{want}:"
+    assert want.is_dir() and (tmp_path / "work").exists() == (override is None)
 
 
 def test_refuses_relative_runs(cluster: tuple[Path, dict[str, str]]) -> None:

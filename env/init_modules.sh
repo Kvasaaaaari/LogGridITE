@@ -13,6 +13,9 @@
 #   stdlib patch levels can differ.  Override with JULIA_MODULE=... if you need
 #   a different one, or set JULIA_BIN to skip the module system entirely.
 # * The depot lives in $WORK: $HOME has a small quota and $SCRATCH is purged.
+#   Export ITE_JULIA_DEPOT=<absolute path> for another one, e.g. on $SCRATCH while
+#   $WORK is unreadable (2026-12-24: OST 20 down, 1789 of 8483 depot files could
+#   not be read).  Run env/instantiate.sh with it once; sbatch passes the variable on.
 # * No MKL.  The campus template init_modules.sh loads Intel MKL because the
 #   compiled HPC codes need it; Julia ships its own OpenBLAS and mixing
 #   libiomp5 into LD_LIBRARY_PATH causes the classic "OMP Error #15" or silently
@@ -30,7 +33,7 @@ else
     module load "$JULIA_MODULE"
 fi
 
-JULIA_SHARED_DEPOT="${WORK:?WORK is not set - is this a cluster login node?}/.julia"
+JULIA_SHARED_DEPOT="${ITE_JULIA_DEPOT:-${WORK:?WORK is not set - is this a cluster login node?}/.julia}"
 mkdir -p "$JULIA_SHARED_DEPOT"
 # Trailing colon preserves Julia's bundled stdlib depots (share/julia), avoiding
 # redundant recompilation of stdlibs like Test and Serialization.
