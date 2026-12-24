@@ -1,0 +1,4 @@
+RUN L=6 inter spec4  n=1 cut=1e-07 rep=1 panels=6 wall=165.95 max_err=1.04e-02 |dE|=9.6e-04 chi=518 chi_exp=296 gamma(last)=1.00 chi_aux=616 nmatvec=4283 macs=4.75e+10 ceil=0.35 rss=2864 MiB
+RUN L=6 inter spec4  n=2 cut=1e-07 rep=1 panels=6 wall=178.51 max_err=9.60e-03 |dE|=1.2e-03 chi=512 chi_exp=456 gamma(last)=1.00 chi_aux=544 nmatvec=7060 macs=5.84e+10 ceil=0.19 rss=2864 MiB
+RUN L=6 inter spec4  n=1 cut=1e-08 rep=1 panels=6 wall=194.82 max_err=8.18e-03 |dE|=4.8e-04 chi=746 chi_exp=458 gamma(last)=1.00 chi_aux=932 nmatvec=4000 macs=1.26e+11 ceil=0.34 rss=2864 MiB
+RUN L=6 inter spec4  n=2 cut=1e-08 rep=1 panels=6 wall=280.99 max_err=3.28e-03 |dE|=5.3e-04 chi=737 chi_exp=678 gamma(last)=1.00 chi_aux=793 nmatvec=6534 macs=1.43e+11 ceil=0.15 rss=2864 MiB

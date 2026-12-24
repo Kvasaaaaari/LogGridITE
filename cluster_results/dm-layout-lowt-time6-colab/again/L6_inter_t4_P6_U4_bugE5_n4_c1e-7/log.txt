@@ -1,0 +1,1 @@
+RUN L=6 inter bugE5  n=4 cut=1e-07 rep=1 panels=6 wall=50.93 max_err=5.10e-03 |dE|=4.6e-04 chi=409 chi_exp=1655 gamma(last)=4.36 chi_aux=3306 nmatvec=3189 macs=NaN ceil=0.00 rss=2802 MiB

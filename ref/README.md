@@ -25,11 +25,15 @@ part of the production path.  Production code lives in
 | `m7_crossover_time_jobs.txt` | the timed points of the cost-audit report §5.2 (`--time-jobs` output with a header) |
 | `dm_layout_probe.jl` | pre-M8 probe on the purified half-filled Hubbard chain: rank-adaptive BUG against two-site `linsolve` for the interleaved ($2L$ sites, $d = 4$) and the fused ($L$ sites, $d = 16$) layout of the same state; modes `check` (ED), `ref`, `refdiff` (two references against each other), `run`; `DM_MACS=1` counts operations |
 | `dm_layout_time.sh` | sequential timed reps of a `dm_layout_probe.jl` job list; run by the `dmlayout` stage of `hpc/paper_samenode.sbatch` |
+| `dm_lowt_pilot.sh` | counts-only pilot at lower temperature on Colab: $L = 6$ to $\beta = 8$ against ED, $L = 12$ to $\beta = 4$ against a reference whose error is measured by three others |
 | `dm_layout_time_jobs.txt` | the timed points of the layout probe |
+| `dm_lowt_time_jobs.txt` | the timed points at lower temperature, with the submit command |
+| `dm_lowt_counts_colab.csv` | errors and operation counts of the low-temperature pilot on Colab (timing columns empty) |
+| `dm_lowt_gapcheck_mac.csv` | errors and operation counts of four $L = 6$ points to $\beta = 8$, three of them missing from the timed list ([`../reports/m8-dm-layout-lowt-2026-12-23.md`](../reports/m8-dm-layout-lowt-2026-12-23.md) §4) |
 | `dm_layout_counts_mac.csv` | errors and operation counts of the layout probe on the Mac, $L = 6$ and $12$ (timing columns empty) |
 | `dm_layout_recount_mac.csv` | second Mac run of the BUG points, with the svd/qr of the expansion counted separately; also shows the run-to-run scatter of BUG |
 | `dm_layout_checks_mac.csv` | distances between the $L = 12$ references, first-panel residuals and the DMRG seed test quoted in the report |
-| `dm_layout_summary.py` | tables of [`../reports/m8-dm-layout-2026-12-22.md`](../reports/m8-dm-layout-2026-12-22.md) from the counts, and min / median walltimes and times at equal error from the `dmlayout` stage |
+| `dm_layout_summary.py` | tables of [`../reports/m8-dm-layout-2026-12-22.md`](../reports/m8-dm-layout-2026-12-22.md) and [`../reports/m8-dm-layout-lowt-2026-12-23.md`](../reports/m8-dm-layout-lowt-2026-12-23.md) from the counts, and min / median walltimes and times at equal error from the `dmlayout` stage; `--panels` picks the temperature |
 | `probe_solver_diag.jl` | replay of a METTS Dense-X trapezoid trajectory with solver diagnostics over `krylovdim` × `gmres_maxiter` × `nsweeps` arms (stage `probe_solver_diag` of `hpc/anderson_metts.sbatch`; report §7 a) |
 | `tdvp_backstep_probe.jl` | one 2TDVP step of growing $\Delta\tau$ on $L = 8$ Heisenberg: the backward one-site substep amplifies the upper spectrum in imaginary time (report §6.1) |
 | `telum_t4_payoff.jl` | TELUM-1 T4, Telum SU(2) and U(1) arms (`julia --project=env/telum`): Heisenberg $L = 32$ and Hubbard $L = 8$ DMRG at equal discarded weight, per sweep D, χ, discarded weight, matvecs and Telum cost counters; `T4_TIMING=1` / `T4_BLAS=openblas` for the `telumt4` stage of `hpc/paper_samenode.sbatch` ([`../docs/telum_migration.md`](../docs/telum_migration.md) §9.2) |

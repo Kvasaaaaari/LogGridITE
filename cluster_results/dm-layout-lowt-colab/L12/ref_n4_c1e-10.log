@@ -1,0 +1,5 @@
+ref panel 1 tau=0.125 E=-5.4435005152 chi=50 chi_stage=68 res=4.7e-05 ceil=0.00 err(ED)=NaN dE(ED)=NaN rss=1561 MiB
+ref panel 2 tau=0.25 E=-9.5066242813 chi=108 chi_stage=118 res=5.7e-05 ceil=0.00 err(ED)=NaN dE(ED)=NaN rss=1561 MiB
+ref panel 3 tau=0.5 E=-13.6869181532 chi=168 chi_stage=210 res=4.6e-05 ceil=0.00 err(ED)=NaN dE(ED)=NaN rss=1569 MiB
+ref panel 4 tau=1 E=-16.5105677447 chi=476 chi_stage=552 res=5.0e-05 ceil=0.00 err(ED)=NaN dE(ED)=NaN rss=1763 MiB
+ref panel 5 tau=2 E=-18.0105959667 chi=1232 chi_stage=1362 res=1.4e-04 ceil=0.00 err(ED)=NaN dE(ED)=NaN rss=2700 MiB

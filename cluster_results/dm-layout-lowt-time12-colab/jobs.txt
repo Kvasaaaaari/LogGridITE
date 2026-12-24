@@ -1,0 +1,7 @@
+ref 12 2 5 1e-10
+run 12 inter 2 5 ref spec4:2:1e-8
+run 12 inter 2 5 ref bugE5:4:1e-7
+run 12 inter 2 5 ref bugE5:8:1e-8
+run 12 inter 2 5 ref spec4:4:1e-9
+run 12 inter 2 5 ref bugE6:8:1e-9
+run 12 super 2 5 ref bugE5:4:1e-7

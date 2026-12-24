@@ -1,0 +1,20 @@
+platform = colab-highmem
+host = d14654a11f05
+cpu = AMD EPYC 7B12
+nproc = 8
+mem_total_gib = 50
+job = dm-layout-lowt-colab
+commit = 73756abc8b75e1594666f58b84404e24559831bf
+dirty = 0 (git archive of the commit)
+julia = julia version 1.13.2
+threads = julia 1, blas 1
+jrun_slots = 3 outside the command (a JRUN_SLOTS= inside it wins; see manifest-m7.txt)
+depot = /root/.julia
+setup = install_s=28 instantiate_s=84 precompile_s=1
+start = 2026-12-22T15:41:39Z
+command = export JRUN_SLOTS=7
+ref/dm_lowt_pilot.sh out/dm-layout-lowt-colab/L12 12 2 5 &
+ref/dm_lowt_pilot.sh out/dm-layout-lowt-colab/L6 6 4 6 & wait
+end = 2026-12-22T17:38:45Z
+exit = 0
+max_rss_kib = 4262908
