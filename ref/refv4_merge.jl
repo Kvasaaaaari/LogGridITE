@@ -100,7 +100,7 @@ function refv4_main(args)
     length(args) in (3, 4) || error("usage: refv4_merge.jl <new.jls> <v3.jls> <v4.jls> [tau_split]")
     path_new, path_v3, path_v4 = args[1:3]
     tau_split = length(args) == 4 ? parse(Float64, args[4]) : 4.0
-    ispath(path_v4) && error("$path_v4 exists; this script never overwrites a cache")
+    (ispath(path_v4) || islink(path_v4)) && error("$path_v4 exists; this script never overwrites a cache")
     for p in (path_new, path_v3)
         isfile(p) || error("missing input cache $p")
     end
@@ -133,6 +133,12 @@ function refv4_main(args)
     end
     println("wrote $csv")
 
+    # The acceptance table ends at tau = 1; this covers the later checkpoints.
+    bad = [r.tau for r in rows if !(isfinite(r.E_new) && isfinite(r.err_v3))]
+    if !isempty(bad)
+        println("\nNON-FINITE energy or overlap error at tau = $bad, no v4 written")
+        return 1
+    end
     if L == 100
         misses = refv4_acceptance(rows)
         if !isempty(misses)

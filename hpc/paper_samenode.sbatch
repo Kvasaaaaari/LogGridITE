@@ -179,6 +179,7 @@ run_refmerge() {
     echo "[$(date -Is)] STAGE refmerge: $ref_v4"
     echo "================================================================================"
     echo "ref_new=$ref_new ref_v3=$ref_v3" | tee -a "$MANIFEST_FILE"
+    cp -f "$MANIFEST_FILE" "$OUT/manifest.txt"
     julia --project=. ref/refv4_merge.jl "$ref_new" "$ref_v3" "$ref_v4" "$TAU_MAX"
     if [ -n "${ITE_JLS_BACKUP:-}" ]; then
         # same layout as the runs directory: <backup>/<tag>/<file>
@@ -190,8 +191,9 @@ run_refmerge() {
                 echo "ERROR: $dst exists; not overwritten" >&2
                 exit 1
             fi
-            cp "$src" "$dst"
-            cmp "$src" "$dst"
+            cp "$src" "$dst.tmp.$$"
+            cmp "$src" "$dst.tmp.$$"
+            mv "$dst.tmp.$$" "$dst"
         done
         ls -la "$backup"
     fi

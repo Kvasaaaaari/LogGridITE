@@ -11,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 FAKE_SBATCH = """#!/bin/bash
+[ "$ITE_STAGE" != "${FAIL_STAGE:-}" ] || exit 1
 n=$(( $(cat "$FAKE_DIR/count" 2> /dev/null || echo 100) + 1 ))
 echo "$n" > "$FAKE_DIR/count"
 echo "$n|$ITE_STAGE|$TAU_MAX|$P|$N|$ITE_N_REF|$ITE_CUTOFF_REF|$OUT|$REPO|${ITE_REF_NEW:-}|${ITE_REF_V3:-}|$*" >> "$FAKE_DIR/calls"
@@ -27,7 +28,9 @@ def cluster(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     shutil.copy(ROOT / "hpc" / "refv4_submit.sh", repo / "hpc")
     (repo / ".gitignore").write_text("logs/\n", encoding="utf-8")
     (fake / "sbatch").write_text(FAKE_SBATCH, encoding="utf-8")
-    (fake / "sbatch").chmod(0o755)
+    (fake / "scancel").write_text('#!/bin/bash\necho "$*" >> "$FAKE_DIR/cancelled"\n', encoding="utf-8")
+    for tool in ("sbatch", "scancel"):
+        (fake / tool).chmod(0o755)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
         subprocess.run([*git, *args], cwd=repo, check=True)
@@ -76,6 +79,24 @@ def test_submit_chain(cluster: tuple[Path, dict[str, str]]) -> None:
     assert (repo / "logs").is_dir()
     again = run(repo, env, "submit")
     assert again.returncode == 1 and "exists" in again.stderr
+
+
+@pytest.mark.parametrize(("stage", "cancelled"), [("ref", None), ("refmerge", "101"), ("bench", "101 102 103")])
+def test_failed_sbatch_cancels_the_jobs_before_it(
+    cluster: tuple[Path, dict[str, str]], stage: str, cancelled: str | None
+) -> None:
+    repo, env = cluster
+    proc = run(repo, {**env, "FAIL_STAGE": stage}, "submit")
+    assert proc.returncode == 1 and "submission failed" in proc.stderr
+    log = Path(env["FAKE_DIR"], "cancelled")
+    assert (log.read_text().strip() if log.exists() else None) == cancelled
+
+
+def test_refuses_relative_runs(cluster: tuple[Path, dict[str, str]]) -> None:
+    repo, env = cluster
+    proc = run(repo, {**env, "RUNS": "runs"}, "submit")
+    assert proc.returncode == 1 and "absolute" in proc.stderr
+    assert not (repo / "runs").exists()
 
 
 def test_refuses_dirty_checkout_and_missing_v3(cluster: tuple[Path, dict[str, str]]) -> None:

@@ -34,6 +34,9 @@ REF="$RUNS/paper-itensor-L100-P8-ref-c14"
 NEW="$REF/refs_cache_v3_n16.jls"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
+for path in "$RUNS" "$V3" "$BACKUP"; do
+    [[ "$path" = /* ]] || fail "RUNS, V3 and BACKUP must be absolute paths (got $path)"
+done
 [ -z "$(git status --porcelain)" ] || fail "checkout is not clean (dirty != 0)"
 [ -s "$V3" ] || fail "missing $V3 (restore it from the backup in \$WORK, or set V3=)"
 [ ! -e "$BACKUP/$(basename "$REF")" ] || fail "$BACKUP/$(basename "$REF") exists"
@@ -43,39 +46,56 @@ done
 echo "commit $(git rev-parse HEAD), v3 $V3 ($(wc -c < "$V3") bytes)"
 
 export REPO="$PWD" RUNS N=100 TAU_MAX=4 P=8 ITE_N_REF=16
+echo "export REPO=$REPO RUNS=$RUNS N=$N TAU_MAX=$TAU_MAX P=$P ITE_N_REF=$ITE_N_REF" >&2
 CUT_REF=1e-14   # the new reference
 CUT_ARMS=1e-12  # E0 of the arms, see the header
 
-# submit <stage> <out> <time> <dependency or ""> [VAR=value ...]; prints the job id
+# submit <stage> <out> <time> <mem> <dependency or ""> [VAR=value ...]; prints the job id
 submit() {
-    local stage="$1" out="$2" limit="$3" dep="$4"
-    shift 4
-    local cmd=(env "ITE_STAGE=$stage" "OUT=$out" "$@" sbatch --parsable --mem=16G "--time=$limit" "--job-name=refv4-$stage")
+    local stage="$1" out="$2" limit="$3" mem="$4" dep="$5"
+    shift 5
+    local cmd=(env "ITE_STAGE=$stage" "OUT=$out" "$@" sbatch --parsable "--mem=$mem" "--time=$limit" "--job-name=refv4-$stage")
     [ -z "$dep" ] || cmd+=("--dependency=afterok:$dep" --kill-on-invalid-dep=yes)
     cmd+=(hpc/paper_samenode.sbatch)
     echo "${cmd[*]}" >&2
     if [ "$mode" = submit ]; then "${cmd[@]}"; else echo "<$stage>"; fi
 }
 
+arms=(fig1-tau4 fig12-tau4 radau-tau4)
+submitted=()
+# A failed sbatch must not leave the jobs before it in the queue.
+on_error() {
+    trap - ERR
+    echo "ERROR: submission failed; cancelling: ${submitted[*]:-no jobs}" >&2
+    [ "${#submitted[@]}" -eq 0 ] || scancel "${submitted[@]}" || echo "scancel failed, cancel by hand" >&2
+    echo "remove before the next attempt: $RUNS/paper-itensor-L100-P8-{ref-c14,fig1-tau4,fig12-tau4,radau-tau4}" >&2
+    exit 1
+}
 if [ "$mode" = submit ]; then
+    trap on_error ERR
     mkdir -p logs "$REF"
-    for tag in fig1-tau4 fig12-tau4 radau-tau4; do
+    for tag in "${arms[@]}"; do
         mkdir -p "$RUNS/paper-itensor-L100-P8-$tag"
         ln -s "$NEW" "$RUNS/paper-itensor-L100-P8-$tag/refs_cache_v3_n16.jls"
     done
 fi
 
-ref=$(submit ref "$REF" 04:00:00 "" "ITE_CUTOFF_REF=$CUT_REF")
-merge=$(submit refmerge "$REF" 01:00:00 "$ref" "ITE_CUTOFF_REF=$CUT_REF" \
-    "ITE_REF_NEW=$NEW" "ITE_REF_V3=$V3" "ITE_JLS_BACKUP=$BACKUP")
-fig1=$(submit fig1 "$RUNS/paper-itensor-L100-P8-fig1-tau4" 02:00:00 "$merge" "ITE_CUTOFF_REF=$CUT_ARMS")
-bench=$(submit bench "$RUNS/paper-itensor-L100-P8-fig12-tau4" 04:00:00 "$merge" "ITE_CUTOFF_REF=$CUT_ARMS")
-radau=$(submit radau "$RUNS/paper-itensor-L100-P8-radau-tau4" 02:00:00 "$merge" "ITE_CUTOFF_REF=$CUT_ARMS")
-echo "ref=$ref refmerge=$merge fig1=$fig1 bench=$bench radau=$radau"
+ref=$(submit ref "$REF" 06:00:00 16G "" "ITE_CUTOFF_REF=$CUT_REF")
+submitted+=("$ref")
 if [ "$mode" = submit ]; then
-    for tag in fig1-tau4 fig12-tau4 radau-tau4; do
+    for tag in "${arms[@]}"; do
         echo "ref_cache=$NEW, job $ref, cutoff_ref $CUT_REF (cutoff_ref $CUT_ARMS in manifest.txt is the DMRG cutoff for E0)" \
             > "$RUNS/paper-itensor-L100-P8-$tag/manifest-ref.txt"
     done
 fi
+merge=$(submit refmerge "$REF" 01:00:00 32G "$ref" "ITE_CUTOFF_REF=$CUT_REF" \
+    "ITE_REF_NEW=$NEW" "ITE_REF_V3=$V3" "ITE_JLS_BACKUP=$BACKUP")
+submitted+=("$merge")
+fig1=$(submit fig1 "$RUNS/paper-itensor-L100-P8-fig1-tau4" 02:00:00 16G "$merge" "ITE_CUTOFF_REF=$CUT_ARMS")
+submitted+=("$fig1")
+bench=$(submit bench "$RUNS/paper-itensor-L100-P8-fig12-tau4" 04:00:00 16G "$merge" "ITE_CUTOFF_REF=$CUT_ARMS")
+submitted+=("$bench")
+radau=$(submit radau "$RUNS/paper-itensor-L100-P8-radau-tau4" 02:00:00 16G "$merge" "ITE_CUTOFF_REF=$CUT_ARMS")
+submitted+=("$radau")
+echo "ref=$ref refmerge=$merge fig1=$fig1 bench=$bench radau=$radau"
 [ "$mode" = submit ] || echo "printed only; run '$0 submit' to submit"

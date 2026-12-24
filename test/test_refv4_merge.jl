@@ -54,6 +54,16 @@ end
         @test_throws ErrorException M.refv4_main([p_new, p_v3, p_v4])
         @test_throws ErrorException M.refv4_main([p_v3, p_v3, joinpath(dir, "x.jls")])
 
+        # a NaN state above the table's range, and a dangling link in place of v4
+        nan = copy(new[4.0])
+        nan[1] = NaN * nan[1]
+        p_nan = joinpath(dir, "nan.jls")
+        open(io -> serialize(io, merge(new, Dict(4.0 => nan))), p_nan, "w")
+        @test redirect_stdout(() -> M.refv4_main([p_nan, p_v3, joinpath(dir, "y.jls")]), devnull) == 1
+        @test !ispath(joinpath(dir, "y.jls"))
+        symlink(joinpath(dir, "nowhere"), joinpath(dir, "z.jls"))
+        @test_throws ErrorException M.refv4_main([p_new, p_v3, joinpath(dir, "z.jls")])
+
         # L = 100 states that miss the table: exit status 1, check file but no v4
         s100 = siteinds("S=1/2", 100; conserve_qns = true)
         ψ100 = MPS(s100, [isodd(j) ? "Up" : "Dn" for j in 1:100])

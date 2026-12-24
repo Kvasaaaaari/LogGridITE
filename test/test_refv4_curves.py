@@ -81,6 +81,24 @@ def test_mismatch_writes_nothing(dirs: tuple[Path, Path, Path], bad: tuple[float
     assert not out.exists()
 
 
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [(0.5, 1.0, 5, -38.0, 0.3), (0.75, 2.0, 9, -30.0, 0.7)],  # bogus err before the archived blow-up
+        [(0.5, 1.0, 5, -38.0, 1.1e-3), (0.75, 2.0, 9, -30.0, float("nan"))],  # no usable err after it
+        [(0.25, 0.5, 4, -34.0, 1.0e-3), (0.5, 1.0, 5, -38.0, 1.1e-3), (0.75, 2.0, 9, -30.0, 0.7)],  # extra early row
+        [(0.5, 1.0, 5, -38.0, 1.1e-3), (0.75, 2.0, 9, -30.0, 0.7), (4.5, 3.0, 9, -1.0, 1.0)],  # row beyond tau = 4
+    ],
+)
+def test_heun_blowup_does_not_hide_bad_rows(
+    dirs: tuple[Path, Path, Path], rows: list[tuple[float, float, int, float, float]]
+) -> None:
+    old, new, out = dirs
+    curve(new / HEUN, rows)
+    assert rc.build(old, new, out) == 1
+    assert not out.exists()
+
+
 def test_missing_curve_and_existing_output_fail(dirs: tuple[Path, Path, Path]) -> None:
     old, new, out = dirs
     (new / TRAP).unlink()

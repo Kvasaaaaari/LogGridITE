@@ -13,8 +13,9 @@ Checks (ticket REF-V4, agent-bridge thread t-206c5bbf):
      the states are the same and only the reference changed;
   2. no point moves by more than 1.7e-4 + 2e-5 (error of v3 plus that of the new one);
   3. the panel ends of two arms match the table EXPECTED within 2e-5 (L = 100 only).
-Heun rows from the first err > 0.1 on (blow-up) may miss check 1 and are listed.  An
-archived row without a rerun partner there keeps its archived err and is listed too.
+Heun rows from the first archived err > 0.1 on (blow-up) may miss checks 1 and 2 and are
+listed; their err comes from the rerun and must be finite.  An archived row without a
+rerun partner there keeps its archived err and is listed too.
 If a check fails, nothing is written and the exit status is 1.
 
 Besides the curves, <out_dir> gets refv4_points.csv (old and new err of every replaced
@@ -24,6 +25,7 @@ point) and manifest.txt (source jobs per tau range, exceptions).
 from __future__ import annotations
 
 import csv
+import math
 import shutil
 import sys
 from pathlib import Path
@@ -70,7 +72,7 @@ def splice(
     exceptions: list[str] = []
     points: list[Row] = []
     out: list[Row] = []
-    blown_up = False
+    blowup_tau = math.inf  # set from the archive only: a bad rerun must not exempt itself
     early = [r for r in archive if float(r["tau"]) <= TAU_SPLIT + TAU_ATOL]
     for old in archive:
         tau = float(old["tau"])
@@ -78,9 +80,9 @@ def splice(
             out.append(dict(old))
             continue
         new = partner(rerun, tau)
-        errs = [float(r["err"]) for r in (old, new) if r is not None]
-        blown_up = blown_up or (name.startswith("compare_heun_") and max(errs) > BLOWUP_ERR)
-        report = exceptions if blown_up else failures
+        if name.startswith("compare_heun_") and float(old["err"]) > BLOWUP_ERR:
+            blowup_tau = min(blowup_tau, tau)
+        report = exceptions if tau >= blowup_tau else failures
         if new is None:
             report.append(f"{name} tau={tau:.6g}: no rerun row, archived err kept")
             out.append(dict(old))
@@ -89,7 +91,9 @@ def splice(
         if not abs(d_e) <= TOL_E or new["chi"] != old["chi"]:
             report.append(f"{name} tau={tau:.6g}: dE={d_e:.2e}, chi {old['chi']} -> {new['chi']}")
         shift = float(new["err"]) - float(old["err"])
-        if not abs(shift) <= MAX_SHIFT:
+        if not math.isfinite(float(new["err"])):
+            failures.append(f"{name} tau={tau:.6g}: rerun err is {new['err']}")
+        elif not abs(shift) <= MAX_SHIFT:
             report.append(f"{name} tau={tau:.6g}: err {old['err']} -> {new['err']}, shift above {MAX_SHIFT:.1e}")
         out.append({**old, "err": new["err"]})
         points.append({"file": name, "tau": old["tau"], "err_v3": old["err"], "err_v4": new["err"],
@@ -97,7 +101,8 @@ def splice(
     for new in rerun:
         tau = float(new["tau"])
         if partner(early, tau) is None:
-            (exceptions if blown_up else failures).append(f"{name} tau={tau:.6g}: rerun row not in the archive")
+            exempt = blowup_tau <= tau <= TAU_SPLIT + TAU_ATOL
+            (exceptions if exempt else failures).append(f"{name} tau={tau:.6g}: rerun row not in the archive")
     for tau, ref in zip(PANEL_ENDS, expected, strict=False):
         row = partner(out, tau)
         if row is None or not abs(float(row["err"]) - ref) <= TOL_EXPECTED:
