@@ -1217,4 +1217,6 @@ end
             @test isapprox(parse(Float64, row_fail["post_bi_max_qn_srat"]), 0.75; atol = 1e-6)
         end
     end
+
+    include(joinpath(@__DIR__, "test_refv4_merge.jl"))
 end

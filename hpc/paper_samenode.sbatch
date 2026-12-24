@@ -48,6 +48,17 @@
 # (OUT defaults to $SCRATCH/imaginary_time_evo/runs/telum-t4-kng for this stage;
 # ITE_T4_SYSTEMS, ITE_T4_CUTOFFS override heis32,hub8 and 1e-6,1e-8,1e-10.)
 #
+# REF-V4 (new reference for tau <= 4 at cutoff_ref = 1e-14, then the Fig. 1/2 and Radau
+# arms rerun up to tau = 4 against it; TAU_MAX=4 P=8 gives the first 8 panels of the
+# 1024 / 16 grid).  `refmerge` checks the new cache against the acceptance table of
+# ref/refv4_merge.jl and writes refs_cache_v4_n16.jls (new states up to tau = 4, v3 above)
+# to OUT; it fails, and afterok holds the arms back, if a value is missed.  ITE_REF_NEW
+# and ITE_REF_V3 are the two input caches; ITE_JLS_BACKUP, if set, is a directory that
+# receives a copy of the new cache and of v4 (existing files are never overwritten):
+#   ITE_STAGE=ref TAU_MAX=4 P=8 ITE_N_REF=16 ITE_CUTOFF_REF=1e-14 OUT=<new, empty> sbatch ...
+#   ITE_STAGE=refmerge TAU_MAX=4 P=8 OUT=<same> ITE_REF_NEW=<same>/refs_cache_v3_n16.jls \
+#     ITE_REF_V3=<v3 cache> sbatch --dependency=afterok:<ref job> ...
+#
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --constraint=... hpc/paper_samenode.sbatch
 #
@@ -66,7 +77,7 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | bench | fig1 | radau | sdiag | m7time | telumt4 | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | refmerge | bench | fig1 | radau | sdiag | m7time | telumt4 | all
 ITE_M7_JOBS="${ITE_M7_JOBS:-ref/m7_crossover_time_jobs.txt}"
 ITE_M7_REPS="${ITE_M7_REPS:-3}"
 ITE_T4_SYSTEMS="${ITE_T4_SYSTEMS:-heis32,hub8}"
@@ -81,9 +92,9 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|bench|fig1|radau|sdiag|m7time|telumt4|all) ;;
+    ref|refmerge|bench|fig1|radau|sdiag|m7time|telumt4|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, bench, fig1, radau, sdiag, m7time, telumt4, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, refmerge, bench, fig1, radau, sdiag, m7time, telumt4, or all)" >&2
         exit 1
         ;;
 esac
@@ -157,6 +168,31 @@ run_ref() {
     ITE_HEUN_NS="0" \
     ITE_TDVP_LOG_NS="0" \
     julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
+}
+
+run_refmerge() {
+    local ref_new="${ITE_REF_NEW:?set ITE_REF_NEW to the new cache}"
+    local ref_v3="${ITE_REF_V3:?set ITE_REF_V3 to refs_cache_v3_n16.jls}"
+    local ref_v4="$OUT/refs_cache_v4_n${ITE_N_REF}.jls"
+    echo "================================================================================"
+    echo "[$(date -Is)] STAGE refmerge: $ref_v4"
+    echo "================================================================================"
+    echo "ref_new=$ref_new ref_v3=$ref_v3" | tee -a "$MANIFEST_FILE"
+    julia --project=. ref/refv4_merge.jl "$ref_new" "$ref_v3" "$ref_v4" "$TAU_MAX"
+    if [ -n "${ITE_JLS_BACKUP:-}" ]; then
+        local src dst
+        mkdir -p "$ITE_JLS_BACKUP"
+        for src in "$ref_new" "$ref_v4"; do
+            dst="$ITE_JLS_BACKUP/$(basename "$OUT")-$(basename "$src")"
+            if [ -e "$dst" ]; then
+                echo "ERROR: $dst exists; not overwritten" >&2
+                exit 1
+            fi
+            cp "$src" "$dst"
+            cmp "$src" "$dst"
+        done
+        ls -la "$ITE_JLS_BACKUP"
+    fi
 }
 
 run_fig1() {
@@ -546,6 +582,9 @@ run_sdiag() {
 
 if [ "$ITE_STAGE" = "ref" ] || [ "$ITE_STAGE" = "all" ]; then
     run_ref
+fi
+if [ "$ITE_STAGE" = "refmerge" ]; then
+    run_refmerge
 fi
 if [ "$ITE_STAGE" = "bench" ] || [ "$ITE_STAGE" = "all" ]; then
     run_bench
