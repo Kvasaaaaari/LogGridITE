@@ -15,14 +15,16 @@ Julia and one BLAS thread, three reps after a warm-up, commit `a00a395`, clean t
 1. **BUG stays the faster stepper at moderate accuracy.**  Interleaved, at equal error: 1.6–2.8×
    faster at $L = 12$, $\beta = 4$ for errors of 3.3e-3 to 8e-3, and 2.1–2.3× at $L = 6$,
    $\beta = 8$ for 5e-3 to 8e-3.  The advantage shrinks slowly with $\beta$ and does not reverse there.
-2. **At 3e-3 and below there is no clear winner.**  At $L = 6$ the timed ratios fall from 1.4 (3e-3,
-   $\beta \le 4$) to 1.0 ($\beta = 8$, or errors near 1e-3), and a cheaper `linsolve` setting was not
-   timed (§4).  $L = 12$ has no timed `linsolve` point below 3.3e-3.
-3. **Keep the interleaved layout.**  The fused layout loses more as $\beta$ grows: BUG 1.3 → 1.7 →
-   2.3× slower at $L = 6$ ($\beta = 2, 4, 8$) and 1.3 → 1.8× at $L = 12$; `linsolve` 3.6–4.0× slower.
-4. **Operation counts still do not rank the steppers.**  At 5e-3 the weighted count of `linsolve`
-   over BUG is 0.97 ($L = 12$, $\beta = 4$) and 0.72 ($L = 6$, $\beta = 8$); the walltime ratio is 1.8
-   and 2.1.
+2. **The advantage ends near 3e-3 at the lowest temperature.**  At $L = 6$, $\beta = 8$ the timed
+   points of the two steppers meet there.  At $\beta = 2$, with the points of the first job added (§4),
+   BUG is still 1.6–1.8× faster at 3e-3 and the crossover lies between 1.3e-3 and 2.7e-3.  $L = 12$
+   has no timed `linsolve` point below 3.3e-3.
+3. **Keep the interleaved layout.**  At equal error the fused layout loses more as $\beta$ grows: BUG
+   1.3 → 1.7 → 2.3× slower at $L = 6$ ($\beta = 2, 4, 8$) and 1.3 → 1.8× at $L = 12$ ($\beta = 2, 4$);
+   `linsolve` 3.6–4.0× slower at $L = 6$.
+4. **Operation counts still do not rank the steppers.**  On the timed points, at 5e-3, the weighted
+   count of `linsolve` over BUG is 0.97 ($L = 12$, $\beta = 4$) and 0.54 ($L = 6$, $\beta = 8$); the
+   walltime ratio is 1.8 and 2.1.
 
 ## 2. $L = 12$
 
@@ -51,7 +53,7 @@ $10^{-10}$) differs from tighter ones by up to 7e-4.
 
 ## 3. $L = 6$
 
-Errors against dense ED.
+Errors against dense ED.  §4 corrects the ratios at $\beta = 2$ for two settings that this job left out.
 
 | layout | method | $n$ | cutoff | err, $\beta = 2$ | min s | err, $\beta = 4$ | min s | err, $\beta = 8$ | min s |
 |---|---|---|---|---|---|---|---|---|---|
@@ -79,8 +81,9 @@ and `bugE6` 252 s at 1.2e-3 against `spec4` 258 s at 1.0e-3.
 
 ## 4. Points missing from the timed grid
 
-The job list was chosen from a pilot that left out two useful settings at $L = 6$.  Their errors and
-weighted counts [Mac, `ref/dm_lowt_gapcheck_mac.csv`] next to those of the timed neighbours:
+The job list left out settings that are cheaper at $L = 6$: `bugE5` with four substeps at $10^{-8}$ and
+`spec4` with one substep.  Errors and weighted counts of the two that matter most [Mac,
+`ref/dm_lowt_gapcheck_mac.csv`], next to their timed neighbours:
 
 | method | $n$ | cutoff | timed | err, $\beta = 2$ | $\beta = 4$ | $\beta = 8$ | weighted count, $\beta = 8$ |
 |---|---|---|---|---|---|---|---|
@@ -89,22 +92,42 @@ weighted counts [Mac, `ref/dm_lowt_gapcheck_mac.csv`] next to those of the timed
 | spec4 | 1 | 1e-09 | no | 7.95e-04 | 7.95e-04 | 7.95e-04 | 3.3e+11 |
 | spec4 | 2 | 1e-09 | yes | 1.04e-03 | 1.04e-03 | 1.04e-03 | 3.9e+11 |
 
-- **BUG between 3.6e-3 and 5e-3** is cheaper than §3 suggests: four substeps with cutoff $10^{-8}$
-  reach 3.6e-3 with about half the counted work of eight.  Tightening the cutoff further does not help
-  (`bugE6`, $n = 4$, $10^{-9}$: 3.4e-3), so below that error BUG needs more substeps.
-- **`linsolve` below 3e-3** is cheaper as well: one substep at $10^{-9}$ is more accurate than two and
-  takes 0.6× the operator calls.  At $\beta = 2$ job 18848086 timed one substep at $10^{-9}$ as fast as
-  one at $10^{-8}$.  One substep is not safe in general: at cutoff $10^{-8}$ its error jumps from
-  3.0e-3 to 8.2e-3 in the last panel, a third of the local solves there stop at the Krylov ceiling at
-  either cutoff, and at $L = 12$ it was already too coarse at $\beta = 2$.
-- [inference] Timing these points would raise the ratio of §3 between 3.6e-3 and 5e-3 and lower it at
-  3e-3 and below.  At $L = 6$ and $\beta \le 4$ the ratios at 5e-3 and above may also be too large by
-  10–30 %: at $\beta = 2$ one substep at $10^{-7}$ to $10^{-9}$ was that much cheaper than two, after
-  scaling job 18848086 to this node with the points of §5.  This does not close the gap to BUG there.
+**$\beta = 2$.**  Job 18848086 of the first report timed these settings.  `linsolve` over BUG from §3, from
+that job alone, and from both together, its additional points (`bugE5` $n = 4$ at $10^{-8}$, `spec4`
+$n = 1$ at $10^{-7}$ to $10^{-9}$) scaled to this node by 1.29, the median over the shared points of §5:
+
+| max err | §3 | job 18848086 | both |
+|---|---|---|---|
+| 8.0e-3 | 2.6 | 1.7 | 1.9 |
+| 5.0e-3 | 2.4 | 1.8 | 2.0 |
+| 4.0e-3 | 2.2 | 1.8 | 2.0 |
+| 3.0e-3 | 1.4 | 1.8 | 1.6 |
+| 2.0e-3 | 1.1 | 1.4 | 0.9 |
+| 1.3e-3 | 1.1 | 1.0 | 0.9 |
+
+§3 therefore overstates BUG at 4e-3 and above, where one substep makes `linsolve` cheaper, and understates
+it at 3e-3, where BUG gets by with four substeps.  Near 2e-3 the result depends on the interpolation:
+four BUG substeps stop at about 2.9e-3 even at cutoff $10^{-9}$, eight cost almost twice as much, and nothing
+between was run.
+
+**$\beta = 4$ and 8** [inference; these settings have no walltime there]:
+
+- **BUG** gets cheaper down to 3.6e-3: four substeps at $10^{-8}$ need about half the counted work of
+  eight.  Below about 3.4e-3 (`bugE6`, $n = 4$, $10^{-9}$) it needs more substeps.  At $\beta = 4$ this
+  should raise the ratio at 3e-3 as at $\beta = 2$; at $\beta = 8$ it cannot, because `bugE5` with eight
+  substeps already sits at 3.1e-3.
+- **`linsolve`** gets cheaper at 3e-3 and below for $\beta = 8$: one substep at $10^{-9}$ is more accurate
+  than two and takes 0.6× the operator calls.  The gain at $\beta = 2$ cannot be carried over in size: with
+  one substep 20–28 % of the local solves of the last panel stop at the Krylov ceiling at $\beta = 4$
+  and 30–35 % at $\beta = 8$, with two 0 % and 13–19 %.
+- **One substep is not safe in general.**  At cutoff $10^{-8}$ its error jumps from 3.0e-3 to 8.2e-3 in the
+  last panel to $\beta = 8$, and at $L = 12$ it was already too coarse at $\beta = 2$.
 
 ## 5. Checks
 
-- All 15 points have three complete reps; the spread of the reps is below 8 %.
+- All 15 points have three complete reps.  Over full trajectories the slowest rep is at most 8 % above
+  the fastest; over the shorter prefixes of $L = 6$ up to 11.5 % at $\beta = 2$ and 10.7 % at $\beta = 4$.
+  The tables use the fastest.
 - Eight points were also in job 18848086 (EPYC 7352, $\beta = 2$).  This node is slower by
   1.27–1.33×, and by 1.14× for `bugE4` at $L = 6$, so the ratios carry over to another CPU to
   within about 5 %, or 17 % for that point.
@@ -117,8 +140,8 @@ Limits: $L \le 12$, one $U$, half filling, one thread; $\beta = 8$ only at $L = 
 
 - First stepper: interleaved BUG with expansion cutoff $10^{-5}$ for target errors of about
   4e-3 and above.
-- `spec4` as the independent check, and for target errors of 3e-3 and below, where BUG has no clear
-  advantage and needs more substeps.  Its substep number has to be checked for each $L$ and temperature.
+- `spec4` as the independent check, and for target errors below about 3e-3, where BUG needs more substeps
+  and loses its advantage.  Its substep number has to be checked for each $L$ and temperature.
 - The bond expansion takes about half of the BUG time and remains the first target for optimisation.
 
 ## 7. Reproduction

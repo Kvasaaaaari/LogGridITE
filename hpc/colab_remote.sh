@@ -75,6 +75,7 @@ run)
 detached)
     tag=$2 hold=$3 rc=0
     shift 3
+    mkdir -p "out/$tag"                     # exists also if setup fails, so that the driver can collect
     { hpc/colab_remote.sh setup && COLAB_JOB=$tag hpc/colab_remote.sh run "out/$tag" "$*"; } || rc=$?
     echo "$rc" > "out/$tag.exit.tmp" && mv "out/$tag.exit.tmp" "out/$tag.exit"
     sleep "$(awk -v h="$hold" 'BEGIN {print int(3600 * h)}')"

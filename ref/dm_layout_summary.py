@@ -2,19 +2,19 @@
 
 usage:
   uv run python ref/dm_layout_summary.py merge <out.csv> <panels.csv>...
-      concatenate dm_layout_panels.csv files and empty the timing columns (Mac counts)
+      concatenate dm_layout_panels.csv files and empty the timing columns (counts CSV)
   uv run python ref/dm_layout_summary.py tables [<counts.csv>]
       Markdown table per L and the operation counts at equal error
   uv run python ref/dm_layout_summary.py timing <panels.csv>...
       min / median walltime over the reps of every point (kng, dmlayout stage), the
-      minimum walltime at equal error, and the largest change of err against the Mac counts;
+      minimum walltime at equal error, and the largest change of err against the counts CSV;
       the matvec and expansion shares are those of the fastest rep; "ns / op" = minimum
-      walltime over the weighted count of the same point on the Mac.  Exits if the points
+      walltime over the weighted count of the same point in the counts CSV.  Exits if the points
       come from more than one host (manifest-m7.txt next to each CSV)
 options of tables and timing:
   --panels <k>   totals over the first k panels (default 4).  A trajectory with taumax = 4 and
                  P = 6 has the panel edges 1/8, 1/4, 1/2, 1, 2, 4, so k = 4, 5, 6 give beta = 2, 4, 8
-  --counts <csv> Mac counts that timing compares with (default ref/dm_layout_counts_mac.csv)
+  --counts <csv> counts that timing compares with (default ref/dm_layout_counts_mac.csv)
 
 "weighted" = products + 4.5 eigen + 10 svd/qr in multiply-adds: 9 n^3 flops for a Hermitian
 eigen decomposition and 20 m n min(m, n) for an SVD, textbook upper values.  The svd weight is
@@ -61,7 +61,7 @@ def complete(rows, name, npanels):
     panels = [int(r["panel"]) for r in rows]
     if len(set(panels)) != len(panels):
         sys.exit(f"{name}: a panel appears twice, two runs share one rep number")
-    return rows if len(panels) == npanels else None
+    return rows if panels == list(range(1, npanels + 1)) else None
 
 
 def points(rows, npanels=4):
@@ -159,7 +159,7 @@ def timing(paths, npanels=4, counts=COUNTS):
     reps = defaultdict(lambda: defaultdict(list))
     for r in read(paths):
         reps[(int(r["L"]), r["layout"], r["method"], int(r["n"]), float(r["cutoff"]))][r["rep"]].append(r)
-    mac, pts, change = points(read([counts]), npanels), {}, defaultdict(float)
+    ops, pts, change = points(read([counts]), npanels), {}, defaultdict(float)
     print("| L | layout | method | $n$ | cutoff | max err | reps | min s | median s | matvec | expansion | ns / op |")
     print("|" + "---|" * 12)
     for k in sorted(reps):
@@ -175,17 +175,19 @@ def timing(paths, npanels=4, counts=COUNTS):
         err = max(errs)
         pts[k] = {"err": err, "wall": min(wall)}
         per_op = "–"
-        if k in mac:
-            per_op = f"{1e9 * min(wall) / mac[k]['weighted']:.1f}"
+        if k in ops:
+            per_op = f"{1e9 * min(wall) / ops[k]['weighted']:.1f}"
             arm = "BUG" if k[2].startswith("bug") else "linsolve"
-            change[arm] = max(change[arm], abs(err / mac[k]["err"] - 1))
+            change[arm] = max(change[arm], abs(err / ops[k]["err"] - 1))
         print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | {k[4]:.0e} | {err:.2e} | {len(wall)} "
               f"| {min(wall):.1f} | {statistics.median(wall):.1f} | {share['t_matvec']:.0f} % "
               f"| {format(share['t_expand'], '.0f') + ' %' if k[2].startswith('bug') else '–'} | {per_op} |")
+    if not pts:
+        sys.exit(f"no trajectory has the panels 1 to {npanels}")
     for L in sorted({k[0] for k in pts}):
         print(f"\nL = {L}: minimum walltime in s at equal error (interpolated)\n")
         equal_error(pts, L, "wall", ".1f", (8e-3, 6e-3, 5e-3, 3e-3, 2e-3, 1.2e-3))
-    print("\nlargest relative change of max err against the Mac: "
+    print(f"\nlargest relative change of max err against {Path(counts).name}: "
           + ", ".join(f"{a} {c:.1e}" for a, c in sorted(change.items())))
 
 
@@ -196,6 +198,8 @@ if __name__ == "__main__":
     ap.add_argument("--panels", type=int, default=4)
     ap.add_argument("--counts", default=COUNTS)
     a = ap.parse_args()
+    if a.panels < 1:
+        ap.error("--panels must be at least 1")
     if a.mode == "merge" and len(a.files) >= 2:
         merge(a.files[0], a.files[1:])
     elif a.mode == "tables" and len(a.files) <= 1:

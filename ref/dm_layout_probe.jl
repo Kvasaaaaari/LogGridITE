@@ -420,12 +420,13 @@ function dm_ref(L, τmax, P, cutoff, file, n = 2, nsweeps = 4)
     states = MPS[]
     Es = Float64[]
     chi_stage = 0
+    rm(file * ".part"; force = true)        # of an earlier run
     tstart = time()
     for k in 1:P
         res = ceil = 0.0
         for _ in 1:n
             if time() - tstart > DM_TLIMIT
-                println("ref stopped by DM_TLIMIT in panel $k; finished panels in $file.part")
+                println("ref stopped by DM_TLIMIT in panel $k; ", k == 1 ? "no finished panel" : "finished panels in $file.part")
                 return nothing
             end
             # settings of "spec6" in ref/m7_crossover.jl except for the cap and the sweeps

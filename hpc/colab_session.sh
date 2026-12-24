@@ -74,8 +74,14 @@ EOF
     grep -q '^ITE_REMOTE_EXIT 0$' "$log"
 }
 
-# One command on the VM; gives up after 3 min, since a connection can hang.
-vm() { perl -e 'alarm 180; exec @ARGV' colab ssh -s "$tag" -- "$1" < /dev/null 2> /dev/null; }
+# One command on the VM; gives up after COLAB_VM_TIMEOUT (180) s, since a connection can hang.
+# It kills the whole process group: colab starts ssh as a child, which would keep the pipe open.
+vm() {
+    perl -e 'my $t = shift; my $p = fork // die; if (!$p) { setpgrp; exec @ARGV; exit 127 }
+        $SIG{$_} = sub { kill "KILL", -$p } for qw(ALRM INT TERM HUP);
+        alarm $t; waitpid $p, 0; exit($? & 127 ? 124 : $? >> 8)' \
+        "${COLAB_VM_TIMEOUT:-180}" colab ssh -s "$tag" -- "$1" < /dev/null 2> /dev/null
+}
 
 vm_state() {                                # exit <rc> | running <1 if the kernel loop is alive> | dead
     vm "cd /content/ite/out || exit 1
@@ -119,7 +125,8 @@ wait_detached() {                           # sets run_rc; the connection may co
 }
 
 fetch() {                                   # tar exits with 1 if a file grew while it was read
-    vm "tar czf - --exclude='*.jls*' -C /content/ite/out/$tag . || [ \$? = 1 ]" > "$1" && [ -s "$1" ]
+    vm "tar czf - --exclude='*.jls*' -C /content/ite/out/$tag . || [ \$? = 1 ]" > "$1" &&
+        [ -s "$1" ] && tar tzf "$1" > /dev/null 2>&1    # not a truncated copy or a message of colab
 }
 
 if [ "$mode" = run ]; then
@@ -132,8 +139,8 @@ colab new -s "$tag" --high-mem
 colab upload -s "$tag" "$work/ite.tar.gz" /content/ite.tar.gz
 colab ssh -s "$tag" -- "mkdir -p /content/ite && tar xzf /content/ite.tar.gz -C /content/ite && echo $sha > /content/ite/COMMIT" < /dev/null
 if [ "${COLAB_DETACH:-0}" = 1 ]; then
-    keep=1
     vm "cd /content/ite && mkdir -p out && { setsid nohup hpc/colab_remote.sh detached $tag ${COLAB_HOLD_H:-1} $(printf '%q' "$cmd") > out/$tag.log 2>&1 < /dev/null & }"
+    keep=1                                  # from here on the VM releases itself
     sleep 5
 else
 echo "== setup"
