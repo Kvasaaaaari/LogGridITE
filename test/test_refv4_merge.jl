@@ -53,5 +53,16 @@ end
         @test length(check) == 4
         @test_throws ErrorException M.refv4_main([p_new, p_v3, p_v4])
         @test_throws ErrorException M.refv4_main([p_v3, p_v3, joinpath(dir, "x.jls")])
+
+        # L = 100 states that miss the table: exit status 1, check file but no v4
+        s100 = siteinds("S=1/2", 100; conserve_qns = true)
+        ψ100 = MPS(s100, [isodd(j) ? "Up" : "Dn" for j in 1:100])
+        early = Dict(a.tau => ψ100 for a in M.REFV4_ACCEPT)
+        q_new, q_v3, q_v4 = joinpath.(dir, ("new100.jls", "v3_100.jls", "v4_100.jls"))
+        open(io -> serialize(io, early), q_new, "w")
+        open(io -> serialize(io, merge(early, Dict(8.0 => ψ100))), q_v3, "w")
+        @test redirect_stdout(() -> M.refv4_main([q_new, q_v3, q_v4]), devnull) == 1
+        @test !ispath(q_v4)
+        @test length(readlines(joinpath(dir, "refv4_check.csv"))) == 7
     end
 end

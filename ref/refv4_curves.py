@@ -180,8 +180,11 @@ def build(archive_dir: Path, rerun_dir: Path, out_dir: Path) -> int:
     old, new = read_manifest(archive_dir), read_manifest(rerun_dir)
 
     def source(directory: Path, fields: dict[str, str]) -> str:
-        job, commit, dirty, ref = (fields.get(k, "unknown") for k in ("job", "commit", "dirty", "ref"))
-        return f"{directory.name}, job {job}, commit={commit} dirty={dirty}, ref={ref}"
+        job, commit, dirty = (fields.get(k, "unknown") for k in ("job", "commit", "dirty"))
+        # The arms load their reference; manifest-ref.txt (hpc/refv4_submit.sh) names it.
+        note = directory / "manifest-ref.txt"
+        ref = note.read_text(encoding="utf-8").strip() if note.is_file() else f"ref={fields.get('ref', 'unknown')}"
+        return f"{directory.name}, job {job}, commit={commit} dirty={dirty}, {ref}"
 
     out_dir.mkdir(parents=True)
     for name, rows in curves.items():

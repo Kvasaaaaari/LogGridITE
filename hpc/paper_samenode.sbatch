@@ -53,8 +53,9 @@
 # 1024 / 16 grid).  `refmerge` checks the new cache against the acceptance table of
 # ref/refv4_merge.jl and writes refs_cache_v4_n16.jls (new states up to tau = 4, v3 above)
 # to OUT; it fails, and afterok holds the arms back, if a value is missed.  ITE_REF_NEW
-# and ITE_REF_V3 are the two input caches; ITE_JLS_BACKUP, if set, is a directory that
-# receives a copy of the new cache and of v4 (existing files are never overwritten):
+# and ITE_REF_V3 are the two input caches; ITE_JLS_BACKUP, if set, receives copies of the
+# new cache and of v4 under <tag>/ (existing files are never overwritten).  The whole
+# chain (ref, refmerge, then fig1, bench and radau) is submitted by hpc/refv4_submit.sh:
 #   ITE_STAGE=ref TAU_MAX=4 P=8 ITE_N_REF=16 ITE_CUTOFF_REF=1e-14 OUT=<new, empty> sbatch ...
 #   ITE_STAGE=refmerge TAU_MAX=4 P=8 OUT=<same> ITE_REF_NEW=<same>/refs_cache_v3_n16.jls \
 #     ITE_REF_V3=<v3 cache> sbatch --dependency=afterok:<ref job> ...
@@ -180,10 +181,11 @@ run_refmerge() {
     echo "ref_new=$ref_new ref_v3=$ref_v3" | tee -a "$MANIFEST_FILE"
     julia --project=. ref/refv4_merge.jl "$ref_new" "$ref_v3" "$ref_v4" "$TAU_MAX"
     if [ -n "${ITE_JLS_BACKUP:-}" ]; then
-        local src dst
-        mkdir -p "$ITE_JLS_BACKUP"
+        # same layout as the runs directory: <backup>/<tag>/<file>
+        local src dst backup="$ITE_JLS_BACKUP/$(basename "$OUT")"
+        mkdir -p "$backup"
         for src in "$ref_new" "$ref_v4"; do
-            dst="$ITE_JLS_BACKUP/$(basename "$OUT")-$(basename "$src")"
+            dst="$backup/$(basename "$src")"
             if [ -e "$dst" ]; then
                 echo "ERROR: $dst exists; not overwritten" >&2
                 exit 1
@@ -191,7 +193,7 @@ run_refmerge() {
             cp "$src" "$dst"
             cmp "$src" "$dst"
         done
-        ls -la "$ITE_JLS_BACKUP"
+        ls -la "$backup"
     fi
 }
 

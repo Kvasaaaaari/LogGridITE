@@ -34,7 +34,8 @@ def dirs(tmp_path: Path) -> tuple[Path, Path, Path]:
     (old / "compare_meta.csv").write_text("N,tau_max\n100,1024\n", encoding="utf-8")
     (new / "compare_meta.csv").write_text("N,tau_max\n100,4\n", encoding="utf-8")
     (old / "manifest.txt").write_text("host=a\njob=111 partition=cluster\n", encoding="utf-8")
-    (new / "manifest.txt").write_text("host=b\njob=222 partition=cluster\n", encoding="utf-8")
+    (new / "manifest.txt").write_text("host=b\njob=222 partition=cluster\nref=n_ref:16 cutoff_ref:1e-12\n", encoding="utf-8")
+    (new / "manifest-ref.txt").write_text("ref_cache=/x/new.jls, job 221, cutoff_ref 1e-14\n", encoding="utf-8")
     return old, new, tmp_path / "out"
 
 
@@ -50,6 +51,7 @@ def test_replaces_only_early_err(dirs: tuple[Path, Path, Path]) -> None:
     assert (out / "compare_meta.csv").read_bytes() == before["compare_meta.csv"]
     manifest = (out / "manifest.txt").read_text()
     assert "job 222" in manifest and "job 111" in manifest
+    assert "ref_cache=/x/new.jls, job 221, cutoff_ref 1e-14" in manifest and "1e-12" not in manifest
     assert {p.name: p.read_bytes() for p in old.iterdir()} == before
 
 
