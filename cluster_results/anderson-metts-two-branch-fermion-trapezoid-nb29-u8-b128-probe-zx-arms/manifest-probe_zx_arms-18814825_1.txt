@@ -1,0 +1,11 @@
+host=th-cl-rome03n3.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18814829 array_job=18814825 task=1 partition=cluster
+date=2026-12-21T13:22:45+01:00
+stage=probe_zx_arms
+commit=fe292181ec2a2d2536c32ea6068e70f26425516d
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 mkl=1 threaded_blocksparse=0 precompile_auto=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18814825_1:/project/theorie/z/Zhiyue.Chen/.julia:
+params=geometry=two_branch_fermion stepper=trapezoid basis=alternating_xz seed=mixed base_seed=20260601 NB=29 U=8 beta=128 tau1=0.01 n=4 p=3 nsweeps=default maxdim=200 maxdim_qn=default cutoff=1e-11 dmrg_nsweeps=24 dmrg_cutoff=1e-12 tol=1e-6 hybrid_qn=1 dynamic_shift=default qn_dynamic_shift=1 qn_substeps=2 steps=100 burn_in=15 checkpoint_every=20 reuse_cache=1 cache_path=/scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/dmrg_cache_two_branch_fermion_NB29_U8.jls hot_check=0 panel_log=1 probe_maxdims=200,300,400 probe_n_alt=8 probe_kds=10,20,40 probe_maxiters=1 probe_nsweeps=default probe_bases=z,x probe_maxdim_qn_alt=400 probe_ckpt_dir=/scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128/checkpoints maxdim_probe=none maxdim_mode=hot_x maxdim_ntraj=1 maxdim_warmup=3 nsweeps_check=none

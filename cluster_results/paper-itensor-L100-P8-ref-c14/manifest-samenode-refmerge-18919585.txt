@@ -1,0 +1,12 @@
+host=met-cl-lx017.hpc.physik.uni-muenchen.de
+cpu=Intel(R) Xeon(R) CPU E5-2650L 0 @ 1.80GHz
+job=18919585 partition=cluster cpus=4
+date=2026-12-24T13:33:09+01:00
+stage=refmerge
+commit=d39fccbbd3c2658bc271eac8bb27eec3e8bb7b6c
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/imaginary_time_evo/depot/18919585:/scratch/z/Zhiyue.Chen/julia-depot:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-14
+ref_new=/scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P8-ref-c14/refs_cache_v3_n16.jls ref_v3=/scratch/z/Zhiyue.Chen/imaginary_time_evo/runs/paper-itensor-L100-P16-fig12-samenode/refs_cache_v3_n16.jls

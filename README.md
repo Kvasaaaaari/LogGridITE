@@ -1,6 +1,6 @@
-# imaginary_time_evo
+# LogGridITE
 
-MPS imaginary-time evolution on logarithmic grids (Zima et al., arXiv:2606.02930).
+Log-grid imaginary-time evolution (ITE): MPS imaginary-time evolution on logarithmic grids (Zima et al., arXiv:2606.02930).
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'

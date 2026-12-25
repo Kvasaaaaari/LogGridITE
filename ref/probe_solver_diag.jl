@@ -6,7 +6,7 @@
 # panels (Δτ up to 5.76, c Λ ≫ 1) saturate the production local GMRES budget
 # (`krylovdim = 10`, `gmres_maxiter = 1`, `nsweeps = 1`) without notice, and does
 # that saturation explain the 2.69× β = 32 → 128 Dense-X step slowdown
-# (docs/metts.md §7.2)?
+# (docs/metts_runs.md §2)?
 #
 # Method: take the post-collapse X state that `probe_x_maxdim` would use for this
 # task (checkpoint + QN-Z parent step at `cfg.maxdim`, same helpers), then replay

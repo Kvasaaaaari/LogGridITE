@@ -118,8 +118,8 @@ ITE_CONSERVE_QNS="${ITE_CONSERVE_QNS:-1}"
 ITE_BLAS_THREADS="${ITE_BLAS_THREADS:-1}"
 ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 
-REPO="${REPO:-$WORK/imaginary_time_evo}"
-RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
+REPO="${REPO:-$WORK/LogGridITE}"
+RUNS="${RUNS:-$SCRATCH/LogGridITE/runs}"
 TAG="paper-L${N}-P${P}-fig${ITE_FIGS}"
 [ "$ITE_FIGS" = "1" ] && [ "$ITE_RUN_TDVP" = "0" ] && TAG="${TAG}-notdvp"
 OUT="$RUNS/$TAG"
@@ -133,7 +133,7 @@ source env/init_modules.sh
 # jobs on shared Lustre or mixed CPU architectures from corrupting each other's
 # .ji build IDs during precompilation.
 if [ -n "${SLURM_JOB_ID:-}" ]; then
-    JOB_DEPOT="$SCRATCH/imaginary_time_evo/depot/${SLURM_JOB_ID}"
+    JOB_DEPOT="$SCRATCH/LogGridITE/depot/${SLURM_JOB_ID}"
     mkdir -p "$JOB_DEPOT"
     trap 'rm -rf "$JOB_DEPOT"' EXIT
     export JULIA_DEPOT_PATH="${JOB_DEPOT}:${JULIA_DEPOT_PATH}"

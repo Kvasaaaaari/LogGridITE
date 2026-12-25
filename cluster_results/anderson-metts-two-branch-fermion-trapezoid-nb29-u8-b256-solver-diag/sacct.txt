@@ -1,0 +1,8 @@
+             JobID                JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ ---------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18850237_1      aim-sdiag-U8-b256   COMPLETED   02:34:51   02:32:42                  th-cl-rome08n1 
+  18850237_1.batch                  batch   COMPLETED   02:34:51   02:32:42   2287680K       th-cl-rome08n1 
+ 18850237_1.extern                 extern   COMPLETED   02:34:51  00:00.002          0       th-cl-rome08n1 
+        18850237_2      aim-sdiag-U8-b256   COMPLETED   02:48:31   02:45:53                  th-cl-rome08n3 
+  18850237_2.batch                  batch   COMPLETED   02:48:31   02:45:53   2027336K       th-cl-rome08n3 
+ 18850237_2.extern                 extern   COMPLETED   02:48:31  00:00.004          0       th-cl-rome08n3 

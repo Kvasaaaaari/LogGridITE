@@ -62,12 +62,17 @@ abstract type _AbstractCollapseBasis end
 
 """
     TrapezoidPropagator(; tau1=0.01, n=4, min_last_ratio=0.0, maxdim=200,
-                        cutoff=1e-10, nsweeps=1, krylovdim=10, gmres_maxiter=1,
-                        gmres_tol=1e-6, dynamic_shift=true, safe_shift_eta=0.6,
-                        init_guess=:auto, alg="densitymatrix")
+                        maxdim_qn=nothing, cutoff=1e-10, nsweeps=1, krylovdim=10,
+                        gmres_maxiter=1, gmres_tol=1e-6, dynamic_shift=true,
+                        safe_shift_eta=0.6, init_guess=:auto, alg="densitymatrix",
+                        qn_shift_rule=:unclamped)
 
 Configuration for implicit trapezoid METTS propagation on the doubling
 logarithmic grid `Grids.panel_grid_by_tau1(β/2; tau1, n, min_last_ratio)`.
+
+`maxdim` caps dense trajectories; `maxdim_qn` caps QN-conserving (Z-basis)
+trajectories and defaults to `maxdim` when `nothing`.  The cap applies to the
+whole step (right-hand side `apply`/`+` and `linsolve`).
 
 When `dynamic_shift = true`:
 - On **dense** trajectories (`hasqns(ψ) == false`), the residual energy shift
@@ -88,12 +93,17 @@ When `dynamic_shift = true`:
   trajectories may still log retrospective `max_qn_shift_ratio > 1` inside
   burn-in; stationary pole safety is audited post-burn-in by the `aggregate`
   gate (`max_qn_shift_ratio <= safe_shift_eta` for all `step > burn_in`).
+
+`qn_shift_rule = :clamped` replaces the QN rule by the dense one,
+`δs = clamp(E_before, 0, safe_shift_eta / c)` with `check_hpd_shift = true`
+(diagnostic arm of the β = 128 Z↔X offset probe; the dual guard still runs).
 """
 Base.@kwdef struct TrapezoidPropagator <: _AbstractPropagator
     tau1::Float64 = 0.01
     n::Int = 4
     min_last_ratio::Float64 = 0.0
     maxdim::Int = 200
+    maxdim_qn::Union{Nothing, Int} = nothing
     cutoff::Float64 = 1e-10
     nsweeps::Int = 1
     krylovdim::Int = 10
@@ -103,12 +113,13 @@ Base.@kwdef struct TrapezoidPropagator <: _AbstractPropagator
     safe_shift_eta::Float64 = 0.6
     init_guess::Symbol = :auto
     alg::String = "densitymatrix"
+    qn_shift_rule::Symbol = :unclamped
 end
 
 """
     SpectralPropagator(; tau1=0.01, min_last_ratio=0.0, p=3,
                        collocation=:radau_iia, endpoint=nothing, maxdim=200,
-                       cutoff=1e-10, nsweeps=2, nsweeps_1site=0, krylovdim=10,
+                       maxdim_qn=nothing, cutoff=1e-10, nsweeps=2, nsweeps_1site=0, krylovdim=10,
                        gmres_maxiter=1, gmres_tol=1e-6, tol_sweep1=nothing,
                        dynamic_shift=false, qn_dynamic_shift=true,
                        qn_substeps=2, safe_shift_eta=0.6,
@@ -117,6 +128,9 @@ end
 Configuration for high-order implicit collocation METTS propagation
 (`Spectral.spectral_step`, default L-stable `p = 3` Radau IIA) across the
 panel widths `Grids.panel_widths_by_tau1(β/2; tau1, min_last_ratio)`.
+`maxdim_qn` caps QN-conserving trajectories (default `nothing` = `maxdim`).
+The discarded weight of the stage solves is not recorded (`truncerr_sum` and
+`truncerr_max` of `evolve_metts` are `NaN`).
 
 Shift & stability behavior:
 - On **dense** trajectories (`hasqns(ψ) == false`), the global ground state
@@ -143,6 +157,7 @@ Base.@kwdef struct SpectralPropagator <: _AbstractPropagator
     collocation::Symbol = :radau_iia
     endpoint::Union{Nothing, Symbol} = nothing
     maxdim::Int = 200
+    maxdim_qn::Union{Nothing, Int} = nothing
     cutoff::Float64 = 1e-10
     nsweeps::Int = 2
     nsweeps_1site::Int = 0
@@ -338,9 +353,11 @@ end
 Per-step diagnostic record produced by [`run_metts_chain`](@ref), storing the
 chain step index, scalar primary observable, optional extra observables,
 energy `E_rel = ⟨ψ|H_E0|ψ⟩`, peak state/stage bond dimension, evolution wall
-time, collapse wall time, QN-mode flag, and QN dynamic-shift diagnostics
+time, collapse wall time, QN-mode flag, QN dynamic-shift diagnostics
 (`qn_bisections`, `max_qn_shift_ratio = max c_eff*(s - E_fin)`, a lower bound
-on the pole proximity `c_eff*(s - E_min(sector))` since `E_fin >= E_min(sector)`).
+on the pole proximity `c_eff*(s - E_min(sector))` since `E_fin >= E_min(sector)`),
+and the `linsolve` discarded weight of the evolution (`truncerr_sum`,
+`truncerr_max` over bonds × sweeps × accepted substeps; `NaN` when not recorded).
 """
 struct METTSSampleRecord
     step::Int
@@ -354,6 +371,8 @@ struct METTSSampleRecord
     extra::NamedTuple
     qn_bisections::Int
     max_qn_shift_ratio::Float64
+    truncerr_sum::Float64
+    truncerr_max::Float64
 end
 
 METTSSampleRecord(
@@ -366,7 +385,21 @@ METTSSampleRecord(
     evolve_s::Float64,
     collapse_s::Float64,
     extra::NamedTuple,
-) = METTSSampleRecord(step, observable, energy_rel, peak_chi_state, peak_chi_stage, used_qn, evolve_s, collapse_s, extra, 0, 0.0)
+    qn_bisections::Int,
+    max_qn_shift_ratio::Float64,
+) = METTSSampleRecord(step, observable, energy_rel, peak_chi_state, peak_chi_stage, used_qn, evolve_s, collapse_s, extra, qn_bisections, max_qn_shift_ratio, NaN, NaN)
+
+METTSSampleRecord(
+    step::Int,
+    observable::Float64,
+    energy_rel::Float64,
+    peak_chi_state::Int,
+    peak_chi_stage::Int,
+    used_qn::Bool,
+    evolve_s::Float64,
+    collapse_s::Float64,
+    extra::NamedTuple,
+) = METTSSampleRecord(step, observable, energy_rel, peak_chi_state, peak_chi_stage, used_qn, evolve_s, collapse_s, extra, 0, 0.0, NaN, NaN)
 
 # ===========================================================================
 # Real orthogonal local basis gates & state utilities
@@ -567,6 +600,18 @@ const _ChainPanelRecord = NamedTuple{
     Tuple{Int, Bool, Int, Float64, Float64, Float64, Int},
 }
 
+# Bond-dimension cap of the active trajectory: `maxdim_qn` on QN-conserving
+# (Z-basis) states when set, `maxdim` otherwise.
+_maxdim_for(prop::_AbstractPropagator, use_qn::Bool) =
+    (use_qn && !isnothing(prop.maxdim_qn)) ? prop.maxdim_qn : prop.maxdim
+
+function _check_maxdims(prop::_AbstractPropagator)
+    prop.maxdim >= 1 || throw(ArgumentError("maxdim must be >= 1 (got $(prop.maxdim))"))
+    (isnothing(prop.maxdim_qn) || prop.maxdim_qn >= 1) ||
+        throw(ArgumentError("maxdim_qn must be nothing or >= 1 (got $(prop.maxdim_qn))"))
+    return nothing
+end
+
 """
     evolve_metts(prob::METTSProblem, ϕ::MPS, β::Real, prop; record_panels::Bool = false)
 
@@ -576,8 +621,15 @@ propagator `prop` (`TrapezoidPropagator` or `SpectralPropagator`).
 Dispatches to `prob.H_qn` when `hasqns(ϕ)` and `prob.H_dense` otherwise.
 When `record_panels = true`, records per-panel `(panel_idx, tau_end, dt, wall_s, chi_end)`
 entries in `panel_records` (empty when `false`).
+The bond-dimension cap is `prop.maxdim_qn` (if set) on QN states and
+`prop.maxdim` otherwise.
 Returns `(; state, energy_rel, peak_chi_state, peak_chi_stage, used_qn,
-qn_bisections, max_qn_shift_ratio, panel_records)`.
+qn_bisections, max_qn_shift_ratio, truncerr_sum, truncerr_max, panel_records)`.
+`truncerr_sum` / `truncerr_max` are the sum / maximum of the per-bond relative
+discarded weight of the `linsolve` sweeps over all accepted substeps
+(trapezoid only; substeps rejected by the QN bisection guard and the
+right-hand-side `apply`/`+` truncations are not included; `NaN` for
+`SpectralPropagator`).
 """
 function _trapezoid_substep(
         H::MPO,
@@ -603,8 +655,14 @@ function _trapezoid_substep(
             # |R(∞)| = 1 tail from amplifying excited modes), while the post-step
             # dual guard below catches both energy overshoots and downward
             # denominator-pole straddling (R-21).
-            δs = max(0.0, E_before)
-            check_hpd = false
+            if prop.qn_shift_rule === :clamped
+                # Diagnostic arm only: the dense rule on a QN trajectory.
+                δs = clamp(E_before, 0.0, prop.safe_shift_eta / c)
+                check_hpd = true
+            else
+                δs = max(0.0, E_before)
+                check_hpd = false
+            end
         else
             # In the full dense Hilbert space, E0 = 0 is live; cap c*δs <= safe_shift_eta < 1
             # to prevent pole crossings (1 - c*δs <= 0) on wide panels.
@@ -615,7 +673,7 @@ function _trapezoid_substep(
     res = trapezoid_step(
         H, ψ, dt;
         shift = δs,
-        maxdim = prop.maxdim,
+        maxdim = _maxdim_for(prop, use_qn),
         cutoff = prop.cutoff,
         nsweeps = prop.nsweeps,
         krylovdim = prop.krylovdim,
@@ -648,7 +706,13 @@ function _trapezoid_substep(
                 bisect_budget[] -= 1
                 s1 = _trapezoid_substep(H, ψ, dt / 2.0, prop, prob, use_qn, depth + 1, bisect_budget, shift_samples)
                 s2 = _trapezoid_substep(H, s1.state, dt / 2.0, prop, prob, use_qn, depth + 1, bisect_budget, shift_samples)
-                return (; state = s2.state, peak_chi = max(s1.peak_chi, s2.peak_chi), n_bisections = 1 + s1.n_bisections + s2.n_bisections)
+                return (;
+                    state = s2.state,
+                    peak_chi = max(s1.peak_chi, s2.peak_chi),
+                    n_bisections = 1 + s1.n_bisections + s2.n_bisections,
+                    truncerr_sum = s1.truncerr_sum + s2.truncerr_sum,
+                    truncerr_max = max(s1.truncerr_max, s2.truncerr_max),
+                )
             elseif overshoot || pole_cross
                 error(
                     "QN trapezoid dynamic-shift pole guard failed at bisection depth $depth: " *
@@ -659,7 +723,13 @@ function _trapezoid_substep(
         end
         push!(shift_samples, (c, δs))
     end
-    return (; state = res.state, peak_chi = res.info.state_maxlinkdim, n_bisections = 0)
+    return (;
+        state = res.state,
+        peak_chi = res.info.state_maxlinkdim,
+        n_bisections = 0,
+        truncerr_sum = res.info.truncerr_sum,
+        truncerr_max = res.info.truncerr_max,
+    )
 end
 
 function evolve_metts(
@@ -672,6 +742,9 @@ function evolve_metts(
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
     (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
         throw(ArgumentError("safe_shift_eta must lie in (0, 1) (got $(prop.safe_shift_eta))"))
+    prop.qn_shift_rule in (:unclamped, :clamped) ||
+        throw(ArgumentError("qn_shift_rule must be :unclamped or :clamped (got $(prop.qn_shift_rule))"))
+    _check_maxdims(prop)
     use_qn = hasqns(ϕ)
     H = use_qn ? prob.H_qn : prob.H_dense
     !isnothing(H) || throw(ArgumentError("QN state passed to evolve_metts without prob.H_qn"))
@@ -684,6 +757,8 @@ function evolve_metts(
     shift_samples = Tuple{Float64, Float64}[]
     panel_records = _PanelRecord[]
     qn_bisections = 0
+    truncerr_sum = 0.0
+    truncerr_max = 0.0
 
     for (panel_idx, rng_p) in enumerate(grid.panel_ranges)
         t_p0 = record_panels ? time() : 0.0
@@ -693,6 +768,8 @@ function evolve_metts(
             ψ = sub.state
             peak_chi = max(peak_chi, sub.peak_chi)
             qn_bisections += sub.n_bisections
+            truncerr_sum += sub.truncerr_sum
+            truncerr_max = max(truncerr_max, sub.truncerr_max)
         end
         if record_panels
             push!(
@@ -718,6 +795,8 @@ function evolve_metts(
         used_qn = use_qn,
         qn_bisections,
         max_qn_shift_ratio,
+        truncerr_sum,
+        truncerr_max,
         panel_records,
     )
 end
@@ -756,7 +835,7 @@ function _spectral_substep(
         collocation = prop.collocation,
         endpoint = prop.endpoint,
         shift = δs,
-        maxdim = prop.maxdim,
+        maxdim = _maxdim_for(prop, use_qn),
         cutoff = prop.cutoff,
         nsweeps = prop.nsweeps,
         nsweeps_1site = prop.nsweeps_1site,
@@ -818,6 +897,7 @@ function evolve_metts(
     )
     (isfinite(β) && β > 0) || throw(ArgumentError("β must be finite and positive"))
     prop.qn_substeps >= 1 || throw(ArgumentError("qn_substeps must be >= 1"))
+    _check_maxdims(prop)
     (isfinite(prop.safe_shift_eta) && 0.0 < prop.safe_shift_eta < 1.0) ||
         throw(ArgumentError("safe_shift_eta must lie in (0, 1) (got $(prop.safe_shift_eta))"))
     use_qn = hasqns(ϕ)
@@ -874,6 +954,8 @@ function evolve_metts(
         used_qn = use_qn,
         qn_bisections,
         max_qn_shift_ratio,
+        truncerr_sum = NaN,
+        truncerr_max = NaN,
         panel_records,
     )
 end
@@ -949,12 +1031,12 @@ function _atomic_save_checkpoint(path::AbstractString, payload)
     return nothing
 end
 
-const _METTS_CSV_HEADER = "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio"
+const _METTS_CSV_HEADER = "step,observable,energy_rel,peak_chi_state,peak_chi_stage,used_qn,evolve_s,collapse_s,qn_bisections,max_qn_shift_ratio,truncerr_sum,truncerr_max"
 
 function _append_csv_row(io::IO, rec::METTSSampleRecord)
     @printf(
         io,
-        "%d,%.15e,%.15e,%d,%d,%d,%.6f,%.6f,%d,%.6e\n",
+        "%d,%.15e,%.15e,%d,%d,%d,%.6f,%.6f,%d,%.6e,%.6e,%.6e\n",
         rec.step,
         rec.observable,
         rec.energy_rel,
@@ -965,6 +1047,8 @@ function _append_csv_row(io::IO, rec::METTSSampleRecord)
         rec.collapse_s,
         rec.qn_bisections,
         rec.max_qn_shift_ratio,
+        rec.truncerr_sum,
+        rec.truncerr_max,
     )
     return nothing
 end
@@ -1005,6 +1089,21 @@ function _read_csv_records(path::AbstractString)
             bis_v = pb
             srat_v = pr
         end
+        tsum_v = NaN
+        tmax_v = NaN
+        if length(parts) == 11  # row cut between the two discarded-weight columns
+            had_bad_lines = true
+            continue
+        elseif length(parts) >= 12
+            ts = tryparse(Float64, parts[11])
+            tm = tryparse(Float64, parts[12])
+            if isnothing(ts) || isnothing(tm)
+                had_bad_lines = true
+                continue
+            end
+            tsum_v = ts
+            tmax_v = tm
+        end
         push!(
             records,
             METTSSampleRecord(
@@ -1019,6 +1118,8 @@ function _read_csv_records(path::AbstractString)
                 (;),
                 bis_v,
                 srat_v,
+                tsum_v,
+                tmax_v,
             ),
         )
     end
@@ -1191,6 +1292,8 @@ function run_metts_chain(
                 extra,
                 ev.qn_bisections,
                 ev.max_qn_shift_ratio,
+                ev.truncerr_sum,
+                ev.truncerr_max,
             )
             push!(records, rec)
             steps_done = step

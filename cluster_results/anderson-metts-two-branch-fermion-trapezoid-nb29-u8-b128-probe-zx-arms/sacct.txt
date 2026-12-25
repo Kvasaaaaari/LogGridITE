@@ -1,0 +1,50 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18814825_1  aim-probezx-U8-b128   COMPLETED   00:39:42  38:35.317                  th-cl-rome03n3 
+  18814825_1.batch                batch   COMPLETED   00:39:42  38:35.315   1635296K       th-cl-rome03n3 
+ 18814825_1.extern               extern   COMPLETED   00:39:42  00:00.002          0       th-cl-rome03n3 
+        18814825_2  aim-probezx-U8-b128   COMPLETED   00:35:44  34:39.405                  th-cl-rome05n2 
+  18814825_2.batch                batch   COMPLETED   00:35:44  34:39.403   1572544K       th-cl-rome05n2 
+ 18814825_2.extern               extern   COMPLETED   00:35:44  00:00.001          0       th-cl-rome05n2 
+        18814825_3  aim-probezx-U8-b128   COMPLETED   00:55:43  57:03.526                  th-cl-naples15 
+  18814825_3.batch                batch   COMPLETED   00:55:43  57:03.523   1532940K       th-cl-naples15 
+ 18814825_3.extern               extern   COMPLETED   00:55:43  00:00.002          0       th-cl-naples15 
+        18814825_4  aim-probezx-U8-b128   COMPLETED   00:54:16  55:34.443                  th-cl-naples15 
+  18814825_4.batch                batch   COMPLETED   00:54:16  55:34.440   1579872K       th-cl-naples15 
+ 18814825_4.extern               extern   COMPLETED   00:54:16  00:00.002          0       th-cl-naples15 
+        18814825_5  aim-probezx-U8-b128   COMPLETED   01:08:18   01:10:12                  th-cl-naples15 
+  18814825_5.batch                batch   COMPLETED   01:08:18   01:10:12   1513080K       th-cl-naples15 
+ 18814825_5.extern               extern   COMPLETED   01:08:18  00:00.003          0       th-cl-naples15 
+        18814825_6  aim-probezx-U8-b128   COMPLETED   01:07:13   01:08:50                  th-cl-naples15 
+  18814825_6.batch                batch   COMPLETED   01:07:13   01:08:50   1569020K       th-cl-naples15 
+ 18814825_6.extern               extern   COMPLETED   01:07:13  00:00.002          0       th-cl-naples15 
+        18814825_7  aim-probezx-U8-b128   COMPLETED   00:59:16   01:00:41                  th-cl-naples15 
+  18814825_7.batch                batch   COMPLETED   00:59:16   01:00:41   1536580K       th-cl-naples15 
+ 18814825_7.extern               extern   COMPLETED   00:59:16  00:00.002          0       th-cl-naples15 
+        18814825_8  aim-probezx-U8-b128   COMPLETED   00:57:17  58:45.014                  th-cl-naples15 
+  18814825_8.batch                batch   COMPLETED   00:57:17  58:45.011   1652392K       th-cl-naples15 
+ 18814825_8.extern               extern   COMPLETED   00:57:17  00:00.003          0       th-cl-naples15 
+        18814825_9  aim-probezx-U8-b128   COMPLETED   00:59:45   01:01:10                  th-cl-naples15 
+  18814825_9.batch                batch   COMPLETED   00:59:45   01:01:10   1536140K       th-cl-naples15 
+ 18814825_9.extern               extern   COMPLETED   00:59:45  00:00.003          0       th-cl-naples15 
+       18814825_10  aim-probezx-U8-b128   COMPLETED   00:57:54  59:21.938                  th-cl-naples15 
+ 18814825_10.batch                batch   COMPLETED   00:57:54  59:21.935   1528956K       th-cl-naples15 
+18814825_10.extern               extern   COMPLETED   00:57:54  00:00.002          0       th-cl-naples15 
+       18814825_11  aim-probezx-U8-b128   COMPLETED   00:56:54  58:19.631                  th-cl-naples15 
+ 18814825_11.batch                batch   COMPLETED   00:56:54  58:19.628   1496768K       th-cl-naples15 
+18814825_11.extern               extern   COMPLETED   00:56:54  00:00.002          0       th-cl-naples15 
+       18814825_12  aim-probezx-U8-b128   COMPLETED   00:56:46  58:11.242                  th-cl-naples15 
+ 18814825_12.batch                batch   COMPLETED   00:56:46  58:11.239   1506760K       th-cl-naples15 
+18814825_12.extern               extern   COMPLETED   00:56:46  00:00.002          0       th-cl-naples15 
+       18814825_13  aim-probezx-U8-b128   COMPLETED   00:57:28  58:56.048                  th-cl-naples17 
+ 18814825_13.batch                batch   COMPLETED   00:57:28  58:56.044   1510792K       th-cl-naples17 
+18814825_13.extern               extern   COMPLETED   00:57:28  00:00.003          0       th-cl-naples17 
+       18814825_14  aim-probezx-U8-b128   COMPLETED   00:56:36  57:53.476                  th-cl-naples17 
+ 18814825_14.batch                batch   COMPLETED   00:56:36  57:53.473   1457448K       th-cl-naples17 
+18814825_14.extern               extern   COMPLETED   00:56:36  00:00.002          0       th-cl-naples17 
+       18814825_15  aim-probezx-U8-b128   COMPLETED   00:18:40  19:14.748                 usm-cl-1116cs02 
+ 18814825_15.batch                batch   COMPLETED   00:18:40  19:14.747   1693880K      usm-cl-1116cs02 
+18814825_15.extern               extern   COMPLETED   00:18:40   00:00:00          0      usm-cl-1116cs02 
+       18814825_16  aim-probezx-U8-b128   COMPLETED   00:19:37  20:10.976                 usm-cl-1116cs02 
+ 18814825_16.batch                batch   COMPLETED   00:19:37  20:10.975   1626376K      usm-cl-1116cs02 
+18814825_16.extern               extern   COMPLETED   00:19:37  00:00.001          0      usm-cl-1116cs02 

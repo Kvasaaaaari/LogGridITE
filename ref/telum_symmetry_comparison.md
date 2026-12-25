@@ -325,7 +325,7 @@ Inside `contract`, non-Abelian symmetry protection runs in two stages:
 
 ---
 
-## 4. Concrete Implications for Porting `imaginary_time_evo`
+## 4. Concrete Implications for Porting `LogGridITE`
 
 1. **No index IDs ⇒ strict tag/lock hygiene in `TelumLinsolver`:**
    In [`ref/custom_linsolver.jl`](../ref/custom_linsolver.jl), `x` and `b`
