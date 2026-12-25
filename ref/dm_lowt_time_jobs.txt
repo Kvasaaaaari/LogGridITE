@@ -7,7 +7,9 @@
 # linsolve at L = 12 is left out (half of its Krylov solves hit the iteration ceiling).
 # Expected 5-6 h with 3 reps, peak RSS about 3 GiB: --time=08:00:00 --mem=16G.  Finished
 # points are skipped when the job is submitted again, but points from different nodes cannot
-# be tabulated together.  Set OUT to a new directory:
+# be tabulated together.  Set OUT to a new directory, under $SCRATCH/LogGridITE/runs/.  The
+# command below is that of job 18897119, run before the repository was renamed, so its data
+# stays under $SCRATCH/imaginary_time_evo/runs:
 #   ITE_STAGE=dmlayout ITE_DM_JOBS=ref/dm_lowt_time_jobs.txt \
 #     OUT=$SCRATCH/imaginary_time_evo/runs/dm-layout-lowt-kng \
 #     sbatch --cpus-per-task=4 --mem=16G --time=08:00:00 --job-name=dm-lowt hpc/paper_samenode.sbatch
