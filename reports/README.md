@@ -15,6 +15,7 @@ alongside the code.
 | [`local-bench-m4-xeon-2026-12-15.md`](local-bench-m4-xeon-2026-12-15.md) | 2026-12-15 | `ref/bench_local.jl` on Apple M4 (MacBook Air) vs. Xeon W-2245 (`th-ws-7010m27`): output equivalence, Xeon/M4 ratios, thread and QN/dense patterns, caveats, choice of local machine |
 | [`m7-cost-audit-2026-12-17.md`](m7-cost-audit-2026-12-17.md) | 2026-12-17 | pre-M7 cost audit: FLOP/memory model of trapezoid, coupled spectral, 1/2TDVP, BUG and parallel BUG; `SolverDiagnostics` instrumentation; measured $m_K$ growth vs. `krylovdim = 10` ceiling; equal-accuracy crossover on L = 16 Heisenberg and L = 8 Hubbard; cluster probes for N_B = 29 and L = 100 |
 | [`m8-dm-layout-2026-12-22.md`](m8-dm-layout-2026-12-22.md) | 2026-12-22 | pre-M8 probe on the purified Hubbard chain: interleaved $d = 4$ against fused $d = 16$ sites, and rank-adaptive BUG against two-site `linsolve`; errors and operation counts [Mac] and walltimes (kng job 18848086) at $L = 6$ and $12$ |
+| [`m8-dm-layout-lowt-2026-12-23.md`](m8-dm-layout-lowt-2026-12-23.md) | 2026-12-23 | follow-up of the layout probe at lower temperature ($L = 12$ to $\beta = 4$, $L = 6$ to $\beta = 8$): walltimes of BUG and two-site `linsolve` at equal error (kng job 18897119), points missing from the timed grid, stepper recommendation for M8 |
 
 No report is a source of truth for the code.  Where a report and an active
 document disagree, the active document wins; the map of active documents is

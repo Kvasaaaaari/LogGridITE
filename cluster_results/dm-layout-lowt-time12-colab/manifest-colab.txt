@@ -1,0 +1,24 @@
+platform = colab-highmem
+host = b9606016579a
+cpu = Intel(R) Xeon(R) CPU @ 2.20GHz
+nproc = 8
+mem_total_gib = 50
+job = dm-layout-lowt-time12-colab
+commit = 93114727f3f35a9232102aed4414a311a9b5c4b0
+dirty = 0 (git archive of the commit)
+julia = julia version 1.13.2
+threads = julia 1, blas 1
+jrun_slots = 3 outside the command (a JRUN_SLOTS= inside it wins; see manifest-m7.txt)
+depot = /root/.julia
+setup = install_s=29 instantiate_s=95 precompile_s=1
+start = 2026-12-22T20:45:05Z
+command = export JRUN_HEAP=12G JRUN_SLOTS=1
+o=out/dm-layout-lowt-time12-colab; grep '^ref 12 \|^run 12 ' ref/dm_lowt_time_jobs.txt > $o/jobs.txt; rc=0
+DM_OUT=$o ref/dm_layout_time.sh $o/jobs.txt 3 || rc=1
+mkdir -p $o/again/cache; ln $o/cache/*.jls $o/again/cache/
+{ grep '^ref' $o/jobs.txt; grep 'inter .* \(bugE5:4:1e-7\|spec4:2:1e-8\)' $o/jobs.txt; } > $o/again/jobs.txt
+DM_OUT=$o/again ref/dm_layout_time.sh $o/again/jobs.txt 1 || rc=1
+exit $rc
+end = 2026-12-23T00:50:28Z
+exit = 0
+max_rss_kib = 3071224

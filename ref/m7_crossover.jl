@@ -88,7 +88,7 @@ using .BUGMPS
 BLAS.set_num_threads(1)
 ITensors.disable_threaded_blocksparse()
 
-const MAXDIM = 512          # never binding at these sizes (full rank <= 256 x p)
+const MAXDIM = parse(Int, get(ENV, "M7_MAXDIM", "512"))   # 512 never binds for the M7 models (full rank <= 256 x p)
 
 # ---------------------------------------------------------------------------
 # models

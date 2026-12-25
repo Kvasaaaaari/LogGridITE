@@ -1,0 +1,29 @@
+	Command being timed: "bash -c export JRUN_HEAP=12G JRUN_SLOTS=1
+o=out/dm-layout-lowt-time6-colab; grep '^ref 6 \|^run 6 ' ref/dm_lowt_time_jobs.txt > $o/jobs.txt; rc=0
+DM_OUT=$o ref/dm_layout_time.sh $o/jobs.txt 3 || rc=1
+mkdir -p $o/again/cache; ln $o/cache/*.jls $o/again/cache/
+{ grep '^ref' $o/jobs.txt; grep 'inter .* \(bugE5:4:1e-7\|spec4:2:1e-7\)' $o/jobs.txt; } > $o/again/jobs.txt
+DM_OUT=$o/again ref/dm_layout_time.sh $o/again/jobs.txt 1 || rc=1
+exit $rc"
+	User time (seconds): 5671.24
+	System time (seconds): 119.89
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:36:31
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4340792
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 10
+	Minor (reclaiming a frame) page faults: 113430578
+	Voluntary context switches: 7647
+	Involuntary context switches: 26755
+	Swaps: 0
+	File system inputs: 368
+	File system outputs: 415776
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

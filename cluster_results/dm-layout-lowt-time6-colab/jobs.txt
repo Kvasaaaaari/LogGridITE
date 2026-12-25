@@ -1,0 +1,9 @@
+run 6 inter 4 6 ed spec4:2:1e-7
+run 6 inter 4 6 ed bugE4:4:1e-7
+run 6 inter 4 6 ed bugE5:4:1e-7
+run 6 inter 4 6 ed spec4:2:1e-8
+run 6 inter 4 6 ed bugE5:8:1e-8
+run 6 inter 4 6 ed spec4:2:1e-9
+run 6 inter 4 6 ed bugE6:8:1e-9
+run 6 super 4 6 ed bugE5:4:1e-7
+run 6 super 4 6 ed spec4:1:1e-7

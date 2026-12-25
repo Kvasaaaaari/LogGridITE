@@ -1,0 +1,37 @@
+# Timed points of the low-temperature follow-up of ref/dm_layout_probe.jl (kng,
+# ITE_STAGE=dmlayout of hpc/paper_samenode.sbatch, via ref/dm_layout_time.sh), chosen from
+# the Colab pilot (ref/dm_lowt_pilot.sh; counts in ref/dm_lowt_counts_colab.csv).  One
+# trajectory gives all temperatures: beta = 2, 4 (L = 12) and 2, 4, 8 (L = 6), read with
+# `dm_layout_summary.py timing --panels 4|5|6 --counts ref/dm_lowt_counts_colab.csv`.
+# The fused layout has one point per stepper and size only, as a check at larger chi; fused
+# linsolve at L = 12 is left out (half of its Krylov solves hit the iteration ceiling).
+# Expected 5-6 h with 3 reps, peak RSS about 3 GiB: --time=08:00:00 --mem=16G.  Finished
+# points are skipped when the job is submitted again, but points from different nodes cannot
+# be tabulated together.  Set OUT to a new directory, under $SCRATCH/LogGridITE/runs/.  The
+# command below is that of job 18897119, run before the repository was renamed, so its data
+# stays under $SCRATCH/imaginary_time_evo/runs:
+#   ITE_STAGE=dmlayout ITE_DM_JOBS=ref/dm_lowt_time_jobs.txt \
+#     OUT=$SCRATCH/imaginary_time_evo/runs/dm-layout-lowt-kng \
+#     sbatch --cpus-per-task=4 --mem=16G --time=08:00:00 --job-name=dm-lowt hpc/paper_samenode.sbatch
+# Format: ref <L> <taumax> <P> <cutoff>
+#         run <L> <layout> <taumax> <P> <ed|ref> <method>:<n>:<cutoff>
+#
+# L = 12 to beta = 4, error about 9e-3 (both), 6e-3 (BUG), 3e-3 (both)
+ref 12 2 5 1e-10
+run 12 inter 2 5 ref spec4:2:1e-8
+run 12 inter 2 5 ref bugE5:4:1e-7
+run 12 inter 2 5 ref bugE5:8:1e-8
+run 12 inter 2 5 ref spec4:4:1e-9
+run 12 inter 2 5 ref bugE6:8:1e-9
+# L = 6 to beta = 8, error about 9e-3 (both), 5e-3 (BUG), 3e-3 (both), 1e-3 (both)
+run 6 inter 4 6 ed spec4:2:1e-7
+run 6 inter 4 6 ed bugE4:4:1e-7
+run 6 inter 4 6 ed bugE5:4:1e-7
+run 6 inter 4 6 ed spec4:2:1e-8
+run 6 inter 4 6 ed bugE5:8:1e-8
+run 6 inter 4 6 ed spec4:2:1e-9
+run 6 inter 4 6 ed bugE6:8:1e-9
+# fused layout
+run 12 super 2 5 ref bugE5:4:1e-7
+run 6 super 4 6 ed bugE5:4:1e-7
+run 6 super 4 6 ed spec4:1:1e-7
