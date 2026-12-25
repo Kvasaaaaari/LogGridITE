@@ -1,0 +1,2 @@
+N,tau_max,P,E0,Emax,Lambda,dtau_crit,cutoff,maxdim,ref_mode,metric
+100,4.0000000000e+00,8,-44.127739892941,24.750000000000,68.877739892941,2.9036957413e-02,1.00e-10,200,hybrid,paper
