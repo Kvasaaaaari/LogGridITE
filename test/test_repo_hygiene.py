@@ -11,12 +11,21 @@ from check_repo_hygiene import (
     check_julia_source_rules,
     check_markdown_links,
     check_naming_and_artifacts,
+    check_project_name_case,
     run_all_checks,
 )
 
 
 def test_live_repository_passes_hygiene() -> None:
     assert run_all_checks(ROOT) == []
+
+
+def test_rejects_miscased_project_name(tmp_path: Path) -> None:
+    miscased = "log" + "gridite"
+    (tmp_path / "note.md").write_text(f"LogGridITE\n{miscased}\n", encoding="utf-8")
+    errors: list[str] = []
+    check_project_name_case(tmp_path, errors)
+    assert errors == [f"note.md:2 spells LogGridITE as {miscased}"]
 
 
 def test_rejects_undeclared_julia_import(tmp_path: Path) -> None:

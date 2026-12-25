@@ -1,6 +1,6 @@
 #!/usr/bin/env julia
 #
-# Executable verification suite for imaginary_time_evo.
+# Executable verification suite for LogGridITE.
 # Enforces numerical accuracy against dense ED, QN-conserving parity,
 # convergence orders, stability bounds, and typed argument validation across
 # all production steppers in src/.
@@ -25,7 +25,7 @@ module _ProbeZXArmsTest
     include(joinpath(@__DIR__, "..", "ref", "probe_zx_arms.jl"))
 end
 
-@testset "imaginary_time_evo suite" begin
+@testset "LogGridITE suite" begin
     L = 6
     sites = siteinds("S=1/2", L)
     H = heisenberg_mpo(sites)

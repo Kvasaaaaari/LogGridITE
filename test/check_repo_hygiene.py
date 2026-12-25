@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static repository hygiene & architecture linter for imaginary_time_evo.
+"""Static repository hygiene & architecture linter for LogGridITE.
 
 Mechanically enforces layout, naming, library-first, Julia dependency/docstring,
 HPC SLURM script, artifact-separation, and Markdown link invariants.
@@ -42,6 +42,10 @@ SKIP_DIRS = {
     ".ruff_cache",
     "__pycache__",
 }
+
+PROJECT_NAME = "LogGridITE"
+# the bracket keeps this pattern from matching its own source line
+PROJECT_NAME_RE = re.compile(r"log[g]ridite", re.IGNORECASE)
 
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 
@@ -450,6 +454,32 @@ def check_markdown_links(root: Path, errors: list[str]) -> None:
                 )
 
 
+def check_project_name_case(root: Path, errors: list[str]) -> None:
+    """The project name is spelled `LogGridITE` exactly (Lustre paths are case-sensitive)."""
+    listing = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if listing.returncode == 0:
+        paths = [root / name for name in listing.stdout.split("\0") if name]
+    else:
+        paths = list(root.rglob("*"))
+
+    for p in paths:
+        parts = p.relative_to(root).parts
+        if parts[0] == "cluster_results" or SKIP_DIRS.intersection(parts) or not p.is_file():
+            continue
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        for match in PROJECT_NAME_RE.finditer(text):
+            if match.group(0) != PROJECT_NAME:
+                line = text.count("\n", 0, match.start()) + 1
+                errors.append(
+                    f"{p.relative_to(root)}:{line} spells {PROJECT_NAME} as {match.group(0)}"
+                )
+
+
 def run_all_checks(root: Path = ROOT) -> list[str]:
     """Run all static repository checks against `root` and return error messages."""
     errors: list[str] = []
@@ -459,6 +489,7 @@ def run_all_checks(root: Path = ROOT) -> list[str]:
     check_hpc_sbatch_rules(root, errors)
     check_moc_coverage(root, errors)
     check_markdown_links(root, errors)
+    check_project_name_case(root, errors)
     return errors
 
 
