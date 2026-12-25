@@ -461,6 +461,7 @@ def check_project_name_case(root: Path, errors: list[str]) -> None:
         cwd=root,
         capture_output=True,
         text=True,
+        check=False,
     )
     if listing.returncode == 0:
         paths = [root / name for name in listing.stdout.split("\0") if name]
