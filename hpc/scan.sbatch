@@ -1,7 +1,7 @@
 #!/bin/bash -l
 # Scaling scan: one array task per system size, same parameters otherwise.
 #
-#   cd $WORK/imaginary_time_evo
+#   cd $WORK/LogGridITE
 #   sbatch hpc/scan.sbatch                     # array 16,20,24
 #   sbatch --array=16,18 hpc/scan.sbatch       # override from the command line
 #
@@ -28,8 +28,8 @@ N="${SLURM_ARRAY_TASK_ID:?this script is meant to run as a SLURM array}"
 TAU_MAX="${TAU_MAX:-20}"
 P="${P:-8}"
 
-REPO="${REPO:-$WORK/imaginary_time_evo}"
-RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
+REPO="${REPO:-$WORK/LogGridITE}"
+RUNS="${RUNS:-$SCRATCH/LogGridITE/runs}"
 OUT="$RUNS/N${N}"
 
 cd "$REPO"

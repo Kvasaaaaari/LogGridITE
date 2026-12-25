@@ -2,6 +2,9 @@
 # Fair same-node sequential L=100 benchmark for BOTH Fig. 1 and Fig. 2 (Zima et al.)
 # sharing one v3 independent MPS reference cache (refs_cache_v3_n16.jls).
 #
+# Runs made before the rename stay under $SCRATCH/imaginary_time_evo/runs (not moved); the
+# commands below that reuse their caches or checkpoints keep those paths.
+#
 # Recommended two-stage submission (isolates ref build from single-node timing):
 #   JREF=$(ITE_STAGE=ref sbatch --parsable --job-name=zima-ref-v3 hpc/paper_samenode.sbatch)
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --job-name=zima-bench-v3 hpc/paper_samenode.sbatch
@@ -28,7 +31,7 @@
 # ITE_M7_REPS reps each, min / median / max; warm-up excluded; 1 thread and BLAS 1 elsewhere):
 #   ITE_STAGE=m7time sbatch --cpus-per-task=4 --mem=8G --time=<see report §5> \
 #     --job-name=m7-time hpc/paper_samenode.sbatch
-# (OUT defaults to $SCRATCH/imaginary_time_evo/runs/m7-time-kng for this stage.)
+# (OUT defaults to $SCRATCH/LogGridITE/runs/m7-time-kng for this stage.)
 #
 # Pre-M8 density-matrix layout timings (ref/dm_layout_probe.jl; purified Hubbard chain,
 # interleaved d = 4 against fused d = 16 sites, BUG against two-site linsolve): every point
@@ -36,7 +39,7 @@
 # excluded, 1 thread and BLAS 1 thread:
 #   ITE_STAGE=dmlayout sbatch --cpus-per-task=4 --mem=16G --time=<see the job list> \
 #     --job-name=dm-layout hpc/paper_samenode.sbatch
-# (OUT defaults to $SCRATCH/imaginary_time_evo/runs/dm-layout-kng for this stage.)
+# (OUT defaults to $SCRATCH/LogGridITE/runs/dm-layout-kng for this stage.)
 #
 # TELUM-1 Phase 0 T4 payoff timings (docs/telum_migration.md §9; Heisenberg L = 32 and
 # Hubbard L = 8 DMRG ground states at equal discarded weight, not the L = 100 settings
@@ -53,7 +56,7 @@
 #   ./env/instantiate_telum.sh
 #   ITE_STAGE=telumt4 sbatch --cpus-per-task=4 --mem=16G --time=03:00:00 \
 #     --job-name=telum-t4 hpc/paper_samenode.sbatch
-# (OUT defaults to $SCRATCH/imaginary_time_evo/runs/telum-t4-kng for this stage;
+# (OUT defaults to $SCRATCH/LogGridITE/runs/telum-t4-kng for this stage;
 # ITE_T4_SYSTEMS, ITE_T4_CUTOFFS override heis32,hub8 and 1e-6,1e-8,1e-10.)
 #
 # REF-V4 (new reference for tau <= 16 at cutoff_ref = 1e-14, then the Fig. 1/2 and Radau
@@ -110,8 +113,8 @@ case "$ITE_STAGE" in
         ;;
 esac
 
-REPO="${REPO:-$WORK/imaginary_time_evo}"
-RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
+REPO="${REPO:-$WORK/LogGridITE}"
+RUNS="${RUNS:-$SCRATCH/LogGridITE/runs}"
 if [ "$ITE_STAGE" = "m7time" ]; then
     OUT="${OUT:-$RUNS/m7-time-kng}"
 fi
@@ -127,7 +130,7 @@ cd "$REPO"
 source env/init_modules.sh
 
 if [ -n "${SLURM_JOB_ID:-}" ]; then
-    JOB_DEPOT="$SCRATCH/imaginary_time_evo/depot/${SLURM_JOB_ID}"
+    JOB_DEPOT="$SCRATCH/LogGridITE/depot/${SLURM_JOB_ID}"
     mkdir -p "$JOB_DEPOT"
     trap 'rm -rf "$JOB_DEPOT"' EXIT
     export JULIA_DEPOT_PATH="${JOB_DEPOT}:${JULIA_DEPOT_PATH}"

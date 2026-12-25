@@ -27,6 +27,8 @@
 #     sbatch --dependency=afterok:$JARR --job-name=aim-agg-U8-b32 --time=00:15:00 --mem=4G \
 #     hpc/anderson_metts.sbatch
 #
+#   Runs made before the rename stay under $SCRATCH/imaginary_time_evo/runs (not moved); the
+#   commands below that reuse their caches or checkpoints keep those paths.
 #   # 5. Probe A — beta=128 multi-trajectory post-collapse X-state maxdim & dt probe:
 #   #    (clean provenance: commit + push locally, then `git pull --ff-only` on kng)
 #   OUT="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoid-nb29-u8-b128-probe-x-maxdim" \
@@ -134,8 +136,8 @@ case "$ITE_STAGE" in
         ;;
 esac
 
-REPO="${REPO:-$WORK/imaginary_time_evo}"
-RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
+REPO="${REPO:-$WORK/LogGridITE}"
+RUNS="${RUNS:-$SCRATCH/LogGridITE/runs}"
 GEOM_SLUG="$(printf '%s' "$ITE_GEOMETRY" | tr '_A-Z.' '-a-zp')"
 STEP_SLUG="$(printf '%s' "$ITE_STEPPER" | tr '_A-Z.' '-a-zp')"
 U_SLUG="$(printf '%s' "$ITE_U" | tr 'A-Z.' 'a-zp')"
@@ -159,7 +161,7 @@ export ITE_THREADED_BLOCKSPARSE
 # dedicated single-job depot refresh on a chosen architecture).
 TASK_TAG="${SLURM_ARRAY_JOB_ID:-${SLURM_JOB_ID:-local}}_${SLURM_ARRAY_TASK_ID:-0}"
 if [ -n "${SLURM_JOB_ID:-}" ]; then
-    JOB_DEPOT="$SCRATCH/imaginary_time_evo/depot/${TASK_TAG}"
+    JOB_DEPOT="$SCRATCH/LogGridITE/depot/${TASK_TAG}"
     export TMPDIR="$SCRATCH/tmp/aim_${TASK_TAG}"
     mkdir -p "$JOB_DEPOT" "$TMPDIR"
     trap 'rm -rf "$JOB_DEPOT" "$TMPDIR"' EXIT

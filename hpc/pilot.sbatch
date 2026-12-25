@@ -2,7 +2,7 @@
 # [DEPRECATED — Obsolete M2 dense N=16 pilot; use hpc/paper.sbatch with conserve_qns=true]
 # Single-node pilot: one (N, tau_max, P) point of the Fig. 1 driver.
 #
-#   cd $WORK/imaginary_time_evo
+#   cd $WORK/LogGridITE
 #   sbatch hpc/pilot.sbatch                    # N=16, tau_max=20, P=8
 #   N=20 sbatch hpc/pilot.sbatch
 #
@@ -29,8 +29,8 @@ N="${N:-16}"
 TAU_MAX="${TAU_MAX:-20}"
 P="${P:-8}"
 
-REPO="${REPO:-$WORK/imaginary_time_evo}"
-RUNS="${RUNS:-$SCRATCH/imaginary_time_evo/runs}"
+REPO="${REPO:-$WORK/LogGridITE}"
+RUNS="${RUNS:-$SCRATCH/LogGridITE/runs}"
 OUT="$RUNS/pilot-N${N}"
 
 cd "$REPO"
