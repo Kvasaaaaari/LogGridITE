@@ -379,8 +379,8 @@ function platform()
     return Sys.isapple() ? "mac" : "unknown"
 end
 
-function write_manifest(outdir, args)
-    open(joinpath(outdir, "manifest-m7.txt"), "a") do io
+function write_manifest(outdir, args; name = "manifest-m7.txt", extra = String[])
+    open(joinpath(outdir, name), "a") do io
         hint = Base.JLOptions().heap_size_hint
         println(io, join([
             "start=$(Libc.strftime("%Y-%m-%dT%H:%M:%S", time()))", "platform=$(platform())",
@@ -391,7 +391,7 @@ function write_manifest(outdir, args)
             "depot=$(first(DEPOT_PATH))", "jrun_slots=$(get(ENV, "JRUN_SLOTS", "-"))",
             "M7_CUTOFF=$(get(ENV, "M7_CUTOFF", "-"))", "M7_NMIN=$(get(ENV, "M7_NMIN", "-"))",
             "M7_NMAX=$(get(ENV, "M7_NMAX", "-"))",
-            "pid=$(getpid())", "argv=$(join(args, ' '))"], " "))
+            "pid=$(getpid())", extra..., "argv=$(join(args, ' '))"], " "))
     end
 end
 

@@ -44,6 +44,8 @@
 # `SolverDiagnostics.LocalSolveLog` of the local exponentials (m_K = number of
 # operator applications) and `info` has the augmented and truncated bond
 # dimensions and walltime split (evolve / basis (QR+SVD) / env / truncate).
+# The rank-adaptive step adds the discarded weight of its truncation sweep (sum and
+# maximum over the bonds).
 # ---------------------------------------------------------------------------
 module BUGMPS
 
@@ -203,10 +205,14 @@ function rank_adaptive_bug_step(
     ITensorMPS.setleftlim!(ψ1, L - 1)
     ITensorMPS.setrightlim!(ψ1, L + 1)
     chi_aug = maxlinkdim(ψ1)
-    truncate!(ψ1; maxdim, cutoff)
+    truncerr = Float64[]              # discarded weight of each bond, relative to its norm²
+    truncate!(ψ1; maxdim, cutoff, callback = (; truncation_error, kw...) -> push!(truncerr, truncation_error))
     normalize && normalize!(ψ1)
     t_trunc = (time_ns() - t0) / 1e9
-    info = (; chi_aug, chi = maxlinkdim(ψ1), t_evolve, t_basis, t_env, t_trunc)
+    info = (;
+        chi_aug, chi = maxlinkdim(ψ1), t_evolve, t_basis, t_env, t_trunc,
+        trunc_sum = sum(truncerr; init = 0.0), trunc_max = maximum(truncerr; init = 0.0),
+    )
     return (; state = ψ1, log, info)
 end
 

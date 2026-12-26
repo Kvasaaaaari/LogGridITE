@@ -71,6 +71,14 @@
 #   ITE_STAGE=refmerge TAU_MAX=16 P=10 OUT=<same> ITE_REF_NEW=<same>/refs_cache_v3_n16.jls \
 #     ITE_REF_V3=<v3 cache> sbatch --dependency=afterok:<ref job> ...
 #
+# BUG-FIG1 (rank-adaptive BUG on the Fig. 1 task, ref/bug_fig1.jl): one arm per array
+# task, taken from ITE_BUG_ARMS by SLURM_ARRAY_TASK_ID (without an array: all arms one
+# after another).  All tasks share OUT, which must hold (a link to) refs_cache_v4_n16.jls.
+# A task that hit its time limit continues from its checkpoint if the same command is
+# submitted again.  Submitted by hpc/bugfig1_submit.sh:
+#   ITE_STAGE=bugfig1 ITE_BUG_ARMS="bugF:4 bugF:8 bug:4" OUT=<dir with the link> \
+#     sbatch --array=0-2 ... hpc/paper_samenode.sbatch
+#
 # Optional CPU architecture filter (inspect nodes first with: sinfo -p cluster -N -o "%N %c %m %f %T"):
 #   ITE_STAGE=bench sbatch --dependency=afterok:$JREF --constraint=... hpc/paper_samenode.sbatch
 #
@@ -89,7 +97,8 @@ set -euo pipefail
 N="${N:-100}"
 TAU_MAX="${TAU_MAX:-1024}"
 P="${P:-16}"
-ITE_STAGE="${ITE_STAGE:-bench}"   # ref | refmerge | bench | fig1 | radau | sdiag | m7time | telumt4 | dmlayout | all
+ITE_STAGE="${ITE_STAGE:-bench}"   # ref | refmerge | bench | fig1 | radau | sdiag | m7time | telumt4 | dmlayout | bugfig1 | all
+ITE_BUG_ARMS="${ITE_BUG_ARMS:-bugF:4 bugF:8 bug:4}"   # <arm>:<substeps per panel>
 ITE_M7_JOBS="${ITE_M7_JOBS:-ref/m7_crossover_time_jobs.txt}"
 ITE_M7_REPS="${ITE_M7_REPS:-3}"
 ITE_DM_JOBS="${ITE_DM_JOBS:-ref/dm_layout_time_jobs.txt}"
@@ -106,9 +115,9 @@ ITE_THREADED_BLOCKSPARSE="${ITE_THREADED_BLOCKSPARSE:-0}"
 ITE_TDVP_LOG_STOP_ERR="${ITE_TDVP_LOG_STOP_ERR:-0.2}"
 
 case "$ITE_STAGE" in
-    ref|refmerge|bench|fig1|radau|sdiag|m7time|telumt4|dmlayout|all) ;;
+    ref|refmerge|bench|fig1|radau|sdiag|m7time|telumt4|dmlayout|bugfig1|all) ;;
     *)
-        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, refmerge, bench, fig1, radau, sdiag, m7time, telumt4, dmlayout, or all)" >&2
+        echo "ERROR: unknown ITE_STAGE=$ITE_STAGE (use ref, refmerge, bench, fig1, radau, sdiag, m7time, telumt4, dmlayout, bugfig1, or all)" >&2
         exit 1
         ;;
 esac
@@ -123,6 +132,9 @@ if [ "$ITE_STAGE" = "dmlayout" ]; then
 fi
 if [ "$ITE_STAGE" = "telumt4" ]; then
     OUT="${OUT:-$RUNS/telum-t4-kng}"
+fi
+if [ "$ITE_STAGE" = "bugfig1" ]; then
+    OUT="${OUT:-$RUNS/paper-itensor-L${N}-P${P}-bugfig1}"
 fi
 OUT="${OUT:-$RUNS/paper-itensor-L${N}-P${P}-fig12-samenode}"
 
@@ -567,6 +579,25 @@ run_radau() {
     julia --project=. scripts/compare_heisenberg.jl "$N" "$TAU_MAX" "$P" "$OUT"
 }
 
+run_bugfig1() {
+    local ref_cache="$OUT/refs_cache_v4_n${ITE_N_REF}.jls" arm arms
+    if [ ! -e "$ref_cache" ]; then
+        echo "ERROR: missing reference cache $ref_cache (symlink refs_cache_v4_n${ITE_N_REF}.jls first)" >&2
+        exit 1
+    fi
+    read -ra arms <<< "$ITE_BUG_ARMS"
+    if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
+        arms=("${arms[$SLURM_ARRAY_TASK_ID]:?no arm for array task $SLURM_ARRAY_TASK_ID in ITE_BUG_ARMS}")
+    fi
+    for arm in "${arms[@]}"; do
+        echo "================================================================================"
+        echo "[$(date -Is)] STAGE bugfig1: ${arm%:*}, n=${arm#*:}"
+        echo "================================================================================"
+        echo "bug_arm=$arm ref_cache=$(realpath "$ref_cache")" | tee -a "$MANIFEST_FILE"
+        julia --project=. ref/bug_fig1.jl "${arm%:*}" "${arm#*:}" "$N" "$TAU_MAX" "$P" "$ref_cache" "$OUT"
+    done
+}
+
 run_sdiag() {
     local ref_cache="$OUT/refs_cache_v3_n${ITE_N_REF}.jls"
     if [ ! -e "$ref_cache" ]; then
@@ -621,6 +652,9 @@ if [ "$ITE_STAGE" = "radau" ]; then
 fi
 if [ "$ITE_STAGE" = "sdiag" ]; then
     run_sdiag
+fi
+if [ "$ITE_STAGE" = "bugfig1" ]; then
+    run_bugfig1
 fi
 if [ "$ITE_STAGE" = "m7time" ]; then
     echo "================================================================================"

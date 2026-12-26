@@ -1219,4 +1219,5 @@ end
     end
 
     include(joinpath(@__DIR__, "test_refv4_merge.jl"))
+    include(joinpath(@__DIR__, "test_bug_fig1.jl"))
 end
