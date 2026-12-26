@@ -7,6 +7,12 @@
 #   ONLY=1 hpc/bugfig1_submit.sh submit   resubmit array task 1 (or a list, 0,2): it
 #                                    continues from its checkpoint in OUT
 #
+# TIME and MEM come from a pilot without reference on Colab (2026-12-26, EPYC 7B12, eight
+# processes at once): bugF n = 4 took 100-170 s per step at tau = 20 to 40, one step of
+# dt = 64 from the ground state 450 s (chi = 115, expanded 530, augmented 1050); peak RSS
+# 2.7 GB, plus about 1 GB for the reference.  That gives roughly 3 h for bugF:4, 5 h for
+# bugF:8 and 2 h for bug:4.
+#
 # Settings: ARMS, TIME, MEM, V4 (reference cache of REF-V4), RUNS, NODES (prefix of the
 # node names; th-cl-rome* = EPYC 7352 and 7452, as for the Fig. 1 arms), ITE_JULIA_DEPOT.
 set -euo pipefail
@@ -16,8 +22,8 @@ mode="${1:-print}"
 [ "$mode" = print ] || [ "$mode" = submit ] || { echo "usage: $0 [submit]" >&2; exit 2; }
 
 ARMS="${ARMS:-bugF:4 bugF:8 bug:4}"
-TIME="${TIME:-24:00:00}"
-MEM="${MEM:-48G}"
+TIME="${TIME:-12:00:00}"
+MEM="${MEM:-16G}"
 RUNS="${RUNS:-$SCRATCH/LogGridITE/runs}"
 V4="${V4:-$RUNS/paper-itensor-L100-P10-ref-c14/refs_cache_v4_n16.jls}"
 NODES="${NODES:-th-cl-rome}"

@@ -53,7 +53,7 @@ def test_print_submit_and_continue(cluster: tuple[Path, dict[str, str]], tmp_pat
     submit = "hpc/bugfig1_submit.sh"
     proc = run(repo, env, submit)
     assert proc.returncode == 0, proc.stderr
-    assert "sbatch --parsable --array=0-2 --mem=48G" in proc.stderr
+    assert "sbatch --parsable --array=0-2 --mem=16G --time=12:00:00" in proc.stderr
     assert not (tmp_path / "calls").exists() and not (tmp_path / OUT).exists()
 
     assert run(repo, {**env, "ONLY": "1"}, submit, "submit").returncode == 1  # nothing to continue
