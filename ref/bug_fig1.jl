@@ -12,7 +12,9 @@
 #           bug   the same with the ITensorMPS default cap maxlinkdim(ψ) + 1, which
 #                 stalls at 3-5e-3 on 16 sites (reports/m7-cost-audit-2026-12-17.md §6.2)
 #   <refs.jls>  reference cache with a state at every step end; the run aborts before the
-#               first step if one is missing.  For L = 100: refs_cache_v4_n16.jls (REF-V4)
+#               first step if one is missing.  For L = 100: refs_cache_v4_n16.jls (REF-V4).
+#               The word none runs without a reference (err and dE_rel are NaN, no stop
+#               rule): for cost pilots only
 #
 # Expansion and step are those of ref/m7_crossover.jl; only the bond cap of the state
 # (ITE_MAXDIM) is separate from that of the expansion.  E0 comes from the same DMRG call
@@ -89,7 +91,8 @@ end
 """
     run_bug_fig1(m, refs, arm, n; τmax, P, outdir, ...) -> "complete" | "stopped"
 
-One arm.  `max_steps` ends the run early with status "paused" (tests, cost pilots).
+One arm; `refs = nothing` skips the errors and the stop rule.  `max_steps` ends the run
+early with status "paused" (tests).
 """
 function run_bug_fig1(m, refs, arm, n; τmax, P, outdir, maxdim = 200, cutoff = 1e-10,
         metric = :paper, stop_err = 0.2, max_steps = typemax(Int))
@@ -114,10 +117,13 @@ function run_bug_fig1(m, refs, arm, n; τmax, P, outdir, maxdim = 200, cutoff = 
         i - done > max_steps && (status = "paused"; break)
         (; panel, substep, tau, dt) = steps[i]
         wall = @elapsed (ψ, st) = bug_fig1_step(arm, m.H_s, ψ, dt; maxdim, cutoff)
-        ψ_ref = refs[tau_key(tau)]
-        err = overlap_error(ψ, ψ_ref; metric)
         E = mps_energy(ψ, m.H)
-        dE = (E - mps_energy(ψ_ref, m.H)) / abs(m.E0)
+        err = dE = NaN
+        if !isnothing(refs)
+            ψ_ref = refs[tau_key(tau)]
+            err = overlap_error(ψ, ψ_ref; metric)
+            dE = (E - mps_energy(ψ_ref, m.H)) / abs(m.E0)
+        end
         S = summarize_local_solves(st.log)
         restart = count(>=(EXP_KW.krylovdim), st.log.m_K) / S.n_local
         rss = peak_rss_mib()
@@ -127,7 +133,7 @@ function run_bug_fig1(m, refs, arm, n; τmax, P, outdir, maxdim = 200, cutoff = 
             wall, st.t_expand, st.t_evolve, st.t_basis, st.t_env, st.t_trunc, rss)
         flush(io)
         # written as !(err <= x) so that a NaN stops the arm too
-        status = !(err <= stop_err) ? "stopped" : "complete"
+        status = !isnothing(refs) && !(err <= stop_err) ? "stopped" : "complete"
         save_ckpt(ckpt, (; config, done = i, ψ, status))
         if substep == n || status == "stopped"
             @printf("  %-4s n=%d panel %2d step %3d tau=%9.4f err=%.3e dE=%.1e chi=%d/%d/%d mK_max=%d trunc=%.1e wall=%.1fs rss=%.0fMiB\n",
@@ -152,12 +158,12 @@ function bug_fig1_main(args)
     metric = Symbol(lowercase(get(ENV, "ITE_OVERLAP_METRIC", "paper")))
     mkpath(outdir)
     write_manifest(outdir, args; name = "manifest-bug.txt", extra = [
-        "refs=$(realpath(refs_path))", "refs_bytes=$(filesize(refs_path))",
+        "refs=$(refs_path == "none" ? "none" : realpath(refs_path))", "refs_bytes=$(filesize(refs_path))",
         "maxdim=$maxdim", "cutoff=$cutoff", "expand_maxdim=$MAXDIM"])
     m = fig1_model(N; maxdim_ref = env("ITE_MAXDIM_REF", 300), cutoff_ref = env("ITE_CUTOFF_REF", 1e-12))
     @printf("%s n=%d N=%d tau_max=%g P=%d maxdim=%d cutoff=%.0e expand_maxdim=%d E0=%.12f Lambda=%.6f commit=%s\n",
         arm, n, N, τmax, P, maxdim, cutoff, MAXDIM, m.E0, m.Λ, COMMIT_TAG)
-    refs = load_refs(refs_path, m.sites, fig1_steps(τmax, P, n))
+    refs = refs_path == "none" ? nothing : load_refs(refs_path, m.sites, fig1_steps(τmax, P, n))
     meta = joinpath(outdir, "compare_meta.csv")
     tmp = "$meta.tmp.$(getpid())"                      # several arms share outdir
     open(tmp, "w") do io
@@ -172,7 +178,7 @@ function bug_fig1_main(args)
         ψw, _ = bug_fig1_step(arm, m.H_s, ψw, 0.05; maxdim = 32, cutoff = 1e-8)
     end
     run_bug_fig1(m, refs, arm, n; τmax, P, outdir, maxdim, cutoff, metric,
-        stop_err = env("ITE_TDVP_LOG_STOP_ERR", 0.2), max_steps = env("BUG_MAX_STEPS", typemax(Int)))
+        stop_err = env("ITE_TDVP_LOG_STOP_ERR", 0.2))
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

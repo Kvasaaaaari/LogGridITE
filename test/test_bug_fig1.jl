@@ -79,6 +79,10 @@ end
             @test_throws ErrorException run("bugF", 4, "stop")
         end
         @test length(readlines(joinpath(dir, "stop", "bug_fig1_bugF_n4.csv"))) == 2
+        redirect_stdout(devnull) do
+            @test B.run_bug_fig1(m, nothing, "bugF", 4; τmax, P, outdir = mkpath(joinpath(dir, "none"))) == "complete"
+        end
+        @test all(isnan(r["err"]) for r in table("none", "bugF", 4))
         path = joinpath(dir, "refs.jls")
         serialize(path, refs)
         @test length(B.load_refs(path, m.sites, steps8)) == 24
