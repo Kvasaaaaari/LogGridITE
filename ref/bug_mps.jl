@@ -24,7 +24,7 @@
 #   One left-to-right sweep; at node k the core Ĉ_k⁰ = M_{k-1} C_k⁰ (left bond
 #   already augmented to ≤ 2χ, right bond χ in the Q basis) is evolved by
 #   e^{-h H_eff}; the augmented basis is Û_k = orth[M_{k-1} A_k⁰, Ĉ_k(h)]
-#   (≤ 2χ columns), M_k = Û_k† M_{k-1} A_k⁰.  At the root the evolved core is
+#   (≤ 2χ columns), M_k = Û_k† M_{k-1} A_k⁰ = [I; 0].  At the root the evolved core is
 #   the Galerkin (S-)step in the augmented bases.  Then an SVD truncation
 #   sweep over the ≤ 2χ bonds.  No backward (exp(+h H)) substep.
 #
@@ -117,15 +117,19 @@ end
 # when Uold already spans the rows, (I - Uold Uold†) K is rounding noise and
 # must not add columns.  Two projection passes keep Ũ ⊥ Uold to rounding.
 # Both column indices come from QR, so their QN arrows agree for `directsum`.
-# Returns `(Uhat, Ut)` or `(Uold, nothing)` when nothing is added.
+# Returns `(Uhat, Ut, M, F)` with M = Û† Uold = [I; 0] and F = Û† Ũ = [0; I], or
+# `(Uold, nothing, nothing, nothing)` when nothing is added.  M and F are built from this
+# structure, not contracted: M enters the old basis of the next node, and with a
+# contracted M the Gram matrix of that basis is squared at every node, so its rounding
+# error doubles from site to site and reaches order 1 after about 50 sites.
 function _augment(Uold::ITensor, a_old::Index, K::ITensor, rowinds; tag, rank_tol, new_dir_tol)
     P = K - Uold * (dag(Uold) * K)
     nK = norm(K)
-    norm(P) > new_dir_tol * nK || return Uold, nothing
+    norm(P) > new_dir_tol * nK || return Uold, nothing, nothing, nothing
     U0, S0, _ = svd(P, rowinds...; cutoff = rank_tol, lefttags = tag)
     sv = [S0[n, n] for n in 1:minimum(dims(S0))]
     keep = count(>(new_dir_tol * nK), sv)
-    keep > 0 || return Uold, nothing
+    keep > 0 || return Uold, nothing, nothing, nothing
     U0 = noprime(U0)
     if keep < length(sv)
         U0, _, _ = svd(P, rowinds...; maxdim = keep, lefttags = tag)
@@ -133,8 +137,9 @@ function _augment(Uold::ITensor, a_old::Index, K::ITensor, rowinds; tag, rank_to
     U0 = U0 - Uold * (dag(Uold) * U0)
     Ut, _ = qr(U0, rowinds...; tags = tag)
     ut = only(uniqueinds(Ut, U0))
-    Uhat, _ = directsum(Uold => a_old, Ut => ut; tags = replace(tag, "new" => ""))
-    return Uhat, Ut
+    Uhat, u = directsum(Uold => a_old, Ut => ut; tags = replace(tag, "new" => ""))
+    D1, D2 = ITensors.directsum_projectors(eltype(Uold), eltype(Ut), a_old, ut, u)
+    return Uhat, Ut, dag(D1), dag(D2)
 end
 
 # right-canonical copy of ψ with its Q tensors and right environments
@@ -191,8 +196,8 @@ function rank_adaptive_bug_step(
         rowinds = uniqueinds(Uold, Rk)
         a_old = commonind(A0, Rk)
         # Û_k = orth[Uold, Ĉ_k(h)] = [Uold | Ũ_k]
-        Uhat, Ut = _augment(Uold, a_old, Ck, rowinds; tag = "Link,bugnew,l=$k", rank_tol, new_dir_tol)
-        M = isnothing(Ut) ? nothing : dag(Uhat) * Uold   # (û_k, a_k); identity if not augmented
+        # M_k: (û_k, a_k); nothing (identity) if not augmented
+        Uhat, _, M, _ = _augment(Uold, a_old, Ck, rowinds; tag = "Link,bugnew,l=$k", rank_tol, new_dir_tol)
         out[k] = Uhat
         t2 = time_ns()
         t_basis += (t2 - t1) / 1e9
@@ -275,7 +280,8 @@ function parallel_bug_step(
     for k in 1:(L - 1)
         rowinds = uniqueinds(Uold, Rmat[k])
         a_k = commonind(A0[k], Rmat[k])
-        Uhat, Ut = _augment(Uold, a_k, Chat, rowinds; tag = "Link,pbugnew,l=$k", rank_tol, new_dir_tol)
+        # E = Û_k† Uold = [I; 0]: (û_k, a_k),  F = Û_k† Ũ_k = [0; I]: (û_k, ũ_k)
+        Uhat, Ut, E, F = _augment(Uold, a_k, Chat, rowinds; tag = "Link,pbugnew,l=$k", rank_tol, new_dir_tol)
         if isnothing(Ut)
             # no new direction at bond k: Û_k = Uold, the core keeps its old block
             out[k] = Uold
@@ -284,8 +290,6 @@ function parallel_bug_step(
             continue
         end
         out[k] = Uhat
-        E = dag(Uhat) * Uold     # (û_k, a_k) = [I; 0]
-        F = dag(Uhat) * Ut       # (û_k, ũ_k) = [0; I]
         # Ĉ_{k+1} = [C̄_{k+1} on the a_k block ; Ũ_k† Ĉ_k Q_{k+1} on the ũ_k block]
         N = dag(Ut) * (Chat * ψ0[k + 1])
         Chat = E * Cbar[k + 1] + F * N

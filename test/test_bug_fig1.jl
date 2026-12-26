@@ -10,6 +10,28 @@ module _BugFig1Test
     include(joinpath(@__DIR__, "..", "ref", "bug_fig1.jl"))
 end
 
+@testset "BUG basis change on long chains" begin
+    # The old basis of a node, in augmented rows, is an isometry, so every core keeps norm
+    # 1.  With M_k contracted instead of built as [I; 0] the defect doubled per site: 2e-10
+    # at L = 24, 4e-3 at L = 48, NaN at L = 100.
+    B = _BugFig1Test
+    L = 48
+    sites = siteinds("S=1/2", L; conserve_qns = true)
+    H_s = B.heisenberg_mpo(sites; shift = -0.4431 * L)
+    ψ = B.neel_mps(sites)
+    for _ in 1:2
+        ψ, st = B.bug_fig1_step("bugF", H_s, ψ, 0.05; maxdim = 32, cutoff = 1e-10)
+        @test maximum(x -> abs(x - 1), st.log.normb) < 1e-12
+    end
+    # M = Û† Uold and F = Û† Ũ hold for the returned tensors
+    U = orthogonalize(random_mps(sites, [isodd(j) ? "Up" : "Dn" for j in 1:L]; linkdims = 4), L)[5]
+    a = only(inds(U; tags = "l=5"))
+    K = prime(random_itensor(flux(U), inds(U)...), a)
+    Uhat, Ut, M, F = B.BUGMPS._augment(U, a, K, uniqueinds(U, a); tag = "Link,bugnew,l=5", rank_tol = 1e-28, new_dir_tol = 1e-12)
+    @test !isnothing(Ut) && dim(M) > dim(a)^2
+    @test norm(M - dag(Uhat) * U) < 1e-13 && norm(F - dag(Uhat) * Ut) < 1e-13
+end
+
 @testset "BUG-FIG1 driver" begin
     B = _BugFig1Test
     m = B.fig1_model(8; maxdim_ref = 64, cutoff_ref = 1e-14)
