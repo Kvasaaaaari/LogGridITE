@@ -16,6 +16,7 @@ alongside the code.
 | [`m7-cost-audit-2026-12-17.md`](m7-cost-audit-2026-12-17.md) | 2026-12-17 | pre-M7 cost audit: FLOP/memory model of trapezoid, coupled spectral, 1/2TDVP, BUG and parallel BUG; `SolverDiagnostics` instrumentation; measured $m_K$ growth vs. `krylovdim = 10` ceiling; equal-accuracy crossover on L = 16 Heisenberg and L = 8 Hubbard; cluster probes for N_B = 29 and L = 100 |
 | [`m8-dm-layout-2026-12-22.md`](m8-dm-layout-2026-12-22.md) | 2026-12-22 | pre-M8 probe on the purified Hubbard chain: interleaved $d = 4$ against fused $d = 16$ sites, and rank-adaptive BUG against two-site `linsolve`; errors and operation counts [Mac] and walltimes (kng job 18848086) at $L = 6$ and $12$ |
 | [`m8-dm-layout-lowt-2026-12-23.md`](m8-dm-layout-lowt-2026-12-23.md) | 2026-12-23 | follow-up of the layout probe at lower temperature ($L = 12$ to $\beta = 4$, $L = 6$ to $\beta = 8$): walltimes of BUG and two-site `linsolve` at equal error (kng job 18897119), points missing from the timed grid, stepper recommendation for M8 |
+| [`bug-fig1-2026-12-26.md`](bug-fig1-2026-12-26.md) | 2026-12-26 | rank-adaptive BUG on the $L = 100$ Fig. 1 task (kng job 18987840): stable to $\tau = 1024$, second order at the peak (7.6e-3 at $n = 4$, 1.9e-3 at $n = 8$), about ten times slower than the trapezoid at similar peak error; defect of `ref/bug_mps.jl` on long chains, fixed |
 
 No report is a source of truth for the code.  Where a report and an active
 document disagree, the active document wins; the map of active documents is
