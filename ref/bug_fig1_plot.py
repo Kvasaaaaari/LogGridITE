@@ -28,6 +28,7 @@ FIG2 = RESULTS / "paper-itensor-L100-P16-fig12-samenode-refv4"
 BLUE, ORANGE, AQUA, VIOLET = "#257de0", "#f47230", "#00b894", "#6a4ce2"
 INK, MUTED = "#191919", "#666666"
 MAXDIM = 200
+E0_ABS = 44.127739892938  # |E0| of compare_meta.csv
 TAU_SPLIT = 16.0  # refs_cache_v4 holds the 1e-14 states up to here, the v3 states above
 
 Curve = dict[str, list[float]]
@@ -58,6 +59,31 @@ def summary(name: str, c: Curve) -> str:
     return line
 
 
+def time_shift(name: str, c: Curve, grid: Curve) -> str:
+    """Share of the error that is a shift of the imaginary time, at the panel ends 1/2 to 64.
+
+    E - E_ref = dtau dE_ref/dtau and sigma_H^2 = -(1/2) dE_ref/dtau give the shift dtau and
+    the error sigma_H |dtau| / sqrt(2) it causes.  E_ref comes from the energies in `grid`,
+    its derivative from a quadratic in log(tau) through three neighbouring points.
+    """
+    tau = grid["tau"]
+    e_ref = [e - d * E0_ABS for e, d in zip(grid["E"], grid["dE_rel"], strict=True)]
+    parts = []
+    for t in (2.0**k for k in range(-1, 7)):
+        i = next(j for j, x in enumerate(tau) if math.isclose(x, t))
+        x = [math.log(tau[j] / t) for j in (i - 1, i, i + 1)]
+        f = [e_ref[j] for j in (i - 1, i, i + 1)]
+        slope = sum(
+            -f[a] * (x[b] + x[d]) / ((x[a] - x[b]) * (x[a] - x[d]))
+            for a, b, d in ((0, 1, 2), (1, 0, 2), (2, 0, 1))
+        )  # dE_ref / dlog(tau)
+        k = next(j for j, y in enumerate(c["tau"]) if math.isclose(y, t))
+        rel = (c["E"][k] - e_ref[i]) / slope  # dtau / tau
+        share = math.sqrt(-slope * t / 2) * abs(rel) / math.sqrt(2) / c["err"][k]
+        parts.append(f"{t:g}: {100 * rel:+.2f}% {share:.2f}")
+    return f"{name:10s} dtau/tau and share of err at tau = " + ", ".join(parts)
+
+
 def main(campaign: Path) -> None:
     arms = {
         "BUG n=4": (load(campaign / "bug_fig1_bugF_n4.csv"), BLUE, "-"),
@@ -76,6 +102,9 @@ def main(campaign: Path) -> None:
         print(summary(name, c))
     print(summary("BUG n=4, capped", capped))
     print(summary("Trap n=16", load(FIG1 / "compare_trapezoid_sh_n16.csv")))
+
+    for name in ("BUG n=4", "BUG n=8", "Trap n=4", "Trap n=8"):
+        print(time_shift(name, arms[name][0], arms["BUG n=8"][0]))
 
     plt.rcParams.update({"font.size": 9, "text.color": INK, "axes.labelcolor": INK})
     fig, (ax_err, ax_t, ax_chi) = plt.subplots(
