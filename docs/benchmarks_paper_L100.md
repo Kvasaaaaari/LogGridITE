@@ -130,6 +130,8 @@ Every arm accurately tracks the MPS trajectory (`err = 6.8–9.3e-5` just before
 | $n = 8$ | $\tau = 64.0$, $\chi = 111$, `err = 7.1102e-5`, `t = 1901.07 s` | $\tau = 72.0$, $\chi = 200$, **`err = 9.9647e-1`**, `t = 2015.30 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
 | $n = 16$ | $\tau = 128.0$, $\chi = 113$, `err = 6.8392e-5`, `t = 4510.23 s` | $\tau = 136.0$, $\chi = 200$, **`err = 9.9582e-1`**, `t = 4625.59 s` | Stopped cleanly by `ITE_TDVP_LOG_STOP_ERR = 0.2` |
 
+Rank-adaptive BUG on the same grid stays stable but is about ten times slower than the trapezoid at similar peak error: [`reports/bug-fig1-2026-12-26.md`](../reports/bug-fig1-2026-12-26.md).
+
 ### 3.3 Standalone, Side-by-Side & Direct-Overlay Comparison Figures (Fig. 2)
 
 #### Standalone Reproduction (`fig2_compare_N100`)

@@ -1,0 +1,11 @@
+             JobID              JobName       State    Elapsed   TotalCPU     MaxRSS             NodeList 
+------------------ -------------------- ----------- ---------- ---------- ---------- -------------------- 
+        18987840_0             bug-fig1   COMPLETED   02:06:11   02:07:34                  th-cl-rome01n3 
+  18987840_0.batch                batch   COMPLETED   02:06:11   02:07:34   2725640K       th-cl-rome01n3 
+ 18987840_0.extern               extern   COMPLETED   02:06:11  00:00.001          0       th-cl-rome01n3 
+        18987840_1             bug-fig1   COMPLETED   02:50:35   02:51:32                  th-cl-rome01n3 
+  18987840_1.batch                batch   COMPLETED   02:50:35   02:51:32   2768304K       th-cl-rome01n3 
+ 18987840_1.extern               extern   COMPLETED   02:50:35  00:00.001          0       th-cl-rome01n3 
+        18987840_2             bug-fig1   COMPLETED   01:19:37   01:21:46                  th-cl-rome05n2 
+  18987840_2.batch                batch   COMPLETED   01:19:37   01:21:46   2288256K       th-cl-rome05n2 
+ 18987840_2.extern               extern   COMPLETED   01:19:37  00:00.002          0       th-cl-rome05n2 

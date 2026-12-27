@@ -1,0 +1,12 @@
+host=th-cl-rome05n2.hpc.physik.uni-muenchen.de
+cpu=AMD EPYC 7352 24-Core Processor
+job=18987840 partition=cluster cpus=4
+date=2026-12-26T17:54:00+01:00
+stage=bugfig1
+commit=9d72576243fac90234c028506c24ebee8c9b36ea
+dirty=0
+julia=julia version 1.13.1
+threads=1 blas=1 conserve_qns=1 threaded_blocksparse=0
+depot=/scratch/z/Zhiyue.Chen/LogGridITE/depot/18987840:/scratch/z/Zhiyue.Chen/julia-depot:
+ref=mode:hybrid n_ref:16 maxdim_ref:300 cutoff_ref:1e-12
+bug_arm=bug:4 ref_cache=/scratch/z/Zhiyue.Chen/LogGridITE/runs/paper-itensor-L100-P10-ref-c14/refs_cache_v4_n16.jls

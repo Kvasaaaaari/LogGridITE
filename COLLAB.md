@@ -54,7 +54,7 @@ Given Claude's shell currently lacks Julia while Antigravity can run `L <= 16` J
 
 ## 2. Antigravity Technical Proposals for `STATUS.md` §3 (`Q1`–`Q6`)
 
-All six items remain `owner: user` for final decision; below are concrete technical proposals to help close them quickly:
+Q5 is decided (`STATUS.md` D6); the other five items remain `owner: user` for final decision.  Below are concrete technical proposals to help close them quickly:
 
 - **Q1 (Scope & tolerances for "reproduced"):**
   - Define M3 (`zima2026-repro-v1`) as Fig. 1 + Fig. 2 ($L = 100$ Heisenberg, $P = 16$, $\tau_{\max} = 1024$, QN-conserving shifted MPO $H_s$, archived in [`docs/benchmarks_paper_L100.md`](docs/benchmarks_paper_L100.md)).
@@ -151,7 +151,7 @@ OUT="$SCRATCH/imaginary_time_evo/runs/anderson-metts-two-branch-fermion-trapezoi
 
 ## 6. Review of the two Hubbard roadmap RFCs: findings R-26–R-33 (2026-12-16)
 
-Reviewed by Claude: Antigravity's RFC 1, *Finite-Temperature Lattice Fermi-Hubbard Program (M4–M9 Integration)*, and RFC 2, *Multi-Orbital Hubbard-DMFT Impurity Solver via Log-Grid Hybrid METTS*.  Both were delivered through the user, not committed.  Antigravity accepted all findings on 2026-12-16 and proposed the execution order below.  Q3–Q6 in `STATUS.md` §3 stay `owner: user` until the user signs off.
+Reviewed by Claude: Antigravity's RFC 1, *Finite-Temperature Lattice Fermi-Hubbard Program (M4–M9 Integration)*, and RFC 2, *Multi-Orbital Hubbard-DMFT Impurity Solver via Log-Grid Hybrid METTS*.  Both were delivered through the user, not committed.  Antigravity accepted all findings on 2026-12-16 and proposed the execution order below.  Q5 was signed off on 2026-12-26 (`STATUS.md` D6); Q3, Q4 and Q6 stay `owner: user` until the user signs off.  R-28–R-30 were revised on the same day (`agent-bridge` thread `t-3cca0798`).
 
 ### 6.1 Agreed execution order (pending user sign-off)
 
@@ -177,12 +177,26 @@ Cross-cutting: R-27 (numbers) and R-28 (SU(2)-preserving collapse) apply to both
   - Remove, or source, these estimates: RFC 2's $\chi \sim 800$–$1500$, $M_{\mathrm{samples}} \sim 200$–$1000$, "< 5% precompute" and "2–3×"; RFC 1's $T^*$ and $T_{\mathrm{stripe}}$ ranges.
 - **R-28 SU(2)-preserving METTS collapse is not ergodic across $(S, \text{parity})$ (both RFCs).**  $[\hat H, \hat{\mathbf S}^2] = 0$.  If every collapse basis state has definite total S, then $|\langle j|\psi\rangle|^2 = 0$ unless $S_j = S_\psi$, so the chain keeps its initial S.  For spin-1/2 fermions $(-1)^N = (-1)^{2S}$, so fermion parity is locked as well.  The physical ensemble needs $\sum_S (2S+1) Z_{N,S}$, and METTS does not provide ratios of Z.  A fixed-S chain also cannot give $\chi_s = \beta\langle \hat{\mathbf S}_{\mathrm{tot}}^2\rangle/(3N)$.
   - *Disposition:* drop RFC 1's "canonical 2-site symmetric collapse METTS" and RFC 2's "SU(2)$_S \times Z_2$ singlet-pair collapse" options.  METTS in this repository stays on abelian `hybrid_qn` (QN-Z / dense-X).  Non-abelian symmetry is used through purification (R-29).
+  - *Scope (2026-12-26):* this item is about the Markov chain of METTS.  It does not apply to the partial purification of arXiv:2609.35754v2 (`ThermoTN/StoMPS.jl`, `ccaf61d`): there the ancillas are projected on whole local multiplets, and a singly occupied site keeps its spin-1/2 ancilla (marker dimensions `[1, 2, 1]` for $U(1)_C \times SU(2)_S$).  Each sample $e^{-\beta H/2}\,\Pi_\alpha\,e^{-\beta H/2}$ then contains every total S compatible with $\alpha$, with weight $2S+1$, and the samples are independent.  It is a separate option for M9 (R-30), not a replacement for this item.
 - **R-29 RFC 1: remove the $\beta_0 \to \beta$ Born handoff; M8 becomes purification to the target $\beta$.**
-  - *Why the handoff fails:* ancilla Born samples taken at $\beta_0$ are distributed as $P_i(\beta_0)/Z(\beta_0)$.  Evolving them as pure states to $\beta$ gives a biased estimator unless each sample is weighted by $w_i = P_i(\beta)/P_i(\beta_0)$.  The variance of $\log w_i$ is extensive in L, so $N_{\mathrm{eff}}$ collapses.  "$\tau_{\mathrm{int}} = 0$, no burn-in" holds only at $\beta_0$.
-  - *Revised M8:* interleaved 2L layout (`d = 4`), $U(1)_N \times SU(2)_S$, $\hat\rho(\beta) = \hat\rho(\beta/2)^\dagger \hat\rho(\beta/2)$, evolved to the target $\beta$; tanTRG vs. log-grid implicit ITE on the 1D chain and the 2-leg ladder.  Both MPOs are Tier A; a snake ordering has hopping range <= 2.
+  - *Why the handoff fails for single product states:* ancilla Born samples taken at $\beta_0$ are distributed as $P_i(\beta_0)/Z(\beta_0)$.  Evolving them as pure states to $\beta$ gives a biased estimator unless each sample is weighted by $w_i = P_i(\beta)/P_i(\beta_0)$.  The variance of $\log w_i$ is extensive in L, so $N_{\mathrm{eff}}$ collapses.  "$\tau_{\mathrm{int}} = 0$, no burn-in" holds only at $\beta_0$.
+  - *Measured size of the loss (2026-12-26):* the first version of this item was too strong for partial purification (R-28).  Exact efficiency $\eta = N_{\mathrm{eff}}/N_s$ for many samples, dense ED, $U = 8$, open ends, canonical, $\beta_0 = 1 \to \beta = 16$, $L = 8$ sites (`ref/born_handoff_ed.py`, all rows in `ref/born_handoff_ed.csv`):
+
+    | cluster | $\delta$ | $\eta$ multiplet | $-\ln\eta/L$ | $\eta$ product | $-\ln\eta/L$ |
+    |---|---|---|---|---|---|
+    | chain | 0 | 0.848 | 0.021 | 0.141 | 0.245 |
+    | chain | 1/8 | 0.742 | 0.037 | 0.181 | 0.213 |
+    | chain | 1/4 | 0.684 | 0.048 | 0.163 | 0.227 |
+    | `4×2` ladder | 0 | 0.902 | 0.013 | 0.146 | 0.241 |
+    | `4×2` ladder | 1/8 | 0.907 | 0.012 | 0.374 | 0.123 |
+    | `4×2` ladder | 1/4 | 0.817 | 0.025 | 0.261 | 0.168 |
+
+    Keeping the multiplet lowers the loss per site by a factor of 4.8 to 18.6.  At half filling and $\beta = 16$, $-\ln\eta/L$ changes by less than 20 % between 4 and 8 sites, so the loss stays roughly extensive.  Continued at the $L = 8$ rate, $\eta$ at 32 sites would be 0.2 to 0.7; this is an extrapolation, nothing above 8 sites was computed.  The handoff stays out of M8.  Whether to use it with multiplet projection is an M9 question.
+  - *Revised M8 (decided, `STATUS.md` D6):* interleaved 2L layout (`d = 4`) in ITensor with abelian symmetry, $\hat\rho(\beta) = \hat\rho(\beta/2)^\dagger \hat\rho(\beta/2)$, evolved to the target $\beta$, half filling first; BUG and `spec4` against `tdvp2` on the same layout and FiniteMPS.jl tanTRG, on the 1D chain and the 2-leg ladder.  $SU(2)_S$ needs Telum and is part of the later rank-4 decision.  Both MPOs are Tier A; on the ladder the rung-by-rung ordering $(x, y) \to 2x + y$ has hopping range <= 2 (a snake ordering reaches 3).
+  - *M8 gate:* errors of $F$ and $E$ against ED ($L = 6$) and free fermions ($U = 0$, any L), first to $\beta = 16$; trace/positivity audit; walltime at equal error on the same node.  FiniteMPS.jl runs in its own environment, with abelian symmetry like the ITensor arms and with its own adaptive step (`AdaptiveWidthOptimizer`), not with a fixed $\Delta\beta$; its $SU(2)$ walltime, if measured, is reported as a separate number.  The comparison of $\beta^2(\langle K^2\rangle - \langle K\rangle^2)$ with $-\beta^2\,\partial\langle K\rangle/\partial\beta$, $K = H - \mu N$ at fixed $\mu$, is reported as a diagnostic only: it also holds for a state that carries errors from earlier steps.
   - *Ensembles:* conjugate-ancilla purification is grand canonical at fixed $\mu$.  Fixed doping $\delta$ needs $\mu(T, U)$ tuning or canonical purification.  State each Maxwell relation in one ensemble: $\Omega(T, \mu, U)$ at fixed $\mu$, or $F(T, N, U)$ at fixed N.
   - *Anchors:* Lieb–Wu is the ground-state Bethe ansatz at any U, not a weak-coupling limit.  Compare finite-T 1D data with TBA/QTM after finite-size extrapolation of the OBC chain.  The half-filled $t' = 0$ ladder is sign-free for DQMC and can be checked against literature values.
-- **R-30 M9 scope.**  Keep the `STATUS.md` gate ("exact distribution check, sampling-cost statement"): exact Born-distribution $\chi^2$/KL tests on the `2×2` and `4×2` ladders, plus a cost-scaling statement.  Physics curves on the doped ladder ($D(T)$, $C_v(T)$, $\chi_s(T)$ for $\beta t \in [1, 100]$) belong to a separate milestone.
+- **R-30 M9 scope.**  Keep the `STATUS.md` gate ("exact distribution check, sampling-cost statement"): exact Born-distribution $\chi^2$/KL tests on the `2×2` and `4×2` ladders, plus a cost-scaling statement.  Added 2026-12-26: the same $\chi^2$/KL test for the partial projection on whole multiplets (R-28), and its efficiency against the ED values of R-29.  Resampling waits for about 32 sites and more: on `4×2` $\eta$ stays above 0.8 up to $\beta = 16$, so the threshold $\eta = 0.5$ of the StoMPS.jl examples is not reached.  Physics curves on the doped ladder ($D(T)$, $C_v(T)$, $\chi_s(T)$ for $\beta t \in [1, 100]$) belong to a separate milestone.
 - **R-31 M4 additions (Step 3).**
   - Pin Telum `v0.2.0`, commit `1e3109c` (MIT).
   - Smoke tests: `ComplexF64` contraction and SVD, fermionic `q.Z` conventions, and the discarded-weight truncation adapter (`get_lists = true`).
@@ -200,11 +214,11 @@ Cross-cutting: R-27 (numbers) and R-28 (SU(2)-preserving collapse) apply to both
   - *Out of scope:* fork / FTPS layouts are tree tensor networks, and Telum has no TTN layer and no `qr`.  The entanglement across central bonds of a linear M = 3 star geometry is the main Stage 2 cost risk.
   - *Kanamori encoding for a future Telum version (coefficients and fermionic signs checked by both agents):* $\hat H_K = U\sum_a \hat n_{a\uparrow}\hat n_{a\downarrow} + (U - \tfrac{5J}{2})\sum_{a<b}\hat n_a\hat n_b - 2J\sum_{a<b}\hat{\mathbf S}_a\cdot\hat{\mathbf S}_b + J\sum_{a\ne b}\hat\Delta_a^\dagger\hat\Delta_b$, with $U' = U - 2J$ and $\hat\Delta_b = \hat d_{b\downarrow}\hat d_{b\uparrow}$.  Every cross-site term is a product of two single-site IROPs, so each channel carries one IROP across a bond and no 6j recoupling is needed.  n, S and $\Delta$ are parity-even and pass through with `q.I`; only the hybridization channels need `q.Z`.  Use separate `d = 4` sites; a super-site has $d = 4^M$.
 
-### 6.3 Proposed resolutions for `STATUS.md` Q3–Q6 (owner: user)
+### 6.3 Proposed resolutions for `STATUS.md` Q3, Q4 and Q6 (owner: user); Q5 decided
 
 - **Q3:** pin Telum `v0.2.0` `1e3109c`, MIT.
 - **Q4:** M7 uses 2TDVP as the stepper for ODE (2) against log-grid implicit ITE; the implicit arm carries the R-26 residual logging.
-- **Q5:** M8 uses the $\hat\rho(\beta/2)^\dagger\hat\rho(\beta/2)$ purification, interleaved 2L, compared with tanTRG (R-29).
+- **Q5:** decided 2026-12-26, `STATUS.md` D6 (R-29).
 - **Q6:** M9 keeps the small gate (R-30).
 
 ### 6.4 References
